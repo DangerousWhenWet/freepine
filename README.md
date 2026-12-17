@@ -17,6 +17,7 @@ The planned stack is Python with NiceGUI, a canvas in the browser layer, and a d
 
 ## Documentation
 
+- [Development setup](docs/development.md)
 - [Architecture decision records](docs/adr/README.md)
 - [Design interview handoff](docs/handoff/README.md)
 
