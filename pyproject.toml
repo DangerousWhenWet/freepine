@@ -11,13 +11,22 @@ license-files = ["LICENSE"]
 requires-python = ">=3.13"
 authors = [{ name = "Jeremy Bechen" }]
 dynamic = ["version"]
-dependencies = []
+dependencies = [
+    "nicegui>=4.2",
+    "pywebview>=6.2",
+    # Qt backend for pywebview on Linux. PySide6 (LGPL), not PyQt6 (GPL).
+    "pywebview[pyside6]>=6.2; sys_platform == 'linux'",
+]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=9",
+    "pytest-asyncio>=1",
     "ruff>=0.17",
 ]
+
+[project.scripts]
+open-label = "open_label.__main__:main"
 
 [tool.setuptools.dynamic]
 version = { attr = "open_label.__version__" }
@@ -28,6 +37,8 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 line-length = 100
