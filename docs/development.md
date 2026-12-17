@@ -26,9 +26,9 @@ On Windows, use `.venv\Scripts\pip` and `.venv\Scripts\python` instead of the `.
 
 The `open-label` command does the same after installation.
 
-The desktop window uses pywebview:
-
 Both modes listen on 127.0.0.1 only.
+
+The desktop window uses pywebview:
 
 - Linux: Qt WebEngine through PySide6. PySide6 is LGPL. Do not use PyQt6: it is GPL,
   and the app is Apache-2.0. The pip wheels include Qt. A minimal system can need
