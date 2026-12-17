@@ -1,0 +1,22 @@
+# Architecture decision records
+
+Each file records one decision. A decision can change. To change one, add a new ADR
+that supersedes the old one, and set the old status to `Superseded by ADR-NNNN`.
+Do not rewrite the text of an accepted ADR, except to fix typos or links.
+
+Status values: `Proposed`, `Accepted`, `Superseded by ADR-NNNN`, `Rejected`.
+
+Use the next free number. File name: `NNNN-short-title.md`.
+
+| ADR | Title | Status |
+| --- | --- | --- |
+| [0001](0001-one-template-per-document.md) | One template per document | Accepted |
+| [0002](0002-composite-elements.md) | Composite elements | Accepted |
+| [0003](0003-basic-shapes-and-imported-svg.md) | Basic shapes and imported SVG | Accepted |
+| [0004](0004-direct-editing-and-persistent-properties-panel.md) | Direct editing and persistent Properties panel | Accepted |
+| [0005](0005-central-variables-and-live-sources.md) | Central variables and live sources | Accepted |
+| [0006](0006-deep-undo-and-redo.md) | Deep undo and redo | Accepted |
+| [0007](0007-barcode-breadth-precision-and-gs1.md) | Barcode breadth, precision and GS1 | Accepted |
+| [0008](0008-shared-physical-layout.md) | Shared physical layout | Accepted |
+| [0009](0009-hybrid-fonts.md) | Hybrid fonts | Accepted |
+| [0010](0010-broad-printer-support-in-phases.md) | Broad printer support in phases | Accepted |

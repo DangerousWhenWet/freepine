@@ -1,0 +1,25 @@
+# open-label
+
+An open-source desktop application to design and print labels.
+
+Status: early design. Nothing works yet.
+
+## Goals
+
+- Edit labels with the quality of a word processor or desktop publishing tool.
+- Make a quick one-off label, for example a Gridfinity bin label, without setup.
+- Print variable data: serial numbers, part numbers and records from CSV, XLSX or SQL.
+- Support many barcode types, with priority on QR, Data Matrix and GS1.
+- Print to many printers: label tape, label rolls and sheets of labels.
+- Run on Windows and Linux. macOS if practical.
+
+The planned stack is Python with NiceGUI, a canvas in the browser layer, and a desktop window.
+
+## Documentation
+
+- [Architecture decision records](docs/adr/README.md)
+- [Design interview handoff](docs/handoff/README.md)
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
