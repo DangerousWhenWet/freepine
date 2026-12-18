@@ -88,3 +88,23 @@ def test_print_settings_remember_the_last_printer(tmp_path):
     assert PrintSettings(path).last_printer == {"tape 24 mm": "PT-D600"}
     path.write_text("not json")
     assert PrintSettings(path).last_printer == {}
+
+
+def test_the_24mm_example_prints_whole_on_the_pt_d600():
+    """examples/part-label-24mm.olabel stays inside the measured band (#83), every record."""
+    from pathlib import Path
+
+    from open_label.printing.profiles import resolve
+    from open_label.session import DocumentSession
+
+    path = Path(__file__).parents[2] / "examples" / "part-label-24mm.olabel"
+    session = DocumentSession.open(path)
+    profile = resolve(PRINTER, session.document.media, None, None)
+    assert profile.known and profile.builtin is not None
+    count = session.data.record_count("parts")
+    assert count == 4
+    for record in range(count):
+        values = session.data.values(record)
+        scene = build_scene(session.document, values, FONTS, 180)
+        assert preflight(session.document, scene, profile) == []
+        assert len(scene.find("part-number-text").text.lines) == 1
