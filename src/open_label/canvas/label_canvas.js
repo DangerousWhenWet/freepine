@@ -42,6 +42,7 @@ export default {
         for (const c of n.children) g.add(this.build(c));
         return g;
       }
+      if (n.type === "barcode") return this.barcode(n, common);
       const glyphs = n.glyphs.map(([key, x, y, scale, color]) => [this.path(key), x, y, scale, color]);
       return new Konva.Shape({
         ...common,
@@ -57,6 +58,26 @@ export default {
             c.fill(p);
             c.restore();
           }
+        },
+      });
+    },
+    barcode(n, common) {
+      if (n.error) {
+        // Editor only: a marked box with the size of a placeholder symbol.
+        return new Konva.Rect({ ...common, width: n.w, height: n.h, fill: "#ffebee",
+          stroke: "#c62828", strokeWidth: 1, strokeScaleEnabled: false, dash: [4, 3] });
+      }
+      // One path for all modules, so adjacent modules have no seams.
+      const p = new Path2D();
+      const m = n.module, q = n.quiet;
+      for (const [row, col, len] of n.runs) p.rect((q + col) * m, (q + row) * m, len * m, m);
+      return new Konva.Shape({
+        ...common,
+        width: n.w,
+        height: n.h,
+        sceneFunc(ctx) {
+          ctx._context.fillStyle = "black";
+          ctx._context.fill(p);
         },
       });
     },

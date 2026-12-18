@@ -2,10 +2,8 @@
 
 import io
 
-import numpy as np
 import pypdfium2 as pdfium
 import pytest
-import skia
 
 from open_label.data.dataset import Value
 from open_label.document.model import (
@@ -43,17 +41,6 @@ def part_label(width=40.0, rotation=0.0) -> LabelDocument:
         ],
     )
     return LabelDocument(label=LabelSize(width=62, height=29), variables=[part], elements=[text])
-
-
-def pixels(png: bytes) -> np.ndarray:
-    """The red channel of a PNG as a 2D array."""
-    image = skia.Image.MakeFromEncoded(png)
-    out = np.zeros((image.height(), image.width(), 4), np.uint8)
-    info = skia.ImageInfo.Make(
-        image.width(), image.height(), skia.kRGBA_8888_ColorType, skia.kUnpremul_AlphaType
-    )
-    assert image.readPixels(info, out, out.strides[0])
-    return out[:, :, 0]
 
 
 def pdf_text_and_boxes(data: bytes):
@@ -98,11 +85,11 @@ def test_pdf_embeds_font_subsets(fonts):
     assert b"/FontFile2" in data or b"/FontFile3" in data
 
 
-def test_pdf_and_raster_draw_the_same_pixels(fonts):
+def test_pdf_and_raster_draw_the_same_pixels(fonts, png_gray):
     """Render the PDF with PDFium and compare it with Skia's raster of the same scene."""
     scene = build_scene(part_label(rotation=8), None, fonts)
     dpi = 600
-    ours = pixels(to_png(scene, fonts, dpi))
+    ours = png_gray(to_png(scene, fonts, dpi))
     page = pdfium.PdfDocument(to_pdf(scene, fonts))[0]
     theirs = page.render(scale=dpi / 72).to_numpy()[:, :, 0]
     h = min(ours.shape[0], theirs.shape[0])
@@ -114,9 +101,9 @@ def test_pdf_and_raster_draw_the_same_pixels(fonts):
     assert overlap > 0.9
 
 
-def test_raster_without_antialiasing_is_black_and_white(fonts):
+def test_raster_without_antialiasing_is_black_and_white(fonts, png_gray):
     scene = build_scene(part_label(), None, fonts)
-    gray = pixels(to_png(scene, fonts, 180, antialias=False))
+    gray = png_gray(to_png(scene, fonts, 180, antialias=False))
     assert set(gray.flatten().tolist()) == {0, 255}
     assert gray.shape[1] == round(62 * 180 / 25.4)
 

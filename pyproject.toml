@@ -17,6 +17,7 @@ dependencies = [
     "skia-python>=144",
     "uharfbuzz>=0.57",
     "uniseg>=0.10",
+    "zint-bindings>=1.2.2",
     "pywebview>=6.2",
     # Qt backend for pywebview on Linux. PySide6 (LGPL), not PyQt6 (GPL).
     "pywebview[pyside6]>=6.2; sys_platform == 'linux'",
@@ -28,6 +29,7 @@ dev = [
     "pytest>=9",
     "pytest-asyncio>=1",
     "ruff>=0.17",
+    "zxing-cpp>=3.2",
 ]
 
 [project.scripts]

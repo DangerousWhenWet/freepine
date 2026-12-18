@@ -51,13 +51,13 @@ the group.
 | `type` | Other keys |
 | --- | --- |
 | `text` | `width`, `height`, `style` (`family`, `size`, `weight`, `italic`, `color`), `align`, `vertical_align`, `wrap`, `runs` |
-| `barcode` | `symbology`, `data`, `module_size`, `quiet_zone` (in modules) |
+| `barcode` | `symbology` (`qr` or `datamatrix`), `data`, `module_size`, `quiet_zone` (in modules, default 4) |
 | `image` | `width`, `height`, `asset` (SHA-256 of an entry in `assets`) |
 | `group` | `children` |
 
 A text run is `{"type": "literal", "text": ...}` or `{"type": "variable", "variable": <id>}`.
 A run can have a `style` with the keys it changes. Barcode `data` uses the same two part
-types, without `style`.
+types, without `style`. A barcode's `x` and `y` are the top-left corner of its quiet zone.
 
 ### Canonical form
 
