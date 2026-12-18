@@ -18,7 +18,7 @@ def test_output_is_canonical(package):
     data = json.loads(text)
     assert list(data)[:3] == ["format", "format_version", "media"]
     assert data["format"] == "open-label"
-    assert data["format_version"] == FORMAT_VERSION == 5
+    assert data["format_version"] == FORMAT_VERSION == 1
     assert list(data["elements"][0])[:6] == ["type", "id", "x", "y", "rotation", "width"]
     assert '\n  "media": {\n    "name": "",\n    "kind": "roll",\n    "width": 62.0,\n' in text
 

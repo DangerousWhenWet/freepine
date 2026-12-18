@@ -17,7 +17,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 FORMAT = "open-label"
-FORMAT_VERSION = 5
+FORMAT_VERSION = 1  # until the first release (ADR-0016)
 
 Mm = Annotated[float, Field(allow_inf_nan=False)]
 PositiveMm = Annotated[float, Field(gt=0, allow_inf_nan=False)]
@@ -419,7 +419,7 @@ class LabelDocument(Model):
     """One label design (ADR-0001)."""
 
     format: Literal["open-label"] = FORMAT
-    format_version: Literal[5] = FORMAT_VERSION
+    format_version: Literal[1] = FORMAT_VERSION
     media: Media
     sources: list[Source] = Field(default_factory=list)
     variables: list[Variable] = Field(default_factory=list)

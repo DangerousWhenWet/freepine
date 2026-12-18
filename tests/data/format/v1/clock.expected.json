@@ -1,6 +1,6 @@
 {
   "format": "open-label",
-  "format_version": 5,
+  "format_version": 1,
   "media": {
     "name": "",
     "kind": "roll",
@@ -28,32 +28,20 @@
       }
     },
     {
-      "id": "name",
-      "name": "Name",
-      "provisional": "widget",
-      "format": {
-        "kind": "text",
-        "case": "upper"
-      }
-    },
-    {
-      "id": "price",
-      "name": "Price",
-      "provisional": "1234.5",
-      "format": {
-        "kind": "number",
-        "decimals": 2,
-        "thousands": ","
-      }
-    },
-    {
-      "id": "made",
-      "name": "Made",
-      "provisional": "2026-12-18",
+      "id": "print-date",
+      "name": "Print date",
+      "provisional": "",
       "format": {
         "kind": "date",
-        "pattern": "dd.mm.yyyy"
-      }
+        "pattern": "mm/dd/yyyy"
+      },
+      "clock": "date"
+    },
+    {
+      "id": "print-time",
+      "name": "Print time",
+      "provisional": "",
+      "clock": "time"
     }
   ],
   "elements": [

@@ -17,28 +17,7 @@ DECIMALS = 4  # 0.0001 mm
 Migration = Callable[[dict[str, Any]], dict[str, Any]]
 
 
-def _v1_to_v2(data: dict[str, Any]) -> dict[str, Any]:
-    """Version 2 adds `include_fonts` and `fonts` (ADR-0024). Their defaults keep the
-    meaning of a version 1 file."""
-    return {**data, "format_version": 2}
-
-
-def _v2_to_v3(data: dict[str, Any]) -> dict[str, Any]:
-    """Version 3 adds counters to variables (ADR-0026). No version 2 variable has one."""
-    return {**data, "format_version": 3}
-
-
-def _v3_to_v4(data: dict[str, Any]) -> dict[str, Any]:
-    """Version 4 adds value formats to variables (ADR-0027). No version 3 variable has one."""
-    return {**data, "format_version": 4}
-
-
-def _v4_to_v5(data: dict[str, Any]) -> dict[str, Any]:
-    """Version 5 adds print date and time fields (ADR-0027). No version 4 variable has one."""
-    return {**data, "format_version": 5}
-
-
-MIGRATIONS: dict[int, Migration] = {1: _v1_to_v2, 2: _v2_to_v3, 3: _v3_to_v4, 4: _v4_to_v5}
+MIGRATIONS: dict[int, Migration] = {}  # none until the first release (ADR-0016)
 
 
 class DocumentError(ValueError):

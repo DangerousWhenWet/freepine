@@ -1,6 +1,6 @@
 # The `.olabel` file format
 
-This page describes format version 5. The decision and its reasons are in
+This page describes format version 1. The decision and its reasons are in
 [ADR-0015](adr/0015-document-file-format.md). The model code is
 `src/open_label/document/model.py`; it is the authority when this page and the code differ.
 
@@ -24,7 +24,7 @@ Units: millimetres for lengths, degrees for angles, points for font sizes.
 ```json
 {
   "format": "open-label",
-  "format_version": 3,
+  "format_version": 1,
   "media": {
     "name": "",
     "kind": "roll",
@@ -122,17 +122,11 @@ indentation, numbers rounded to 4 decimal places, and no keys whose value is emp
 
 ## Versions
 
-| Version | Change |
-| --- | --- |
-| 1 | First version |
-| 2 | `include_fonts` and `fonts` (ADR-0024). A version 1 file opens with `include_fonts` off |
-| 3 | `counter` in variables (ADR-0026) |
-| 4 | `format` in variables (ADR-0027) |
-| 5 | `clock` in variables: print date and time (ADR-0027) |
-
-Every change to the stored structure increments `format_version`. open-label converts
-older files when it opens them, and always writes the newest version. It does not open a
-file with a newer version than it knows.
+The format version is 1. Until the first release, a change to the stored structure
+changes version 1 directly, without a migration (ADR-0016). From the first release on,
+every change increments `format_version`. open-label then converts older files when it
+opens them, and always writes the newest version. It never opens a file with a newer
+version than it knows.
 
 ## Readable diffs in Git
 
