@@ -10,6 +10,7 @@ from nicegui import Client, app, context, ui
 
 from open_label import __version__, files
 from open_label.canvas import LabelCanvas
+from open_label.editing.commands import Command, Compound, EditError, SetProperties
 from open_label.files import DocumentFiles, display_name
 from open_label.preview import PreviewDialog
 from open_label.render.scene import Scene, build_scene, canvas_data
@@ -19,6 +20,15 @@ from open_label.text.fonts import default_library
 TITLE = "open-label"
 WINDOW_SIZE = (1280, 800)
 NEW_LABEL_SIZE = (62.0, 29.0)  # mm
+
+# Fields a canvas gesture can change, and the kind of change they stand for.
+CANVAS_FIELDS = {
+    "x": "Move",
+    "y": "Move",
+    "rotation": "Rotate",
+    "width": "Resize",
+    "height": "Resize",
+}
 
 _document_path: Path | None = None
 _session: DocumentSession | None = None
@@ -61,6 +71,8 @@ class LabelView:
         self.redo_button: ui.button | None = None
         self.preview: PreviewDialog | None = None
         self.client: Client | None = None
+        self.selection: list[str] = []
+        self.scope: str | None = None
 
     # ------------------------------------------------------------ state
 
@@ -87,6 +99,7 @@ class LabelView:
         global _session, _open_error
         _session, _open_error = session, open_error
         self.session, self.open_error, self.record = session, open_error, 0
+        self.selection, self.scope = [], None
         session.history.on_change(self.history_changed)
         self.record_selector.refresh()
         self.footer_messages.refresh()
@@ -116,6 +129,47 @@ class LabelView:
         self.record = min(max(record, 0), max(count - 1, 0))
         self.record_selector.refresh()
         self.redraw()
+
+    def canvas_selected(self, ids: list[str], scope: str | None) -> None:
+        self.selection, self.scope = ids, scope
+
+    def canvas_edited(self, changes: list[dict]) -> None:
+        """Apply one canvas gesture as one undo step. A gesture that changed nothing
+        (a click, or a drag back to the start) leaves no history entry."""
+        try:
+            command = self._gesture_command(changes)
+            if command is not None:
+                self.session.history.execute(command)
+                return
+        except EditError as error:
+            ui.notify(str(error), type="negative")
+        self.redraw()  # put the canvas back where the model is
+
+    def _gesture_command(self, changes: list[dict]) -> Command | None:
+        document = self.session.document
+        commands: list[Command] = []
+        kinds: set[str] = set()
+        for change in changes:
+            element = document.find(change["id"])
+            if element is None:
+                continue
+            updates = {}
+            for name in CANVAS_FIELDS:
+                if name in change and hasattr(element, name):
+                    value = round(float(change[name]), 4)
+                    difference = value - getattr(element, name)
+                    if name == "rotation":  # 350 and -10 degrees are the same
+                        value = round(value % 360, 4)
+                        difference = (difference + 180) % 360 - 180
+                    if abs(difference) > 1e-4:
+                        updates[name] = value
+            if updates:
+                kinds |= {CANVAS_FIELDS[name] for name in updates}
+                commands.append(SetProperties.build(document, element.id, **updates))
+        if not commands:
+            return None
+        label = "Rotate" if "Rotate" in kinds else "Resize" if "Resize" in kinds else "Move"
+        return Compound(commands, label)
 
     def redraw(self) -> None:
         data, outlines = canvas_data(self.scene(self.record), self.fonts)
@@ -219,7 +273,8 @@ class LabelView:
         ui.query(".nicegui-content").classes("p-0")
         area = ui.element("div").classes("w-full bg-grey-3").style("height: calc(100vh - 66px)")
         with area.mark("canvas-area"):
-            self.canvas = LabelCanvas().classes("w-full h-full").mark("label-canvas")
+            self.canvas = LabelCanvas(self.canvas_selected, self.canvas_edited)
+            self.canvas.classes("w-full h-full").mark("label-canvas")
 
         with ui.footer().classes("py-0 px-2 bg-grey-2 text-grey-8 text-xs gap-4"):
             ui.label(f"open-label {__version__}")
@@ -251,7 +306,9 @@ def configure_native_backend() -> None:
         app.native.start_args["gui"] = "qt"
 
 
-def run(*, native: bool = True, port: int | None = None, file: str | None = None) -> None:
+def run(
+    *, native: bool = True, port: int | None = None, file: str | None = None, show: bool = True
+) -> None:
     set_document(file)
     if native:
         configure_native_backend()
@@ -265,4 +322,4 @@ def run(*, native: bool = True, port: int | None = None, file: str | None = None
             show_welcome_message=False,
         )
     else:
-        ui.run(root, title=TITLE, host="127.0.0.1", port=port or 8080, reload=False)
+        ui.run(root, title=TITLE, host="127.0.0.1", port=port or 8080, reload=False, show=show)

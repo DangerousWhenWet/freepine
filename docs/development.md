@@ -22,6 +22,7 @@ On Windows, use `.venv\Scripts\pip` and `.venv\Scripts\python` instead of the `.
 ```sh
 .venv/bin/python -m open_label            # desktop window
 .venv/bin/python -m open_label --browser  # serve in the web browser, port 8080
+.venv/bin/python -m open_label --browser --no-show  # serve only, open no browser
 ```
 
 The `open-label` command does the same after installation. To open a document, give
@@ -71,6 +72,10 @@ Run all checks before you open a pull request:
 .venv/bin/ruff format --check .
 ```
 
+The tests in `tests/browser/` start the app in browser mode and drive the canvas in Qt
+WebEngine, offscreen, with synthetic pointer events. They need PySide6 with Qt
+WebEngine, which Linux installs with pywebview. Without it, pytest skips them.
+
 To fix lint and format problems automatically:
 
 ```sh
@@ -96,6 +101,7 @@ To fix lint and format problems automatically:
 | `src/open_label/canvas/` | The Konva canvas element; vendored Konva in `vendor/` |
 | `examples/` | Example documents. `build_examples.py` writes them again. |
 | `tests/` | pytest tests |
+| `tests/browser/` | Canvas tests in a real browser engine; `driver.py` runs the JavaScript steps |
 | `tests/data/format/vN/` | Example files of each format version, for migration tests |
 | `docs/adr/` | Architecture decision records |
 | `docs/handoff/` | Frozen notes from the first design interview |

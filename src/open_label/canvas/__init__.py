@@ -2,16 +2,31 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from nicegui import ui
 
 
 class LabelCanvas(ui.element, component="label_canvas.js", esm={"konva-esm": "vendor/konva"}):
-    """Shows a scene from `open_label.render.scene.canvas_data`. Display only for now."""
+    """Shows a scene from `open_label.render.scene.canvas_data` and reports edits.
 
-    def __init__(self) -> None:
+    `on_select(ids, scope)` gets the selected element IDs and the entered group (or None).
+    `on_edit(changes)` gets one list per completed gesture: dicts with id, x, y, rotation,
+    and for text boxes width and height.
+    """
+
+    def __init__(
+        self,
+        on_select: Callable[[list[str], str | None], None] | None = None,
+        on_edit: Callable[[list[dict]], None] | None = None,
+    ) -> None:
         super().__init__()
         self._props["scene"] = None
         self._props["outlines"] = {}
+        if on_select is not None:
+            self.on("select", lambda e: on_select(list(e.args["ids"]), e.args.get("scope")))
+        if on_edit is not None:
+            self.on("edit", lambda e: on_edit(list(e.args["changes"])))
 
     def show(self, scene: dict, outlines: dict[str, str]) -> None:
         self._props["outlines"] = outlines
