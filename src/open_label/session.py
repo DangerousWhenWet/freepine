@@ -10,6 +10,7 @@ from open_label.data.dataset import DataSet, document_dir
 from open_label.document import container
 from open_label.document.container import DocumentPackage
 from open_label.document.model import CsvSource, LabelDocument, LabelSize, Variable
+from open_label.editing.commands import History
 
 
 class DocumentSession:
@@ -20,6 +21,7 @@ class DocumentSession:
         self.path = Path(os.path.abspath(path)) if path is not None else None
         self.data = DataSet(package.document, document_dir(self.path))
         self.data.refresh()
+        self.history = History(package.document)
 
     @classmethod
     def new(cls, width: float, height: float) -> DocumentSession:
@@ -43,6 +45,7 @@ class DocumentSession:
             for source in self.document.sources:
                 paths.rebase(source, old_dir, target.parent)
         container.save(self.package, target)
+        self.history.mark_saved()
         self.path = target
         self.data.document_dir = target.parent
 
