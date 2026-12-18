@@ -44,6 +44,17 @@ def format_number(value: Decimal, decimals: int, thousands: str) -> str:
     return text.replace(",", "\0").replace(".", mark).replace("\0", thousands)
 
 
+TIME_PATTERN = "%H:%M"
+
+
+def clock_text(clock: str, value_format: ValueFormat | None, now: datetime) -> str:
+    """The text of a print date or print time field."""
+    if clock == "time":
+        return now.strftime(TIME_PATTERN)
+    pattern = value_format.pattern if isinstance(value_format, DateFormat) else "yyyy-mm-dd"
+    return now.strftime(DATE_PATTERNS[pattern])
+
+
 def apply(value_format: ValueFormat | None, text: str) -> str:
     """The text of a value in its format."""
     if value_format is None:

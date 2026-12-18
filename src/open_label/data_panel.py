@@ -43,6 +43,7 @@ FORMAT_CHOICES = {
     "number": "Number",
     "date": "Date",
 }
+CLOCK_NAMES = {"date": "Print date", "time": "Print time"}
 THOUSANDS_CHOICES = {"": "None", ",": "1,234", ".": "1.234", " ": "1 234"}
 DATE_CHOICES = {"yyyy-mm-dd": "2026-12-18", "dd.mm.yyyy": "18.12.2026", "mm/dd/yyyy": "12/18/2026"}
 
@@ -111,6 +112,7 @@ class DataPanel(BoundFields):
                 v.column,
                 v.counter is not None,
                 v.format.kind if v.format else None,
+                v.clock,
                 tuple(e.id for e in variable_uses(document, {v.id})),
             )
             for v in document.variables
@@ -172,20 +174,19 @@ class DataPanel(BoundFields):
             ui.label("Fields").classes("text-sm font-medium")
             ui.space()
             columns = [(s, c) for s in document.sources for c in session.data.columns(s.id)]
-            with (
-                ui.button("Field", icon="add")
-                .props("flat dense no-caps size=sm")
-                .mark("add-field") as button
-            ):
-                if not columns:
-                    button.disable()
-                    button.tooltip("Link a data source first")
-                with ui.menu().mark("add-field-menu"):
-                    for source, column in columns:
-                        text = column if len(document.sources) == 1 else f"{source.name}: {column}"
-                        ui.menu_item(
-                            text, on_click=lambda s=source.id, c=column: self.add_field(s, c)
-                        ).mark(f"add-field-{column}")
+            button = ui.button("Field", icon="add").props("flat dense no-caps size=sm")
+            with button.mark("add-field"), ui.menu().mark("add-field-menu"):
+                for clock, text in CLOCK_NAMES.items():
+                    ui.menu_item(text, on_click=lambda c=clock: self.add_clock(c)).mark(
+                        f"add-field-{clock}"
+                    )
+                if columns:
+                    ui.separator()
+                for source, column in columns:
+                    text = column if len(document.sources) == 1 else f"{source.name}: {column}"
+                    ui.menu_item(
+                        text, on_click=lambda s=source.id, c=column: self.add_field(s, c)
+                    ).mark(f"add-field-{column}")
             ui.button("Counter", icon="add", on_click=self.add_counter).props(
                 "flat dense no-caps size=sm"
             ).mark("add-counter")
@@ -218,7 +219,9 @@ class DataPanel(BoundFields):
                         remove.tooltip("Remove it from the label first")
                     else:
                         remove.tooltip("Remove the field")
-                if variable.counter is not None:
+                if variable.clock is not None:
+                    kind = f"{CLOCK_NAMES[variable.clock]}: the time the job is made"
+                elif variable.counter is not None:
                     kind = "Counter"
                 elif variable.source:
                     kind = f"Column {variable.column!r} of {sources.get(variable.source, '?')}"
@@ -229,6 +232,11 @@ class DataPanel(BoundFields):
                     ui.label(f"Used by {uses_text(uses)}").classes("text-xs text-grey-7").mark(
                         f"field-{index}-uses"
                     )
+                if variable.clock == "date":
+                    self._clock_date_field(index, variable.id)
+                    continue
+                if variable.clock == "time":
+                    continue
                 if variable.counter is None:
                     self._format_fields(index, variable)
                     continue
@@ -238,6 +246,18 @@ class DataPanel(BoundFields):
                 with ui.row().classes("w-full no-wrap gap-2"):
                     for setting, label in (("digits", "Digits"), ("next", "Next number")):
                         self._counter_number(index, variable.id, setting, label)
+
+    def _clock_date_field(self, index: int, variable_id: str) -> None:
+        def get() -> str:
+            found = self._variable(variable_id).format
+            return found.pattern if isinstance(found, DateFormat) else "yyyy-mm-dd"
+
+        def make(pattern: str) -> Command:
+            value = {"kind": "date", "pattern": pattern}
+            return SetVariable.build(self.document(), variable_id, "Change format", format=value)
+
+        pattern = ui.select(DATE_CHOICES, label="Date").props("dense")
+        self._field(pattern.classes("w-full").mark(f"field-{index}-pattern"), get, make)
 
     def _format_fields(self, index: int, variable: Variable) -> None:
         """The value format of a field (ADR-0027)."""
@@ -343,6 +363,10 @@ class DataPanel(BoundFields):
         name = free_name(self.document(), column)
         variable = Variable(name=name, source=source_id, column=column)
         self._run(AddVariable(variable, f'Add field "{name}"'))
+
+    def add_clock(self, clock: str) -> None:
+        name = free_name(self.document(), CLOCK_NAMES[clock])
+        self._run(AddVariable(Variable(name=name, clock=clock), f'Add field "{name}"'))
 
     def add_counter(self) -> None:
         name = free_name(self.document(), "Counter")

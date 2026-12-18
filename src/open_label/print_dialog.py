@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from functools import partial
 from typing import Any
 
@@ -13,6 +14,7 @@ from nicegui import run, ui
 
 from open_label.calibration_dialog import CalibrationDialog
 from open_label.data.dataset import Value
+from open_label.data.formats import clock_text
 from open_label.document.model import LabelDocument, Media
 from open_label.media.library import describe
 from open_label.printing.check import (
@@ -160,6 +162,7 @@ class PrintDialog:
         self.counters_printed = counters_printed
         self.has_file = has_file
         self.first: dict[str, int] = {}  # the first number of each counter in this job
+        self.job_time: datetime | None = None  # set while the labels of a job are made
         self._counter_ids: tuple[str, ...] = ()
         self.record_count = record_count
         self.current_record = current_record
@@ -298,9 +301,16 @@ class PrintDialog:
             self._changed()
 
     def counter_values(self, position: int) -> dict[str, Value]:
-        """The counter values of the label at this position among the numbers of the job."""
-        values = {}
-        for variable in used_counters(self.document()):
+        """The counter values of the label at this position among the numbers of the job,
+        and the print date and time: one time for the whole job (ADR-0027)."""
+        document = self.document()
+        moment = self.job_time or datetime.now()
+        values = {
+            v.id: Value(clock_text(v.clock, v.format, moment))
+            for v in document.variables
+            if v.clock is not None
+        }
+        for variable in used_counters(document):
             counter = variable.counter
             number = self.first.get(variable.id, counter.next) + position * counter.step
             values[variable.id] = Value(counter.text(number))
@@ -537,8 +547,12 @@ class PrintDialog:
     # ------------------------------------------------------------ printing
 
     def labels(self, dpi: float) -> list[Scene]:
-        """One scene per printed label, in order."""
-        return [self.scene_for(r, dpi, self.counter_values(p)) for r, p in self.label_plan()]
+        """One scene per printed label, in order. All labels get the same print time."""
+        self.job_time = datetime.now()
+        try:
+            return [self.scene_for(r, dpi, self.counter_values(p)) for r, p in self.label_plan()]
+        finally:
+            self.job_time = None
 
     async def print(self) -> None:
         if self.blocked or self.queue is None or self.profile is None or self.busy:
