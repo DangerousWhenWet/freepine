@@ -104,3 +104,43 @@ def test_errors(document, fonts):
     scene = build_scene(document, provisional_values(document), fonts)
     with pytest.raises(EditError, match="already"):
         arrange.align(document, scene, ["a", "b"], "left")
+
+
+@pytest.fixture
+def stack():
+    return LabelDocument(
+        label=LabelSize(width=50, height=30),
+        elements=[TextElement(id=i, width=5, height=5) for i in "abcde"],
+    )
+
+
+@pytest.mark.parametrize(
+    ("ids", "how", "expected"),
+    [
+        (["b", "d"], "front", "acebd"),
+        (["b", "d"], "back", "bdace"),
+        (["b", "d"], "forward", "acbed"),
+        (["b", "d"], "backward", "badce"),
+        (["d", "e"], "forward", "abcde"),
+        (["a"], "forward", "bacde"),
+    ],
+)
+def test_restack(stack, ids, how, expected):
+    from open_label.document import to_json
+
+    before = to_json(stack)
+    history = History(stack)
+    if expected == "abcde":
+        with pytest.raises(EditError, match="already"):
+            arrange.restack(stack, ids, how)
+        return
+    history.execute(arrange.restack(stack, ids, how))
+    assert "".join(e.id for e in stack.elements) == expected
+    history.undo()
+    assert to_json(stack) == before
+
+
+def test_restack_inside_a_group(stack):
+    stack.elements = [GroupElement(id="g", children=stack.elements)]
+    History(stack).execute(arrange.restack(stack, ["a"], "front"))
+    assert "".join(e.id for e in stack.find("g").children) == "bcdea"

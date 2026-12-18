@@ -53,8 +53,8 @@ def run_next() -> None:
     index += 1
     view.page().runJavaScript(
         "(async () => {"
-        " const el = document.querySelector('.konvajs-content').parentElement;"
-        " const canvas = getElement(el); " + body + " })().then("
+        " const canvas = getElement(document.querySelector('.konvajs-content').parentElement);"
+        " " + body + " })().then("
         f" r => console.log('{MARK}' + JSON.stringify({{ok: r === undefined ? null : r}})),"
         f" e => console.log('{MARK}' + JSON.stringify({{error: String(e)}})));"
     )
