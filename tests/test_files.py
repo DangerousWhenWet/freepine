@@ -174,3 +174,40 @@ async def test_browser_mode_saves_by_download(monkeypatch):
         package = container.from_bytes(response.content)
         assert len(package.document.elements) == 1
         await user.should_not_see("•")
+
+
+class FakeWindow:
+    def __init__(self):
+        self.calls = []
+
+    def set_title(self, title):
+        self.calls.append(("title", title))
+
+    def destroy(self):
+        self.calls.append(("destroy",))
+
+    def signal_server_shutdown(self):  # NiceGUI calls it when the test app stops
+        pass
+
+
+async def test_close_request_asks_and_closes(dialogs, monkeypatch):
+    from nicegui import app as nicegui_app
+
+    window = FakeWindow()
+    monkeypatch.setattr(nicegui_app.native, "main_window", window)
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        edit()
+        window.calls.clear()
+        user.find(marker="label-canvas").trigger("close-requested")
+        await user.should_see("Save the changes to Untitled?")
+        user.find(marker="unsaved-cancel").click()
+        await user.should_not_see("Save the changes")
+        assert ("destroy",) not in window.calls
+
+        user.find(marker="label-canvas").trigger("close-requested")
+        await user.should_see("Save the changes to Untitled?")
+        user.find(marker="unsaved-discard").click()
+        await until(lambda: ("destroy",) in window.calls)
+        # the title without the unsaved mark comes first, so the guard lets the close through
+        assert window.calls[-2:] == [("title", "Untitled - OpenLabel"), ("destroy",)]

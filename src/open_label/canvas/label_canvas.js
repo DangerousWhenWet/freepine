@@ -94,6 +94,17 @@ export default {
     };
     this.onKey = (ev) => this.handleKey(ev);
     window.addEventListener("keydown", this.onKey);
+    // Closing with unsaved changes: the desktop window asks through this event
+    // (window_guard.py); a browser tab gets the browser's own question.
+    this.onClose = () => this.$emit("close-requested");
+    window.addEventListener("openlabel-close", this.onClose);
+    this.onUnload = (ev) => {
+      if (document.title.includes(" \u2022")) {
+        ev.preventDefault();
+        ev.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", this.onUnload);
     window.addEventListener("pointermove", this.trackAlt, true);
     window.addEventListener("keydown", this.trackAlt, true);
     window.addEventListener("keyup", this.trackAlt, true);
@@ -103,6 +114,8 @@ export default {
   },
   unmounted() {
     window.removeEventListener("keydown", this.onKey);
+    window.removeEventListener("openlabel-close", this.onClose);
+    window.removeEventListener("beforeunload", this.onUnload);
     for (const type of ["pointermove", "keydown", "keyup"]) {
       window.removeEventListener(type, this.trackAlt, true);
     }

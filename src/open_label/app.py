@@ -29,6 +29,7 @@ from open_label.properties import PropertiesPanel
 from open_label.render.scene import Scene, build_scene, canvas_data
 from open_label.session import DocumentSession
 from open_label.text.fonts import default_library
+from open_label.window_guard import UNSAVED_MARK, guard_close
 
 TITLE = "OpenLabel"
 WINDOW_SIZE = (1280, 800)
@@ -173,7 +174,7 @@ class LabelView:
 
     def update_title(self) -> None:
         name = display_name(self.session)
-        mark = " \u2022" if self.session.history.modified else ""  # bullet: unsaved changes
+        mark = UNSAVED_MARK if self.session.history.modified else ""
         if self.title is not None:
             self.title.text = name + mark
         if self.client is not None:
@@ -459,6 +460,15 @@ class LabelView:
             return await self.save()
         return answer == "discard"
 
+    async def close_requested(self) -> None:
+        """The desktop window was asked to close with unsaved changes (window_guard.py)."""
+        if not await self.keep_changes_safe():
+            return
+        window = app.native.main_window
+        if window is not None:
+            window.set_title(f"{display_name(self.session)} - {TITLE}")  # lets the close through
+            window.destroy()
+
     async def new(self) -> None:
         if await self.keep_changes_safe():
             self.load(DocumentSession.new(*NEW_LABEL_SIZE))
@@ -680,6 +690,7 @@ class LabelView:
                     self.canvas_zoomed,
                     self.shortcut,
                 )
+                self.canvas.on("close-requested", self.close_requested)
                 self.canvas.classes("w-full h-full").mark("label-canvas")
                 self.context_menu()
 
@@ -711,6 +722,7 @@ def configure_native_backend() -> None:
     if sys.platform.startswith("linux"):
         os.environ.setdefault("QT_API", "pyside6")
         app.native.start_args["gui"] = "qt"
+    app.native.start_args["func"] = guard_close  # runs in the window process
 
 
 def run(
