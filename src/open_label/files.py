@@ -18,10 +18,11 @@ from open_label.session import DocumentSession
 
 FILE_TYPES = ("OpenLabel documents (*.olabel)",)
 IMAGE_TYPES = ("Images (*.png;*.jpg;*.jpeg;*.svg)",)
+CSV_TYPES = ("CSV files (*.csv;*.tsv;*.txt)",)
 IMAGE_ACCEPT = ".png,.jpg,.jpeg,.svg"
 
 # ask(kind, suggested file name) -> chosen path, or None when the user cancels
-Ask = Callable[[Literal["open", "save", "image"], str], Awaitable[Path | None]]
+Ask = Callable[[Literal["open", "save", "image", "csv"], str], Awaitable[Path | None]]
 
 
 def display_name(session: DocumentSession) -> str:
@@ -51,6 +52,10 @@ class DocumentFiles:
             )
         return path.name, path.read_bytes()
 
+    async def pick_csv(self) -> Path | None:
+        """Ask for a CSV file to link. None when the user cancels."""
+        return await self.ask("csv", "")
+
     async def save(self, session: DocumentSession, save_as: bool = False) -> bool:
         """Save the session. Return False when the user cancels."""
         path = session.path
@@ -65,14 +70,14 @@ class DocumentFiles:
         return True
 
 
-async def native_ask(kind: Literal["open", "save", "image"], suggested: str) -> Path | None:
+async def native_ask(kind: Literal["open", "save", "image", "csv"], suggested: str) -> Path | None:
     """The pywebview file dialog of the desktop window."""
     import webview
 
     window = app.native.main_window
     assert window is not None
     dialog = webview.FileDialog.SAVE if kind == "save" else webview.FileDialog.OPEN
-    types = IMAGE_TYPES if kind == "image" else FILE_TYPES
+    types = {"image": IMAGE_TYPES, "csv": CSV_TYPES}.get(kind, FILE_TYPES)
     result = await window.create_file_dialog(dialog, save_filename=suggested, file_types=types)
     if not result:
         return None
@@ -106,6 +111,11 @@ class BrowserFiles(DocumentFiles):
         dialog.on("hide", lambda: result.done() or result.set_result(None))
         dialog.open()
         return await result
+
+    async def pick_csv(self) -> Path | None:
+        """A linked source is a file on disk: a browser upload has no path."""
+        ui.notify("Linking a data file needs the desktop window.", type="warning")
+        return None
 
     async def pick_image(self) -> tuple[str, bytes] | None:
         result: asyncio.Future[tuple[str, bytes] | None] = (

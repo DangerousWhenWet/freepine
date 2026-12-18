@@ -19,6 +19,7 @@ from nicegui import Client, app, background_tasks, context, ui
 from open_label import __version__, files, recovery
 from open_label.canvas import LabelCanvas
 from open_label.data.dataset import Value
+from open_label.data_panel import DataPanel
 from open_label.document.model import Asset, GroupElement, Media
 from open_label.editing import arrange, elements
 from open_label.editing.commands import (
@@ -212,6 +213,7 @@ class LabelView:
         self.selection: list[str] = []
         self.scope: str | None = None
         self.properties: PropertiesPanel | None = None
+        self.data_panel: DataPanel | None = None
         self.selection_tools: list[ui.button] = []
         self.paste_button: ui.button | None = None
         self.group_button: ui.button | None = None
@@ -269,6 +271,14 @@ class LabelView:
         self.footer_messages.refresh()
         self.history_changed()
 
+    def session_execute(self, command: Command) -> None:
+        self.session.history.execute(command)
+
+    def source_read(self) -> None:
+        """A source was read again: its values and record count may have changed."""
+        self.show_record(self.record)
+        self.footer_messages.refresh()
+
     def counters_printed(self, advanced: dict[str, int]) -> None:
         """A job with counters was accepted: keep the new next values (ADR-0026)."""
         try:
@@ -290,6 +300,11 @@ class LabelView:
             self.selection = present
             if self.properties is not None:
                 self.properties.show(present)
+        self.session.data.sync()  # a linked or removed source
+        self.record = min(self.record, max(self.record_count - 1, 0))
+        self.record_selector.refresh()
+        if self.data_panel is not None:
+            self.data_panel.refresh()
         self.update_tools()
         self.update_title()
         self.footer_messages.refresh()
@@ -1019,16 +1034,29 @@ class LabelView:
             ).mark("open-print")
 
         with ui.right_drawer(fixed=True, bordered=True).props("width=300").mark("properties-panel"):
-            ui.label("Properties").classes("text-base font-medium")
-            self.properties = PropertiesPanel(
-                lambda: self.session.document,
-                lambda: self.session.history,
-                lambda: self.last_scene,
-                self.fonts.families,
-                lambda: self.session.package.assets,
-                lambda: self.library,
-            )
-            self.properties.build()
+            with ui.tabs().props("dense no-caps align=left").classes("w-full") as tabs:
+                properties_tab = ui.tab("Properties").mark("tab-properties")
+                ui.tab("Data").mark("tab-data")
+            panels = ui.tab_panels(tabs, value=properties_tab).classes("w-full")
+            with panels.props("animated=false"):
+                with ui.tab_panel("Properties").classes("p-0 pt-2"):
+                    self.properties = PropertiesPanel(
+                        lambda: self.session.document,
+                        lambda: self.session.history,
+                        lambda: self.last_scene,
+                        self.fonts.families,
+                        lambda: self.session.package.assets,
+                        lambda: self.library,
+                    )
+                    self.properties.build()
+                with ui.tab_panel("Data").classes("p-0 pt-2"):
+                    self.data_panel = DataPanel(
+                        lambda: self.session,
+                        self.session_execute,
+                        self.files.pick_csv,
+                        self.source_read,
+                    )
+                    self.data_panel.build()
 
         ui.query(".nicegui-content").classes("p-0")
         area = ui.column().classes("w-full gap-0 bg-grey-3 no-wrap")

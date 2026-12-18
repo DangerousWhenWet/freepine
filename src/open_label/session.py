@@ -89,6 +89,19 @@ class DocumentSession:
                 kept.append((variable.name, floor))
         return kept
 
+    def csv_source(self, file: str | os.PathLike, name: str | None = None) -> CsvSource:
+        """A source for a CSV file, with detected encoding and delimiter. The path is
+        relative to the document when the document has a file."""
+        settings = csv_source.detect(file)
+        path, absolute = paths.source_paths(file, document_dir(self.path))
+        return CsvSource(
+            name=name or Path(file).stem,
+            path=path,
+            absolute_path=absolute,
+            encoding=settings.encoding,
+            delimiter=settings.delimiter,
+        )
+
     def link_csv(self, file: str | os.PathLike, name: str | None = None) -> CsvSource:
         """Add a CSV file as a source, with detected encoding and delimiter, and read it."""
         settings = csv_source.detect(file)

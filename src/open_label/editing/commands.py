@@ -16,12 +16,17 @@ from pydantic import ValidationError
 from open_label.document.model import (
     FIT,
     Asset,
+    BarcodeElement,
+    CsvSource,
     ElementBase,
     GroupElement,
     Guides,
     LabelDocument,
     Media,
+    TextElement,
     Variable,
+    VariablePart,
+    VariableRun,
 )
 
 SHEET_PAGE = (215.9, 279.4)  # mm, US Letter: the page when media becomes a sheet
@@ -279,6 +284,87 @@ def _variable(document: LabelDocument, variable_id: str) -> Variable:
         if variable.id == variable_id:
             return variable
     raise EditError("The field does not exist.")
+
+
+@dataclass
+class AddSource(Command):
+    """Link a data source (ADR-0027)."""
+
+    source: CsvSource
+    label: str = "Link data"
+
+    def apply(self, document: LabelDocument) -> None:
+        if any(s.id == self.source.id for s in document.sources):
+            raise EditError("A source with the same ID already exists.")
+        document.sources.append(self.source.model_copy(deep=True))
+
+    def revert(self, document: LabelDocument) -> None:
+        document.sources = [s for s in document.sources if s.id != self.source.id]
+
+
+def variable_uses(document: LabelDocument, variable_ids: set[str]) -> list[ElementBase]:
+    """The text and barcode elements that use any of these variables."""
+    found = []
+    for element in document.walk():
+        if isinstance(element, TextElement):
+            refs = {r.variable for r in element.runs if isinstance(r, VariableRun)}
+        elif isinstance(element, BarcodeElement):
+            refs = {p.variable for p in element.data if isinstance(p, VariablePart)}
+        else:
+            continue
+        if refs & variable_ids:
+            found.append(element)
+    return found
+
+
+@dataclass
+class RemoveVariables(Command):
+    """Remove variables, and a source when `source_id` is set. Text runs and barcode parts
+    that use the variables are removed with them (ADR-0027)."""
+
+    variable_ids: list[str]
+    source_id: str | None = None
+    label: str = "Remove field"
+    _old_sources: list = field(default_factory=list)
+    _old_variables: list = field(default_factory=list)
+    _old_parts: dict[str, list] = field(default_factory=dict)  # element ID: runs or data
+
+    def apply(self, document: LabelDocument) -> None:
+        gone = set(self.variable_ids)
+        self._old_sources = [s.model_copy(deep=True) for s in document.sources]
+        self._old_variables = [v.model_copy(deep=True) for v in document.variables]
+        self._old_parts = {}
+        for element in variable_uses(document, gone):
+            if isinstance(element, TextElement):
+                self._old_parts[element.id] = [r.model_copy(deep=True) for r in element.runs]
+                element.runs = [
+                    r
+                    for r in element.runs
+                    if not (isinstance(r, VariableRun) and r.variable in gone)
+                ]
+            elif isinstance(element, BarcodeElement):
+                self._old_parts[element.id] = [p.model_copy(deep=True) for p in element.data]
+                element.data = [
+                    p
+                    for p in element.data
+                    if not (isinstance(p, VariablePart) and p.variable in gone)
+                ]
+        document.variables = [v for v in document.variables if v.id not in gone]
+        if self.source_id is not None:
+            document.sources = [s for s in document.sources if s.id != self.source_id]
+
+    def revert(self, document: LabelDocument) -> None:
+        document.sources = [s.model_copy(deep=True) for s in self._old_sources]
+        document.variables = [v.model_copy(deep=True) for v in self._old_variables]
+        for element in document.walk():
+            parts = self._old_parts.get(element.id)
+            if parts is None:
+                continue
+            copies = [p.model_copy(deep=True) for p in parts]
+            if isinstance(element, TextElement):
+                element.runs = copies
+            elif isinstance(element, BarcodeElement):
+                element.data = copies
 
 
 @dataclass

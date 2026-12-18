@@ -46,6 +46,17 @@ class DataSet:
         """Read every source again. A source that fails gets a problem, not an exception."""
         self.sources = {s.id: self._read(s) for s in self.document.sources}
 
+    def sync(self) -> None:
+        """Read sources that are new in the document; forget removed ones."""
+        known = {s.id: self.sources.get(s.id) for s in self.document.sources}
+        self.sources = {i: state or self._read(self._source(i)) for i, state in known.items()}
+
+    def refresh_source(self, source_id: str) -> None:
+        self.sources[source_id] = self._read(self._source(source_id))
+
+    def _source(self, source_id: str) -> CsvSource:
+        return next(s for s in self.document.sources if s.id == source_id)
+
     def _read(self, source: CsvSource) -> SourceState:
         file = paths.resolve(source, self.document_dir)
         if file is None:
