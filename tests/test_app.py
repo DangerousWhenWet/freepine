@@ -33,7 +33,7 @@ async def test_main_page_layout():
         await user.should_see("OpenLabel")
         await user.should_see(marker="canvas-area")
         await user.should_see("Properties")
-        await user.should_see("Nothing selected.")
+        await user.should_see("Select an element to edit it.")
         await user.should_see("Untitled")
         await user.should_not_see(marker="record-selector")
         scene = canvas_of(user).scene

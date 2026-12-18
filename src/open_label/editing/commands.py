@@ -13,7 +13,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from open_label.document.model import ElementBase, GroupElement, LabelDocument
+from open_label.document.model import ElementBase, GroupElement, LabelDocument, LabelSize
 
 
 class EditError(ValueError):
@@ -121,6 +121,34 @@ class SetProperties(Command):
             and other.new.keys() == self.new.keys()
         ):
             return SetProperties(self.element_id, other.new, self.old, self.label)
+        return None
+
+
+@dataclass
+class SetLabelSize(Command):
+    """Change the label width and height."""
+
+    new: LabelSize
+    old: LabelSize
+    label: str = "Change label size"
+
+    @classmethod
+    def build(cls, document: LabelDocument, width: float, height: float) -> SetLabelSize:
+        try:
+            new = LabelSize(width=width, height=height)
+        except ValidationError as error:
+            raise EditError(f"Invalid value: {error.errors()[0]['msg']}") from error
+        return cls(new, document.label.model_copy())
+
+    def apply(self, document: LabelDocument) -> None:
+        document.label = self.new.model_copy()
+
+    def revert(self, document: LabelDocument) -> None:
+        document.label = self.old.model_copy()
+
+    def merge(self, other: Command) -> Command | None:
+        if isinstance(other, SetLabelSize):
+            return SetLabelSize(other.new, self.old, self.label)
         return None
 
 

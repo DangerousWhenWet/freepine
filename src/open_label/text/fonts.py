@@ -126,6 +126,12 @@ class FontLibrary:
                 found = self._matches[cache_key] = self._load(typeface)
             return found
 
+    def families(self) -> list[str]:
+        """The installed font family names, sorted, without duplicates."""
+        with self._lock:
+            names = {self._manager.getFamilyName(i) for i in range(self._manager.countFamilies())}
+        return sorted((n for n in names if n and not n.startswith(".")), key=str.casefold)
+
     def fallback(self, face: Face, char: str) -> Face | None:
         """A face that has `char`, close to the style of `face`. None if there is none."""
         cache_key = (face.key, char)
