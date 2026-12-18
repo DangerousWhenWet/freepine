@@ -64,7 +64,46 @@ class CsvSource(Model):
     has_header: bool = True
 
 
-Source = Annotated[CsvSource, Field(discriminator="type")]
+SQL_DRIVERS = ("sqlite", "postgresql", "mysql", "odbc")
+ROW_LIMITS = (100, 1000, 10000, 100000)
+
+
+class SqlParameter(Model):
+    """A named query parameter, written `:name` in the query (ADR-0028)."""
+
+    name: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")]
+    value: str = ""
+
+
+class SqlSource(Model):
+    """A SQL query (ADR-0028). The password is never stored here: it is in the system
+    keyring. A SQLite path is relative to the document when possible."""
+
+    type: Literal["sql"] = "sql"
+    id: Id = Field(default_factory=new_id)
+    name: str
+    driver: Literal["sqlite", "postgresql", "mysql", "odbc"]
+    path: str | None = None  # SQLite
+    absolute_path: str | None = None
+    host: str | None = None
+    port: Annotated[int, Field(ge=1, le=65535)] | None = None
+    database: str | None = None
+    user: str | None = None
+    query: str
+    parameters: list[SqlParameter] = Field(default_factory=list)
+    row_limit: Literal[100, 1000, 10000, 100000] = 10000
+
+    @model_validator(mode="after")
+    def _sqlite_needs_a_path(self) -> SqlSource:
+        if (self.driver == "sqlite") != (self.path is not None):
+            raise ValueError("a SQLite source has a path, and only a SQLite source")
+        names = [p.name for p in self.parameters]
+        if len(names) != len(set(names)):
+            raise ValueError("parameter names must be unique")
+        return self
+
+
+Source = Annotated[CsvSource | SqlSource, Field(discriminator="type")]
 
 
 MAX_COUNTER = 10**15  # whole numbers stay exact in JSON readers that use doubles

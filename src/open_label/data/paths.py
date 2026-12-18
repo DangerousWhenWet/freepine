@@ -5,7 +5,9 @@ from __future__ import annotations
 import os
 from pathlib import Path, PurePosixPath
 
-from open_label.document.model import CsvSource
+from open_label.document.model import CsvSource, SqlSource
+
+FileSource = CsvSource | SqlSource  # a SqlSource has a path only for SQLite
 
 
 def source_paths(
@@ -26,7 +28,7 @@ def source_paths(
     return PurePosixPath(*Path(relative).parts).as_posix(), str(absolute)
 
 
-def resolve(source: CsvSource, document_dir: str | os.PathLike | None) -> Path | None:
+def resolve(source: FileSource, document_dir: str | os.PathLike | None) -> Path | None:
     """Return the file of a source, or None when it is not found.
 
     Order: the path relative to the document folder, then the absolute fallback.
@@ -34,6 +36,8 @@ def resolve(source: CsvSource, document_dir: str | os.PathLike | None) -> Path |
     itself; POSIX would need `a` to exist).
     """
     candidates: list[Path] = []
+    if source.path is None:
+        return None
     path = Path(source.path)
     if path.is_absolute():
         candidates.append(path)
@@ -46,9 +50,11 @@ def resolve(source: CsvSource, document_dir: str | os.PathLike | None) -> Path |
 
 
 def rebase(
-    source: CsvSource, old_dir: str | os.PathLike | None, new_dir: str | os.PathLike
+    source: FileSource, old_dir: str | os.PathLike | None, new_dir: str | os.PathLike
 ) -> None:
     """Update the stored paths when the document is saved to another folder."""
+    if source.path is None:
+        return  # a database server
     found = resolve(source, old_dir)
     if found is None:
         if source.absolute_path is None:
