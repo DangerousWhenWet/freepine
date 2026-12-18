@@ -176,8 +176,9 @@ export default {
       const changed = ids.join() !== this.selected.join();
       this.selected = ids;
       const nodes = ids.map((id) => this.nodes[id]).filter(Boolean);
-      // Only text boxes resize. Barcodes keep their module size; groups follow #49.
-      const resizable = nodes.length > 0 && nodes.every((n) => n.getAttr("kind") === "text");
+      // Barcodes keep their module size, so they only move and rotate. A group resize
+      // resizes its children in Python (ADR-0013).
+      const resizable = nodes.length > 0 && nodes.every((n) => n.getAttr("kind") !== "barcode");
       this.tr.enabledAnchors(resizable ? ANCHORS : []);
       this.tr.nodes(nodes);
       this.layer.batchDraw();
@@ -228,6 +229,9 @@ export default {
           if (node.getAttr("kind") === "text") {
             change.width = node.width() * node.scaleX();
             change.height = node.height() * node.scaleY();
+          } else if (node.getAttr("kind") === "group") {
+            change.scaleX = node.scaleX();
+            change.scaleY = node.scaleY();
           }
           return change;
         });

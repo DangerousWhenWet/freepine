@@ -87,6 +87,8 @@ class LabelView:
         self.properties: PropertiesPanel | None = None
         self.selection_tools: list[ui.button] = []
         self.paste_button: ui.button | None = None
+        self.group_button: ui.button | None = None
+        self.ungroup_button: ui.button | None = None
         self.last_scene: Scene | None = None
 
     # ------------------------------------------------------------ state
@@ -177,6 +179,10 @@ class LabelView:
             button.set_enabled(selected)
         if self.paste_button is not None:
             self.paste_button.set_enabled(_clip is not None)
+        roots = elements.selected_roots(document, self.selection)
+        if self.group_button is not None and self.ungroup_button is not None:
+            self.group_button.set_enabled(len(roots) >= 2)
+            self.ungroup_button.set_enabled(any(isinstance(e, GroupElement) for e in roots))
 
     # ------------------------------------------------------------ element commands
 
@@ -221,6 +227,12 @@ class LabelView:
         self.copy_selection()
         self.delete_selection()
 
+    def group_selection(self) -> None:
+        self._run(lambda: elements.group(self.session.document, self.selection))
+
+    def ungroup_selection(self) -> None:
+        self._run(lambda: elements.ungroup(self.session.document, self.selection))
+
     def paste(self) -> None:
         if _clip is None:
             return
@@ -260,6 +272,12 @@ class LabelView:
             if updates:
                 kinds |= {CANVAS_FIELDS[name] for name in updates}
                 commands.append(SetProperties.build(document, element.id, **updates))
+            scale_x, scale_y = change.get("scaleX", 1), change.get("scaleY", 1)
+            if isinstance(element, GroupElement) and (
+                abs(scale_x - 1) > 1e-6 or abs(scale_y - 1) > 1e-6
+            ):
+                kinds.add("Resize")
+                commands += elements.resize_group(document, element.id, scale_x, scale_y)
         if not commands:
             return None
         label = "Rotate" if "Rotate" in kinds else "Resize" if "Resize" in kinds else "Move"
@@ -349,6 +367,9 @@ class LabelView:
                 tool("content_copy", "Copy", self.copy_selection, "copy"),
             ]
             self.paste_button = tool("content_paste", "Paste", self.paste, "paste")
+            ui.separator().props("vertical")
+            self.group_button = tool("group_work", "Group", self.group_selection, "group")
+            self.ungroup_button = tool("layers_clear", "Ungroup", self.ungroup_selection, "ungroup")
             self.selection_tools.append(tool("delete", "Delete", self.delete_selection, "delete"))
         self.update_tools()
 

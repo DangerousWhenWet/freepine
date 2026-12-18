@@ -113,3 +113,29 @@ async def test_paste_into_a_new_document():
             None,
             "PN-0001",
         )
+
+
+async def test_group_and_ungroup_buttons():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        select(user, "part-number-text")
+        assert not enabled(user, "group") and not enabled(user, "ungroup")
+        select(user, "part-number-text", "part-number-qr")
+        assert enabled(user, "group")
+        user.find(marker="group").click()
+        (group_id,) = [i for i in top_ids() if i not in ("description-text",)]
+        assert top_ids() == ["description-text", group_id]
+        await user.should_see("Group")
+        assert enabled(user, "ungroup") and not enabled(user, "group")
+
+        user.find(marker="label-canvas").trigger(
+            "edit",
+            {"changes": [{"id": group_id, "x": 2, "y": 1, "rotation": 0, "scaleX": 0.5}]},
+        )
+        text = document().find("part-number-text")
+        assert (text.width, document().find("part-number-qr").x) == (19, 19.4)
+        assert app._current_session().history.undo_label == "Resize"
+
+        user.find(marker="ungroup").click()
+        assert top_ids() == ["description-text", "part-number-text", "part-number-qr"]
+        await user.should_see("2 elements selected.")

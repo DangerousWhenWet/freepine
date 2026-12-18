@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from open_label.document.model import (
     BarcodeElement,
     ElementBase,
     GroupElement,
+    ImageElement,
     LabelDocument,
     LiteralPart,
     LiteralRun,
@@ -24,6 +26,7 @@ from open_label.editing.commands import (
     EditError,
     InsertElement,
     RemoveElement,
+    SetProperties,
     container_of,
 )
 
@@ -197,3 +200,93 @@ def delete(document: LabelDocument, ids: list[str]) -> Command:
     if not present:
         raise EditError("Nothing is selected.")
     return Compound([RemoveElement(i) for i in present], "Delete")
+
+
+# ---------------------------------------------------------------- groups
+
+
+def group(document: LabelDocument, ids: list[str]) -> tuple[Command, list[str]]:
+    """Put elements of one parent into a new group, in place, keeping their stacking order.
+
+    The group's origin is the smallest x and y of the elements, so the children keep their
+    positions on the label. Undo restores the elements at their old indexes.
+    """
+    roots = selected_roots(document, ids)
+    if len(roots) < 2:
+        raise EditError("Select two or more elements to group them.")
+    places = [container_of(document, e.id) for e in roots]
+    parents = {parent for _, _, parent in places}
+    if len(parents) != 1:
+        raise EditError("Elements in different groups cannot be grouped.")
+    (parent,) = parents
+    gx = min(e.x for e in roots)
+    gy = min(e.y for e in roots)
+    children = []
+    for element in roots:
+        child = element.model_copy(deep=True)
+        child.x = round(child.x - gx, 4)
+        child.y = round(child.y - gy, 4)
+        children.append(child)
+    new = GroupElement(x=gx, y=gy, children=children)
+    top = max(index for _, index, _ in places)
+    commands: list[Command] = [RemoveElement(e.id) for e in roots]
+    commands.append(InsertElement(new, parent, top - (len(roots) - 1)))
+    return Compound(commands, "Group"), [new.id]
+
+
+def ungroup(document: LabelDocument, ids: list[str]) -> tuple[Command, list[str]]:
+    """Replace groups by their children, at the group's place, without moving anything."""
+    groups = [e for e in selected_roots(document, ids) if isinstance(e, GroupElement)]
+    if not groups:
+        raise EditError("Select a group to ungroup it.")
+    commands: list[Command] = []
+    new_ids: list[str] = []
+    # From the top of the stack down, so the indexes of lower groups stay correct.
+    for item in sorted(groups, key=lambda g: container_of(document, g.id)[1], reverse=True):
+        _, index, parent = container_of(document, item.id)
+        angle = math.radians(item.rotation)
+        cos, sin = math.cos(angle), math.sin(angle)
+        commands.append(RemoveElement(item.id))
+        for offset, child in enumerate(item.children):
+            moved = child.model_copy(deep=True)
+            moved.x = round(item.x + child.x * cos - child.y * sin, 4)
+            moved.y = round(item.y + child.x * sin + child.y * cos, 4)
+            moved.rotation = round((child.rotation + item.rotation) % 360, 4)
+            commands.append(InsertElement(moved, parent, index + offset))
+            new_ids.append(moved.id)
+    return Compound(commands, "Ungroup"), new_ids
+
+
+def resize_group(
+    document: LabelDocument, group_id: str, scale_x: float, scale_y: float
+) -> list[Command]:
+    """Commands that resize a group's children instead of scaling the group (ADR-0013).
+
+    Child positions scale. Text and image boxes get new sizes; a rotated child keeps its
+    rotation and gets the box that fits the scaled area. Barcodes keep their module size,
+    and text keeps its font size. A child group passes the scale on along its own axes.
+    """
+    item = document.find(group_id)
+    if not isinstance(item, GroupElement):
+        raise EditError(f"{group_id!r} is not a group.")
+    if scale_x <= 0 or scale_y <= 0:
+        raise EditError("A group cannot be mirrored.")
+    commands: list[Command] = []
+
+    def visit(parent: GroupElement, sx: float, sy: float) -> None:
+        for child in parent.children:
+            angle = math.radians(child.rotation)
+            cos, sin = abs(math.cos(angle)), abs(math.sin(angle))
+            # The scale along the child's own axes.
+            along_x = math.hypot(sx * cos, sy * sin)
+            along_y = math.hypot(sx * sin, sy * cos)
+            changes: dict = {"x": round(child.x * sx, 4), "y": round(child.y * sy, 4)}
+            if isinstance(child, TextElement | ImageElement):
+                changes["width"] = round(child.width * along_x, 4)
+                changes["height"] = round(child.height * along_y, 4)
+            commands.append(SetProperties.build(document, child.id, "Resize", **changes))
+            if isinstance(child, GroupElement):
+                visit(child, along_x, along_y)
+
+    visit(item, scale_x, scale_y)
+    return commands
