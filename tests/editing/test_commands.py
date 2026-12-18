@@ -15,6 +15,7 @@ from open_label.editing.commands import (
     InsertElement,
     MoveInTree,
     RemoveElement,
+    SetLabelSize,
     SetProperties,
 )
 
@@ -217,3 +218,18 @@ def test_session_save_marks_the_history(tmp_path):
     assert session.history.modified
     session.save(tmp_path / "x.olabel")
     assert not session.history.modified
+
+
+def test_label_size_merges_and_reverts(document):
+    history = History(document)
+    history.execute(SetLabelSize.build(document, 60, 30))
+    history.execute(SetLabelSize.build(document, 62, 30), merge=True)
+    assert document.label.width == 62
+    history.undo()
+    assert document.label.width == 50
+    assert not history.can_undo
+
+
+def test_label_size_must_be_positive(document):
+    with pytest.raises(EditError, match="greater than 0"):
+        SetLabelSize.build(document, 0, 30)

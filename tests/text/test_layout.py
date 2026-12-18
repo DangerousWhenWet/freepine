@@ -140,3 +140,11 @@ def test_glyph_outlines(fonts):
     outline = face.outline(gid)
     assert outline.startswith("M") and outline.endswith("Z")
     assert face.outline(face.typeface.unicharToGlyph(ord(" "))) == ""
+
+
+def test_families_are_sorted_and_unique(fonts):
+    families = fonts.families()
+    assert families
+    assert len(set(families)) == len(families)
+    assert families == sorted(families, key=str.casefold)
+    assert fonts.face(families[0]).family == families[0]

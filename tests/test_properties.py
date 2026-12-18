@@ -1,0 +1,201 @@
+"""Issue #47: the Properties panel edits the selection through commands."""
+
+from pathlib import Path
+
+import pytest
+from nicegui import ui
+from nicegui.testing import User, user_simulation
+
+from open_label import app
+
+EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.olabel"
+
+
+@pytest.fixture(autouse=True)
+def example():
+    app.set_document(EXAMPLE)
+    yield
+    app.set_document(None)
+
+
+def document():
+    return app._current_session().document
+
+
+def history():
+    return app._current_session().history
+
+
+def widget(user: User, marker: str):
+    (element,) = user.find(marker=marker).elements
+    return element
+
+
+def select(user: User, *ids: str) -> None:
+    user.find(marker="label-canvas").trigger("select", {"ids": list(ids), "scope": None})
+
+
+def canvas_node(user: User, node_id: str) -> dict:
+    canvas = widget(user, "label-canvas")
+    return next(n for n in canvas.scene["nodes"] if n["id"] == node_id)
+
+
+async def test_label_size_when_nothing_is_selected():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        width = widget(user, "label-width")
+        assert width.value == 50
+        width.value = 6  # typing "60" one key at a time
+        width.value = 60
+        assert document().label.width == 60
+        assert widget(user, "label-canvas").scene["w"] == 60
+        assert history().undo_label == "Change label size"
+        history().undo()
+        assert not history().can_undo  # both keystrokes were one step
+        assert document().label.width == 50
+        assert width.value == 50  # the field follows the document
+
+
+async def test_position_follows_canvas_and_undo():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        select(user, "part-number-text")
+        await user.should_see("Text")
+        x = widget(user, "prop-x")
+        assert (x.value, widget(user, "prop-width").value) == (2, 38)
+
+        x.value = 10
+        assert document().find("part-number-text").x == 10
+        assert canvas_node(user, "part-number-text")["x"] == 10
+        assert widget(user, "prop-x") is x  # not built again: the field keeps its focus
+
+        user.find(marker="label-canvas").trigger(
+            "edit", {"changes": [{"id": "part-number-text", "x": 4, "y": 1, "rotation": 0}]}
+        )
+        assert x.value == 4
+        history().undo()
+        history().undo()
+        assert x.value == 2
+
+
+async def test_separate_focus_sessions_are_separate_steps():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        select(user, "part-number-qr")
+        y = widget(user, "prop-y")
+        y.value = 2
+        y.value = 3
+        user.find(marker="prop-y").trigger("blur")
+        y.value = 4
+        history().undo()
+        assert document().find("part-number-qr").y == 3
+        history().undo()
+        assert document().find("part-number-qr").y == 1.65
+
+
+async def test_invalid_value_marks_the_field():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        select(user, "part-number-text")
+        width = widget(user, "prop-width")
+        width.value = 0
+        assert document().find("part-number-text").width == 38
+        assert not history().can_undo
+        assert "greater than 0" in width.error
+        assert width.props["error"] is True
+        width.value = 20
+        assert width.error is None
+
+
+async def test_text_runs():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        select(user, "part-number-text")
+        text = widget(user, "run-0-value")
+        assert text.value == "Part Number: "
+        assert widget(user, "run-1-value").value == "part-number"
+
+        text.value = "PN: "
+        runs = document().find("part-number-text").runs
+        assert runs[0].text == "PN: " and runs[0].style.weight == 700
+
+        user.find(marker="run-0-bold").click()  # bold off: the run inherits again
+        assert document().find("part-number-text").runs[0].style is None
+        user.find(marker="run-1-italic").click()
+        assert document().find("part-number-text").runs[1].style.italic is True
+
+        widget(user, "run-1-value").value = "description"
+        assert document().find("part-number-text").runs[1].variable == "description"
+        glyphs = canvas_node(user, "part-number-text")["glyphs"]
+        assert len(glyphs) == len("PN:Hexbolt M6x20".replace(" ", ""))
+
+        user.find(marker="add-text-run").click()
+        await user.should_see(marker="run-2-value")
+        widget(user, "run-2-value").value = " (bolt)"
+        assert document().find("part-number-text").runs[2].text == " (bolt)"
+        user.find(marker="run-0-remove").click()
+        await user.should_not_see(marker="run-2-value")
+        assert [r.type for r in document().find("part-number-text").runs] == [
+            "variable",
+            "literal",
+        ]
+
+
+async def test_text_style_and_alignment():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        select(user, "description-text")
+        widget(user, "prop-font-size").value = 12
+        widget(user, "prop-bold").value = True
+        widget(user, "prop-align").value = "right"
+        widget(user, "prop-wrap").value = False
+        widget(user, "prop-color").value = "#FF0000"
+        element = document().find("description-text")
+        assert (element.style.size, element.style.weight, element.style.color) == (
+            12,
+            700,
+            "#ff0000",
+        )
+        assert (element.align, element.wrap) == ("right", False)
+        assert {g[4] for g in canvas_node(user, "description-text")["glyphs"]} == {"#ff0000"}
+
+
+async def test_barcode_options():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        select(user, "part-number-qr")
+        await user.should_see("QR Code")
+        await user.should_see("Size 8.70 x 8.70 mm, with quiet zone")
+        assert widget(user, "part-0-value").value == "part-number"
+        widget(user, "prop-error_correction").value = "H"
+        assert document().find("part-number-qr").error_correction == "H"
+        widget(user, "prop-quiet_zone").value = 2
+        await user.should_see("Size 7.50 x 7.50 mm")  # (21 + 2 * 2) * 0.3 mm
+
+        widget(user, "prop-symbology").value = "datamatrix"
+        await user.should_see("Data Matrix")
+        await user.should_see(marker="prop-allow_rectangle")
+        await user.should_not_see(marker="prop-error_correction")
+        widget(user, "prop-quiet_zone").value = 1
+        assert document().find("part-number-qr").quiet_zone == 1
+
+
+async def test_multiple_and_group_selection():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        select(user, "part-number-text", "part-number-qr")
+        await user.should_see("2 elements selected.")
+        select(user)
+        await user.should_see("Select an element to edit it.")
+
+
+async def test_rename():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        select(user, "part-number-qr")
+        name = widget(user, "prop-name")
+        assert isinstance(name, ui.input)
+        name.value = "  Part QR "
+        assert document().find("part-number-qr").name == "Part QR"
+        name.value = None  # cleared
+        assert document().find("part-number-qr").name is None

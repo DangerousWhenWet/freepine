@@ -13,6 +13,7 @@ from open_label.canvas import LabelCanvas
 from open_label.editing.commands import Command, Compound, EditError, SetProperties
 from open_label.files import DocumentFiles, display_name
 from open_label.preview import PreviewDialog
+from open_label.properties import PropertiesPanel
 from open_label.render.scene import Scene, build_scene, canvas_data
 from open_label.session import DocumentSession
 from open_label.text.fonts import default_library
@@ -73,6 +74,8 @@ class LabelView:
         self.client: Client | None = None
         self.selection: list[str] = []
         self.scope: str | None = None
+        self.properties: PropertiesPanel | None = None
+        self.last_scene: Scene | None = None
 
     # ------------------------------------------------------------ state
 
@@ -100,6 +103,10 @@ class LabelView:
         _session, _open_error = session, open_error
         self.session, self.open_error, self.record = session, open_error, 0
         self.selection, self.scope = [], None
+        if self.canvas is not None:
+            self.canvas.select([])
+        if self.properties is not None:
+            self.properties.show([])
         session.history.on_change(self.history_changed)
         self.record_selector.refresh()
         self.footer_messages.refresh()
@@ -132,6 +139,8 @@ class LabelView:
 
     def canvas_selected(self, ids: list[str], scope: str | None) -> None:
         self.selection, self.scope = ids, scope
+        if self.properties is not None:
+            self.properties.show(ids)
 
     def canvas_edited(self, changes: list[dict]) -> None:
         """Apply one canvas gesture as one undo step. A gesture that changed nothing
@@ -172,9 +181,12 @@ class LabelView:
         return Compound(commands, label)
 
     def redraw(self) -> None:
-        data, outlines = canvas_data(self.scene(self.record), self.fonts)
+        self.last_scene = self.scene(self.record)
+        data, outlines = canvas_data(self.last_scene, self.fonts)
         if self.canvas is not None:
             self.canvas.show(data, outlines)
+        if self.properties is not None:
+            self.properties.refresh()
 
     # ------------------------------------------------------------ file commands
 
@@ -268,7 +280,13 @@ class LabelView:
 
         with ui.right_drawer(fixed=True, bordered=True).props("width=300").mark("properties-panel"):
             ui.label("Properties").classes("text-base font-medium")
-            ui.label("Nothing selected.").classes("text-grey-7")
+            self.properties = PropertiesPanel(
+                lambda: self.session.document,
+                lambda: self.session.history,
+                lambda: self.last_scene,
+                self.fonts.families,
+            )
+            self.properties.build()
 
         ui.query(".nicegui-content").classes("p-0")
         area = ui.element("div").classes("w-full bg-grey-3").style("height: calc(100vh - 66px)")

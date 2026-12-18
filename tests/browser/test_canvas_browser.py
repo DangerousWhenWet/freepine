@@ -163,3 +163,36 @@ def test_double_click_enters_a_group(serve, run_steps, tmp_path):
     assert abs(moved["child"] - 3) < 0.1
     assert moved["selected"] == ["t1"]  # the selection survives the new scene
     assert left == [[], None]
+
+
+def test_typing_in_the_properties_panel_keeps_focus(serve, example, run_steps):
+    results = run_steps(
+        serve(example),
+        [
+            """
+            canvas.select(["part-number-text"]);
+            let field = null;
+            for (let i = 0; i < 80 && !field; i++) {
+              await new Promise((r) => setTimeout(r, 50));
+              field = document.querySelector(".q-drawer textarea");
+            }
+            field.focus();
+            field.select();
+            for (const ch of "Item ") {
+              document.execCommand("insertText", false, ch);
+              await new Promise((r) => setTimeout(r, 30));
+            }
+            const node = () => canvas.scene.nodes.find((n) => n.id === "part-number-text");
+            for (let i = 0; i < 80 && node().glyphs.length !== 11; i++) {
+              await new Promise((r) => setTimeout(r, 50));
+            }
+            return {
+              same: document.activeElement === field && field.isConnected,
+              value: field.value,
+              glyphs: node().glyphs.length,
+            };
+            """,
+        ],
+    )
+    (typed,) = results
+    assert typed == {"same": True, "value": "Item ", "glyphs": len("ItemPN-0001")}

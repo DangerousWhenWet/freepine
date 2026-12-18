@@ -33,6 +33,10 @@ class LabelCanvas(ui.element, component="label_canvas.js", esm={"konva-esm": "ve
         self._props["scene"] = scene
         self.update()
 
+    def select(self, ids: list[str]) -> None:
+        """Set the selection on the canvas. It sends no select event back."""
+        self.run_method("select", ids, False)
+
     @property
     def scene(self) -> dict | None:
         return self._props["scene"]

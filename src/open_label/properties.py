@@ -1,0 +1,497 @@
+"""The Properties panel (ADR-0004): fields for the selected element, or for the label.
+
+Every change is a command in the document history. The panel builds its fields once for a
+selection and an element shape (for example the number and kinds of text runs). After a
+history change it only updates the field values, so a field keeps its focus and caret
+while the user types. Changes from one field while it has focus merge into one undo step.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from nicegui import ui
+
+from open_label.document.model import (
+    BarcodeElement,
+    ElementBase,
+    GroupElement,
+    ImageElement,
+    LabelDocument,
+    TextElement,
+    VariablePart,
+    VariableRun,
+)
+from open_label.editing.commands import Command, EditError, History, SetLabelSize, SetProperties
+from open_label.render.scene import Scene
+
+SYMBOLOGY_NAMES = {"qr": "QR Code", "datamatrix": "Data Matrix"}
+ERROR_CORRECTION_NAMES = {
+    "L": "L: 7 % recovery",
+    "M": "M: 15 % recovery",
+    "Q": "Q: 25 % recovery",
+    "H": "H: 30 % recovery",
+}
+GENERIC_FAMILIES = ["sans-serif", "serif", "monospace"]
+BOLD = 700
+REGULAR = 400
+
+
+class PropertiesPanel:
+    """Build with `build()` inside a container. Call `show(ids)` when the selection changes
+    and `refresh()` after every history change."""
+
+    def __init__(
+        self,
+        document: Callable[[], LabelDocument],
+        history: Callable[[], History],
+        scene: Callable[[], Scene | None],
+        families: Callable[[], list[str]],
+    ) -> None:
+        self.document = document
+        self.history = history
+        self.scene = scene
+        self.families = families
+        self.ids: list[str] = []
+        self.container: ui.column | None = None
+        self._shape: tuple | None = None
+        self._fields: list[tuple[Any, Callable[[], Any]]] = []
+        self._syncing = False
+        self._merge_key: int | None = None
+        self._family_options: list[str] | None = None
+
+    # ------------------------------------------------------------ state
+
+    def build(self) -> None:
+        self.container = ui.column().classes("w-full gap-2").mark("properties")
+        self.refresh()
+
+    def show(self, ids: list[str]) -> None:
+        self.ids = list(ids)
+        self.refresh()
+
+    def element(self) -> ElementBase | None:
+        if len(self.ids) != 1:
+            return None
+        return self.document().find(self.ids[0])
+
+    def shape(self) -> tuple:
+        """What the fields depend on. The fields are built again when it changes."""
+        document = self.document()
+        present = [i for i in self.ids if document.find(i) is not None]
+        variables = tuple((v.id, v.name) for v in document.variables)
+        element = self.element()
+        if element is None:
+            return ("none", len(present), variables)
+        parts: tuple = ()
+        if isinstance(element, TextElement):
+            parts = tuple(r.type for r in element.runs)
+        elif isinstance(element, BarcodeElement):
+            parts = (element.symbology, *(p.type for p in element.data))
+        return (element.id, element.type, parts, variables)
+
+    def refresh(self) -> None:
+        if self.container is None:
+            return
+        shape = self.shape()
+        if shape != self._shape:
+            self._shape = shape
+            self._merge_key = None
+            self._fields = []
+            self.container.clear()
+            with self.container:
+                self._build_fields()
+        self._sync()
+
+    def _sync(self) -> None:
+        self._syncing = True
+        try:
+            for widget, get in self._fields:
+                value = get()
+                if widget.value != value:
+                    widget.value = value
+        finally:
+            self._syncing = False
+
+    # ------------------------------------------------------------ changes
+
+    def _commit(self, widget: Any, make: Callable[[Any], Command], value: Any) -> None:
+        """Run the command for a new field value. Invalid values mark the field."""
+        if self._syncing:
+            return
+        if isinstance(widget, ui.number) and value in (None, ""):
+            return  # the user is still typing
+        try:
+            command = make(value)
+        except EditError as error:
+            if hasattr(widget, "error"):
+                widget.error = str(error)
+            else:
+                ui.notify(str(error), type="negative")
+            return
+        if hasattr(widget, "error"):
+            widget.error = None
+        key = widget.id
+        self.history().execute(command, merge=key == self._merge_key)
+        self._merge_key = key
+
+    def _end_merge(self) -> None:
+        self._merge_key = None
+
+    def _field(self, widget: Any, get: Callable[[], Any], make: Callable[[Any], Command]) -> Any:
+        if hasattr(widget, "without_auto_validation"):
+            widget.without_auto_validation()  # the command checks the value
+        widget.on_value_change(lambda e: self._commit(widget, make, e.value))
+        widget.on("blur", self._end_merge)
+        self._fields.append((widget, get))
+        return widget
+
+    def _set(self, label: str, **changes: Any) -> Command:
+        element = self.element()
+        if element is None:
+            raise EditError("Nothing is selected.")
+        return SetProperties.build(self.document(), element.id, label, **changes)
+
+    def _attr(self, name: str) -> Callable[[], Any]:
+        return lambda: getattr(self.element(), name, None)
+
+    def _number(
+        self,
+        label: str,
+        name: str,
+        suffix: str = "mm",
+        step: float = 0.1,
+        decimals: int = 2,
+        minimum: float | None = None,
+    ) -> ui.number:
+        widget = ui.number(label, step=step, min=minimum, format=f"%.{decimals}f")
+        widget.props(f'dense suffix="{suffix}"').classes("flex-1 min-w-0").mark(f"prop-{name}")
+        return self._field(
+            widget, self._attr(name), lambda v: self._set(f"Change {label.lower()}", **{name: v})
+        )
+
+    # ------------------------------------------------------------ fields
+
+    def _build_fields(self) -> None:
+        element = self.element()
+        if element is None:
+            if len(self.ids) > 1:
+                ui.label(f"{len(self.ids)} elements selected.").classes("text-grey-7")
+            else:
+                self._label_fields()
+            return
+        kind = {
+            "text": "Text",
+            "barcode": SYMBOLOGY_NAMES.get(getattr(element, "symbology", ""), "Barcode"),
+            "group": "Group",
+            "image": "Image",
+        }.get(element.type, element.type)
+        ui.label(kind).classes("text-sm font-medium").mark("prop-kind")
+        name = ui.input("Name").props("dense clearable").classes("w-full").mark("prop-name")
+        self._field(
+            name,
+            lambda: self.element().name or "",
+            lambda v: self._set("Rename", name=(v or "").strip() or None),
+        )
+        with ui.row().classes("w-full no-wrap gap-2"):
+            self._number("X", "x")
+            self._number("Y", "y")
+        if isinstance(element, TextElement | ImageElement):
+            with ui.row().classes("w-full no-wrap gap-2"):
+                self._number("Width", "width", minimum=0.01)
+                self._number("Height", "height", minimum=0.01)
+        elif isinstance(element, BarcodeElement):
+            size = ui.label().classes("text-xs text-grey-7").mark("prop-size")
+            self._fields.append((_TextProxy(size), self._barcode_size))
+        self._number("Rotation", "rotation", suffix="°", step=1, decimals=1)
+
+        if isinstance(element, TextElement):
+            self._text_fields(element)
+        elif isinstance(element, BarcodeElement):
+            self._barcode_fields(element)
+        elif isinstance(element, GroupElement):
+            ui.label(f"{len(element.children)} elements. Double-click to edit them.").classes(
+                "text-xs text-grey-7"
+            )
+        ui.label(f"ID {element.id}").classes("text-xs text-grey-6").mark("prop-id")
+
+    def _label_fields(self) -> None:
+        ui.label("Label").classes("text-sm font-medium").mark("prop-kind")
+        with ui.row().classes("w-full no-wrap gap-2"):
+            for name in ("width", "height"):
+                widget = ui.number(name.capitalize(), step=0.1, min=0.01, format="%.2f")
+                widget.props('dense suffix="mm"').classes("flex-1 min-w-0")
+                widget.mark(f"label-{name}")
+
+                def make(value: float, name: str = name) -> Command:
+                    size = self.document().label.model_dump()
+                    return SetLabelSize.build(self.document(), **{**size, name: value})
+
+                self._field(widget, lambda name=name: getattr(self.document().label, name), make)
+        ui.label("Select an element to edit it.").classes("text-xs text-grey-7")
+
+    # ---- text
+
+    def _style(self, name: str) -> Callable[[], Any]:
+        return lambda: getattr(self.element().style, name)
+
+    def _set_style(self, **changes: Any) -> Command:
+        style = {**self.element().style.model_dump(), **changes}
+        return self._set("Change text style", style=style)
+
+    def _text_fields(self, element: TextElement) -> None:
+        ui.separator()
+        ui.label("Content").classes("text-sm font-medium")
+        self._runs(element)
+
+        if self._family_options is None:
+            self._family_options = GENERIC_FAMILIES + self.families()
+        family = ui.select(
+            self._family_options, label="Font", with_input=True, new_value_mode="add-unique"
+        )
+        family.props("dense").classes("w-full").mark("prop-family")
+        self._field(family, self._style("family"), lambda v: self._set_style(family=v))
+        with ui.row().classes("w-full no-wrap gap-2 items-center"):
+            size = ui.number("Size", step=0.5, min=0.5, format="%.1f")
+            size.props('dense suffix="pt"').classes("flex-1 min-w-0").mark("prop-font-size")
+            self._field(size, self._style("size"), lambda v: self._set_style(size=v))
+            bold = ui.checkbox("Bold").props("dense").mark("prop-bold")
+            self._field(
+                bold,
+                lambda: self.element().style.weight >= 600,
+                lambda v: self._set_style(weight=BOLD if v else REGULAR),
+            )
+            italic = ui.checkbox("Italic").props("dense").mark("prop-italic")
+            self._field(italic, self._style("italic"), lambda v: self._set_style(italic=v))
+        color = ui.color_input("Color").props("dense").classes("w-full").mark("prop-color")
+        self._field(color, self._style("color"), lambda v: self._set_style(color=v.lower()))
+
+        with ui.row().classes("w-full no-wrap gap-2 items-center"):
+            align = (
+                ui.toggle({"left": "Left", "center": "Center", "right": "Right"})
+                .props("dense no-caps size=sm")
+                .mark("prop-align")
+            )
+            self._field(align, self._attr("align"), lambda v: self._set("Align", align=v))
+        with ui.row().classes("w-full no-wrap gap-2 items-center"):
+            valign = (
+                ui.toggle({"top": "Top", "middle": "Middle", "bottom": "Bottom"})
+                .props("dense no-caps size=sm")
+                .mark("prop-vertical-align")
+            )
+            self._field(
+                valign,
+                self._attr("vertical_align"),
+                lambda v: self._set("Align", vertical_align=v),
+            )
+        wrap = ui.checkbox("Wrap lines").props("dense").mark("prop-wrap")
+        self._field(wrap, self._attr("wrap"), lambda v: self._set("Change wrapping", wrap=v))
+
+    def _runs(self, element: TextElement) -> None:
+        """One row per run: literal text or a data field, with bold and italic."""
+        variables = {v.id: v.name for v in self.document().variables}
+        for index, run in enumerate(element.runs):
+            with ui.row().classes("w-full no-wrap gap-1 items-center").mark(f"run-{index}"):
+                if isinstance(run, VariableRun):
+                    widget = ui.select(variables, label="Field").props("dense")
+                    get = lambda i=index: self.element().runs[i].variable  # noqa: E731
+                    make = lambda v, i=index: self._set_run(i, variable=v)  # noqa: E731
+                else:
+                    widget = ui.textarea("Text").props("dense autogrow rows=1")
+                    get = lambda i=index: self.element().runs[i].text  # noqa: E731
+                    make = lambda v, i=index: self._set_run(i, text=v)  # noqa: E731
+                widget.classes("flex-1 min-w-0").mark(f"run-{index}-value")
+                self._field(widget, get, make)
+                for name, icon in (("bold", "format_bold"), ("italic", "format_italic")):
+                    self._run_toggle(index, name, icon)
+                ui.button(
+                    icon="close", on_click=lambda i=index: self._edit_runs("Delete text", i)
+                ).props("flat dense round size=sm").tooltip("Remove").mark(f"run-{index}-remove")
+        with ui.row().classes("gap-1"):
+            ui.button(
+                "Text", icon="add", on_click=lambda: self._edit_runs("Add text", None, "literal")
+            ).props("flat dense no-caps size=sm").mark("add-text-run")
+            field_button = (
+                ui.button(
+                    "Field",
+                    icon="add",
+                    on_click=lambda: self._edit_runs("Add field", None, "variable"),
+                )
+                .props("flat dense no-caps size=sm")
+                .mark("add-field-run")
+            )
+            if not variables:
+                field_button.disable()
+                field_button.tooltip("The document has no data fields.")
+
+    def _run_toggle(self, index: int, name: str, icon: str) -> None:
+        def active() -> bool:
+            element = self.element()
+            run, base = element.runs[index], element.style
+            override = run.style
+            if name == "bold":
+                weight = override.weight if override and override.weight else base.weight
+                return weight >= 600
+            return override.italic if override and override.italic is not None else base.italic
+
+        def flip() -> None:
+            element = self.element()
+            base = element.style
+            on = not active()
+            if name == "bold":
+                value = BOLD if on else REGULAR
+                change = {"weight": None if value == base.weight else value}
+            else:
+                change = {"italic": None if on == base.italic else on}
+            try:
+                self.history().execute(self._set_run(index, style=change))
+            except EditError as error:
+                ui.notify(str(error), type="negative")
+
+        button = ui.button(icon=icon, on_click=flip).props("flat dense round size=sm")
+        button.mark(f"run-{index}-{name}")
+        self._fields.append((_ToggleProxy(button), active))
+
+    def _set_run(self, index: int, **changes: Any) -> Command:
+        runs = [r.model_dump() for r in self.element().runs]
+        if "style" in changes:
+            style = {**(runs[index]["style"] or {}), **changes.pop("style")}
+            style = {k: v for k, v in style.items() if v is not None}
+            runs[index]["style"] = style or None
+        runs[index].update(changes)
+        return self._set("Edit text", runs=runs)
+
+    def _edit_runs(self, label: str, remove: int | None, add: str | None = None) -> None:
+        element = self.element()
+        if isinstance(element, TextElement):
+            items, field = [r.model_dump() for r in element.runs], "runs"
+        else:
+            items, field = [p.model_dump() for p in element.data], "data"
+        if remove is not None:
+            del items[remove]
+        if add == "literal":
+            items.append({"type": "literal", "text": ""})
+        elif add == "variable":
+            items.append({"type": "variable", "variable": self.document().variables[0].id})
+        try:
+            self.history().execute(self._set(label, **{field: items}))
+        except EditError as error:
+            ui.notify(str(error), type="negative")
+
+    # ---- barcode
+
+    def _barcode_size(self) -> str:
+        scene = self.scene()
+        node = scene.find(self.ids[0]) if scene and self.ids else None
+        if node is None:
+            return ""
+        note = " (placeholder: the data cannot be encoded)" if node.error else ""
+        return f"Size {node.width:.2f} x {node.height:.2f} mm, with quiet zone{note}"
+
+    def _barcode_fields(self, element: BarcodeElement) -> None:
+        ui.separator()
+        symbology = ui.select(SYMBOLOGY_NAMES, label="Symbology").props("dense").classes("w-full")
+        symbology.mark("prop-symbology")
+        self._field(
+            symbology, self._attr("symbology"), lambda v: self._set("Change symbology", symbology=v)
+        )
+        ui.label("Data").classes("text-sm font-medium")
+        self._parts(element)
+        with ui.row().classes("w-full no-wrap gap-2"):
+            self._number("Module", "module_size", step=0.05, decimals=3, minimum=0.01)
+            quiet = ui.number("Quiet zone", step=1, min=0, max=100, format="%d")
+            quiet.props('dense suffix="modules"').classes("flex-1 min-w-0")
+            quiet.mark("prop-quiet_zone")
+            self._field(
+                quiet,
+                self._attr("quiet_zone"),
+                lambda v: self._set("Change quiet zone", quiet_zone=int(v)),
+            )
+        if element.symbology == "qr":
+            level = ui.select(ERROR_CORRECTION_NAMES, label="Error correction")
+            level.props("dense").classes("w-full").mark("prop-error_correction")
+            self._field(
+                level,
+                self._attr("error_correction"),
+                lambda v: self._set("Change error correction", error_correction=v),
+            )
+        elif element.symbology == "datamatrix":
+            rect = ui.checkbox("Allow rectangular symbols").props("dense")
+            rect.mark("prop-allow_rectangle")
+            self._field(
+                rect,
+                self._attr("allow_rectangle"),
+                lambda v: self._set("Change symbol shape", allow_rectangle=v),
+            )
+
+    def _parts(self, element: BarcodeElement) -> None:
+        variables = {v.id: v.name for v in self.document().variables}
+        for index, part in enumerate(element.data):
+            with ui.row().classes("w-full no-wrap gap-1 items-center").mark(f"part-{index}"):
+                if isinstance(part, VariablePart):
+                    widget = ui.select(variables, label="Field").props("dense")
+                    get = lambda i=index: self.element().data[i].variable  # noqa: E731
+                    make = lambda v, i=index: self._set_part(i, variable=v)  # noqa: E731
+                else:
+                    widget = ui.input("Text").props("dense")
+                    get = lambda i=index: self.element().data[i].text  # noqa: E731
+                    make = lambda v, i=index: self._set_part(i, text=v)  # noqa: E731
+                widget.classes("flex-1 min-w-0").mark(f"part-{index}-value")
+                self._field(widget, get, make)
+                ui.button(
+                    icon="close", on_click=lambda i=index: self._edit_runs("Delete data", i)
+                ).props("flat dense round size=sm").tooltip("Remove").mark(f"part-{index}-remove")
+        with ui.row().classes("gap-1"):
+            ui.button(
+                "Text", icon="add", on_click=lambda: self._edit_runs("Add data", None, "literal")
+            ).props("flat dense no-caps size=sm").mark("add-text-part")
+            field_button = (
+                ui.button(
+                    "Field",
+                    icon="add",
+                    on_click=lambda: self._edit_runs("Add field", None, "variable"),
+                )
+                .props("flat dense no-caps size=sm")
+                .mark("add-field-part")
+            )
+            if not variables:
+                field_button.disable()
+                field_button.tooltip("The document has no data fields.")
+
+    def _set_part(self, index: int, **changes: Any) -> Command:
+        data = [p.model_dump() for p in self.element().data]
+        data[index].update(changes)
+        return self._set("Edit data", data=data)
+
+
+class _ToggleProxy:
+    """Lets `_sync` drive a toggle button's look like a value."""
+
+    def __init__(self, button: ui.button) -> None:
+        self.button = button
+        self._value: bool | None = None
+
+    @property
+    def value(self) -> bool | None:
+        return self._value
+
+    @value.setter
+    def value(self, on: bool) -> None:
+        self._value = on
+        self.button.props["color"] = "primary" if on else "grey-7"
+
+
+class _TextProxy:
+    """Lets `_sync` set the text of a label like a value."""
+
+    def __init__(self, label: ui.label) -> None:
+        self.label = label
+
+    @property
+    def value(self) -> str:
+        return self.label.text
+
+    @value.setter
+    def value(self, text: str) -> None:
+        self.label.text = text
