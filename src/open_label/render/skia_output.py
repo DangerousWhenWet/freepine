@@ -161,12 +161,17 @@ IDENTITY = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
 def pages_to_pdf(
     pages: Sequence[tuple[float, float, Sequence[tuple[Scene, Sequence[float]]]]],
     fonts: FontLibrary,
+    dots_dpi: float | None = None,
 ) -> bytes:
     """A PDF with one page per entry: (page width, page height, [(scene, transform)]).
 
     Sizes are in mm. A transform maps a scene's mm to the page's mm, both with the
     origin at the top left (Skia matrix values: scale_x, skew_x, trans_x, skew_y, scale_y,
     trans_y). The page clips what falls outside it.
+
+    With `dots_dpi`, each page is drawn as black and white dots at that resolution
+    (render/dots.py, ADR-0023): one image whose pixels are the printer's dots, from the
+    page's top-left corner.
 
     Skia rounds page sizes to whole points, so each page is drawn at the bottom-left of a
     page rounded up, and the MediaBox is then set to the exact size, origin (0, 0).
@@ -181,7 +186,17 @@ def pages_to_pdf(
         canvas.translate(0, rounded_h - height)  # the page at the bottom-left corner
         canvas.scale(MM_TO_PT, MM_TO_PT)
         canvas.clipRect(skia.Rect.MakeWH(page_w, page_h))
-        for scene, transform in placed:
+        if dots_dpi is not None:
+            from open_label.render.dots import dots_image, page_dots
+
+            image = dots_image(page_dots(page_w, page_h, placed, fonts, dots_dpi))
+            size = 25.4 / dots_dpi
+            canvas.drawImageRect(
+                image,
+                skia.Rect.MakeWH(image.width() * size, image.height() * size),
+                skia.SamplingOptions(skia.FilterMode.kNearest),
+            )
+        for scene, transform in placed if dots_dpi is None else ():
             canvas.save()
             canvas.concat(skia.Matrix.MakeAll(*transform, 0, 0, 1))
             draw(canvas, scene, fonts)

@@ -44,6 +44,7 @@ class FakePrinting:
         self.dpi = dpi
         self.jobs: list[dict] = []
         self.fail: str | None = None
+        self.black_only = False
 
     def refresh(self):
         pass
@@ -62,7 +63,9 @@ class FakePrinting:
 
         printer = PrinterIdentity(queue, "Fake", "fake", "linux")
         driver = ProfileValues(**self._profile) if self._profile else None
-        return resolve(printer, media, driver, store, builtins=[])
+        profile = resolve(printer, media, driver, store, builtins=[])
+        profile.black_only = self.black_only
+        return profile
 
     def media_problem(self, queue, media):
         return None

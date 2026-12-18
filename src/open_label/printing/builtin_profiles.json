@@ -5,6 +5,7 @@
       "platform": "linux",
       "model": "PT-D600",
       "driver": "ptouch",
+      "black_only": true,
       "source": "Offset measured in issues #7 and #83 (job PT-D600-6); margins from the calibration label in #85 (job PT-D600-8), 2026-12-18",
       "media": {
         "tape 24 mm": {
@@ -22,6 +23,7 @@
       "platform": "windows",
       "model": "PT-D600",
       "driver": "^Brother PT-D600",
+      "black_only": true,
       "source": "Measured in issue #7, calibration print 5, 2026-12-18",
       "media": {
         "tape 24 mm": {

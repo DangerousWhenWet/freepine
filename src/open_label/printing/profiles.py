@@ -70,6 +70,7 @@ class BuiltinProfile(Model):
     model: str  # regular expression, matched anywhere in the model, case ignored
     driver: str  # regular expression, matched anywhere in the driver name, case ignored
     source: str  # where the values come from, for example an issue with the measurements
+    black_only: bool = False  # prints black dots only: open-label dithers (ADR-0023)
     media: dict[str, ProfileValues]
 
     def matches(self, printer: PrinterIdentity) -> bool:
@@ -208,6 +209,7 @@ class Profile:
     offset_y: float = 0.0
     sources: dict[str, Source] = field(default_factory=lambda: dict.fromkeys(FIELDS, "none"))
     builtin: BuiltinProfile | None = None
+    black_only: bool = False  # open-label makes the dots (ADR-0023)
 
     @property
     def known(self) -> bool:
@@ -233,6 +235,9 @@ def resolve(
     profile = Profile(printer, key)
     builtin = find_builtin(printer, key, builtins)
     profile.builtin = builtin
+    # Black-only is a property of the printer, for every media size.
+    known = builtin_profiles() if builtins is None else builtins
+    profile.black_only = any(p.black_only and p.matches(printer) for p in known)
     layers: list[tuple[Source, ProfileValues | None]] = [
         ("driver", driver),
         ("built-in", builtin.media[key] if builtin else None),

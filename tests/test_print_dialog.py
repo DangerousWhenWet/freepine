@@ -220,3 +220,34 @@ async def test_calibrate_prints_the_label_and_saves_your_values(printing):
         user.find(marker="cal-reset").click()
         await user.should_see("Your values are removed.")
         assert ProfileStore().get("PT-D600", "tape 12 mm") is None
+
+
+async def test_the_preview_shows_the_dots_of_a_black_only_printer(printing, png_gray):
+    import base64
+
+    import numpy as np
+
+    from open_label.document.model import Fill, ShapeElement, Stroke
+
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    printing.black_only = True
+    app._current_session().document.elements.append(
+        ShapeElement(
+            id="grey-box",
+            shape="rectangle",
+            x=1,
+            y=1,
+            width=10,
+            height=10,
+            fill=Fill(kind="solid", color="#808080"),
+            stroke=Stroke(width=0),
+        )
+    )
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        assert "Black dots only." in widget(user, "print-caption").text
+        source = widget(user, "print-image").props["src"]
+        pixels = png_gray(base64.b64decode(source.split(",", 1)[1]))
+        assert set(np.unique(pixels)) <= {0, 255}  # no grey: dots only
+        box = pixels[8:70, 8:70]  # inside the grey box, at 180 dpi
+        assert 0.4 < (box == 0).mean() < 0.6
