@@ -15,7 +15,13 @@ from open_label.calibration_dialog import CalibrationDialog
 from open_label.data.dataset import Value
 from open_label.document.model import LabelDocument, Media
 from open_label.media.library import describe
-from open_label.printing.check import Problem, data_problems, preflight
+from open_label.printing.check import (
+    Problem,
+    barcode_failures,
+    data_problems,
+    preflight,
+    record_list,
+)
 from open_label.printing.compose import (
     IDENTITY,
     ComposeError,
@@ -157,6 +163,7 @@ class PrintDialog:
         self.queue: str | None = None
         self.profile: Profile | None = None
         self.problems: list[Problem] = []
+        self.skipped: list[int] = []  # records with a barcode that cannot be encoded
         self.blocked: str | None = None
         self.busy = False
         self.states: dict[str, Any] = {}
@@ -260,12 +267,17 @@ class PrintDialog:
         if self.dialog.value:  # only while open: open() refreshes anyway
             self.refresh()
 
-    def label_records(self) -> list[int]:
-        """The record of each printed label: each record in turn, as many times as copies."""
+    def chosen_records(self) -> list[int]:
+        """The records that the user chose to print, each once."""
         count = self.record_count()
-        records = range(count) if self.records.value and count > 1 else [self.current_record()]
+        return list(range(count)) if self.records.value and count > 1 else [self.current_record()]
+
+    def label_records(self) -> list[int]:
+        """The record of each printed label: each record in turn, as many times as copies.
+        Records in `skipped` do not print (ADR-0025)."""
         copies = max(1, min(MAX_COPIES, int(self.copies.value or 1)))
-        return [r for r in records for _ in range(copies)]
+        skipped = set(self.skipped)
+        return [r for r in self.chosen_records() if r not in skipped for _ in range(copies)]
 
     def job_slots(self) -> JobSlots:
         media = self.document().media
@@ -290,6 +302,9 @@ class PrintDialog:
         self.records.options = {False: "This record", True: f"All {count} records"}
         self.records.update()
         self.problems, self.blocked, self.profile = [], None, None
+        chosen = self.chosen_records()
+        failures = barcode_failures(document, self.values_for, chosen)
+        self.skipped = sorted({r for f in failures for r in f.records})
         if self.backend.unavailable:
             self.blocked = self.backend.unavailable
         elif self.queue is None:
@@ -318,7 +333,10 @@ class PrintDialog:
         if self.profile is not None:
             checked = sorted({n for page in used for n in page}) if imposed(media) else None
             self.problems += preflight(document, scene, self.profile, checked)
-        self.problems += data_problems(document, self.values_for, labels)
+        self.problems += data_problems(document, self.values_for, chosen)
+        self.problems += [f.problem for f in failures]
+        if not labels:
+            self.blocked = self.blocked or "No label can print: every record is skipped."
         if imposed(media):
             self._preview_page(media, labels, used[0], dpi)
         else:
@@ -442,5 +460,6 @@ class PrintDialog:
             self.send.set_enabled(self.blocked is None)
         self.settings.remember(media_key(media), queue)
         count = count_text(result.labels or len(scenes), result.pages, media)
-        ui.notify(f"Sent {count} to {queue} (job {result.job_id}).", type="positive")
+        skipped = f" Skipped {record_list(self.skipped)}." if self.skipped else ""
+        ui.notify(f"Sent {count} to {queue} (job {result.job_id}).{skipped}", type="positive")
         self.dialog.close()
