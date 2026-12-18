@@ -127,7 +127,12 @@ def _barcode(element: BarcodeElement, values: Mapping[str, Value], dpi: float | 
         data=data,
     )
     try:
-        node.symbol = encode(element.symbology, data)
+        node.symbol = encode(
+            element.symbology,
+            data,
+            error_correction=element.error_correction,
+            allow_rectangle=element.allow_rectangle,
+        )
         columns, rows = node.symbol.columns, node.symbol.rows
     except BarcodeError as error:
         node.error = str(error)

@@ -51,7 +51,7 @@ the group.
 | `type` | Other keys |
 | --- | --- |
 | `text` | `width`, `height`, `style` (`family`, `size`, `weight`, `italic`, `color`), `align`, `vertical_align`, `wrap`, `runs` |
-| `barcode` | `symbology` (`qr` or `datamatrix`), `data`, `module_size`, `quiet_zone` (in modules, default 4) |
+| `barcode` | `symbology` (`qr` or `datamatrix`), `data`, `module_size`, `quiet_zone` (in modules, default 4), `error_correction` (QR: `L`, `M`, `Q` or `H`, default `M`), `allow_rectangle` (Data Matrix, default `false`) |
 | `image` | `width`, `height`, `asset` (SHA-256 of an entry in `assets`) |
 | `group` | `children` |
 

@@ -19,13 +19,27 @@ def test_encodes_and_decodes(symbology, data):
     assert decode_matrix(symbol.modules) == [(FORMATS[symbology], data)]
 
 
-def test_data_matrix_is_square():
+def test_data_matrix_is_square_by_default():
     symbol = encode("datamatrix", "Größe 漢")
     assert symbol.rows == symbol.columns
 
 
-def test_qr_uses_error_correction_m():
-    assert encode("qr", "x" * 20).rows == 25  # level L would fit 20 bytes in version 1 (21)
+def test_data_matrix_can_be_rectangular():
+    symbol = encode("datamatrix", "Größe 漢", allow_rectangle=True)
+    assert (symbol.rows, symbol.columns) == (12, 26)
+    assert decode_matrix(symbol.modules) == [(FORMATS["datamatrix"], "Größe 漢")]
+
+
+@pytest.mark.parametrize(("level", "rows"), [("L", 21), ("M", 25), ("Q", 25), ("H", 29)])
+def test_qr_error_correction_level(level, rows):
+    symbol = encode("qr", "x" * 16, error_correction=level)
+    assert symbol.rows == rows
+    assert decode_matrix(symbol.modules) == [(FORMATS["qr"], "x" * 16)]
+
+
+def test_qr_error_correction_defaults_to_m():
+    default = encode("qr", "x" * 16).modules
+    assert (default == encode("qr", "x" * 16, error_correction="M").modules).all()
 
 
 def test_runs_rebuild_the_matrix():
@@ -47,6 +61,11 @@ def test_runs_rebuild_the_matrix():
 def test_errors(symbology, data, message):
     with pytest.raises(BarcodeError, match=message):
         encode(symbology, data)
+
+
+def test_unknown_error_correction_level():
+    with pytest.raises(BarcodeError, match="error correction"):
+        encode("qr", "x", error_correction="X")
 
 
 @pytest.mark.parametrize(
