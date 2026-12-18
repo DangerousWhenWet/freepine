@@ -25,3 +25,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0012](0012-konva-for-the-editor-canvas.md) | Konva for the editor canvas | Accepted |
 | [0013](0013-group-scaling-resizes-children.md) | Scaling a group resizes its children | Accepted |
 | [0014](0014-zint-encodes-barcodes.md) | zint encodes barcodes | Accepted |
+| [0015](0015-document-file-format.md) | Document file format | Proposed |
