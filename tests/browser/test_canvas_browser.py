@@ -1,0 +1,165 @@
+"""Issue #46 in a real browser engine: pointer gestures on the canvas reach the document
+and come back as a new scene."""
+
+from open_label.document import container
+from open_label.document.model import (
+    GroupElement,
+    LabelDocument,
+    LabelSize,
+    LiteralRun,
+    TextElement,
+)
+
+WAIT = """
+async function until(test) {
+  for (let i = 0; i < 80; i++) {
+    const node = canvas.scene.nodes.find((n) => n.id === NODE);
+    if (test(node)) return node;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return "timeout";
+}
+"""
+
+
+def step(node_id: str, body: str) -> str:
+    return f"const NODE = {node_id!r};" + WAIT + body
+
+
+def test_select_move_resize_rotate_and_undo(serve, example, run_steps):
+    results = run_steps(
+        serve(example),
+        [
+            "return canvas.labelBox();",
+            # drag the text box 5 mm to the right
+            step(
+                "part-number-text",
+                """
+                const z = canvas.labelBox().zoom;
+                const p = canvas.stagePoint(NODE, 5, 2.5);
+                await canvas.pointerDrag(p, {x: p.x + 5 * z, y: p.y});
+                const n = await until((n) => Math.abs(n.x - 2) > 0.01);
+                return {x: n.x, y: n.y, selected: canvas.selectedIds()};
+                """,
+            ),
+            # the selected text box: drag its right edge 10 mm to the left
+            step(
+                "part-number-text",
+                """
+                const z = canvas.labelBox().zoom;
+                const a = canvas.anchorPoint("middle-right");
+                await canvas.pointerDrag(a, {x: a.x - 10 * z, y: a.y});
+                const n = await until((n) => Math.abs(n.w - 38) > 0.01);
+                return {w: n.w, h: n.h, x: n.x};
+                """,
+            ),
+            # select the QR code and rotate it to 90 degrees
+            step(
+                "part-number-qr",
+                """
+                const n0 = canvas.scene.nodes.find((n) => n.id === NODE);
+                const c = canvas.stagePoint(NODE, n0.w / 2, n0.h / 2);
+                await canvas.pointerDrag(c, c, 1);
+                const anchors = {qr: canvas.selectedIds()};
+                const r = canvas.anchorPoint("rotater");
+                await canvas.pointerDrag(r, {x: c.x + 200, y: c.y + 1}, 12);
+                const n = await until((n) => Math.abs(n.rotation) > 0.01);
+                return {rotation: n.rotation, selected: anchors.qr};
+                """,
+            ),
+            # undo the rotation with the header button
+            step(
+                "part-number-qr",
+                """
+                const undo = [...document.querySelectorAll("button")]
+                  .find((b) => b.innerText.trim() === "undo");
+                undo.click();
+                const n = await until((n) => Math.abs(n.rotation) < 0.01);
+                return {rotation: n.rotation};
+                """,
+            ),
+            # Shift-click adds the text box; dragging moves both in one step
+            step(
+                "part-number-qr",
+                """
+                const z = canvas.labelBox().zoom;
+                const t = canvas.stagePoint("part-number-text", 3, 2);
+                await canvas.pointerDrag(t, t, 1, true);
+                const selected = [...canvas.selectedIds()].sort();
+                const before = canvas.scene.nodes.find((n) => n.id === NODE).y;
+                await canvas.pointerDrag(t, {x: t.x, y: t.y + 2 * z});
+                const n = await until((n) => Math.abs(n.y - before) > 0.01);
+                const text = canvas.scene.nodes.find((n) => n.id === "part-number-text");
+                return {selected, qr_dy: n.y - before, text_y: text.y};
+                """,
+            ),
+            # a click on empty paper clears the selection
+            """
+            const b = canvas.labelBox();
+            const p = {x: b.x + 2, y: b.y + b.h - 2};
+            await canvas.pointerDrag(p, p, 1);
+            return canvas.selectedIds();
+            """,
+        ],
+    )
+    box, moved, resized, rotated, undone, both, cleared = results
+
+    assert box["zoom"] > 1
+    assert abs(moved["x"] - 7) < 0.1 and moved["y"] == 1
+    assert moved["selected"] == ["part-number-text"]
+    assert abs(resized["w"] - 28) < 0.1 and resized["h"] == 5 and abs(resized["x"] - 7) < 0.1
+    assert rotated["selected"] == ["part-number-qr"]
+    assert rotated["rotation"] == 90
+    assert undone["rotation"] == 0
+    assert both["selected"] == ["part-number-qr", "part-number-text"]
+    assert abs(both["qr_dy"] - 2) < 0.1 and abs(both["text_y"] - 3) < 0.1
+    assert cleared == []
+
+
+def test_double_click_enters_a_group(serve, run_steps, tmp_path):
+    def text(id: str, x: float) -> TextElement:
+        return TextElement(id=id, x=x, width=10, height=5, runs=[LiteralRun(text=id)])
+
+    document = LabelDocument(
+        label=LabelSize(width=40, height=20),
+        elements=[GroupElement(id="g", x=5, y=5, children=[text("t1", 0), text("t2", 12)])],
+    )
+    path = tmp_path / "group.olabel"
+    container.save(container.DocumentPackage(document), path)
+    click = """
+        const p = canvas.stagePoint("t1", 5, 2.5);
+        await canvas.pointerDrag(p, p, 1);
+    """
+    results = run_steps(
+        serve(path),
+        [
+            click + "return [canvas.selectedIds(), canvas.scopeId];",
+            # a second click within the double-click time enters the group
+            click + "return [canvas.selectedIds(), canvas.scopeId];",
+            click + "return [canvas.selectedIds(), canvas.scopeId];",
+            step(
+                "g",
+                """
+                const z = canvas.labelBox().zoom;
+                const p = canvas.stagePoint("t1", 5, 2.5);
+                await canvas.pointerDrag(p, {x: p.x + 3 * z, y: p.y});
+                const g = await until((g) => Math.abs(g.children[0].x) > 0.01);
+                return {group: [g.x, g.y], child: g.children[0].x, selected: canvas.selectedIds()};
+                """,
+            ),
+            """
+            const b = canvas.labelBox();
+            const p = {x: b.x + 2, y: b.y + b.h - 2};
+            await canvas.pointerDrag(p, p, 1);
+            return [canvas.selectedIds(), canvas.scopeId];
+            """,
+        ],
+    )
+    first, double, inside, moved, left = results
+    assert first == [["g"], None]
+    assert double == [[], "g"]
+    assert inside == [["t1"], "g"]
+    assert moved["group"] == [5, 5]
+    assert abs(moved["child"] - 3) < 0.1
+    assert moved["selected"] == ["t1"]  # the selection survives the new scene
+    assert left == [[], None]

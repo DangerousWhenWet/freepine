@@ -42,12 +42,17 @@ def main(argv: list[str] | None = None) -> int:
         help="serve the UI in the default web browser instead of a desktop window",
     )
     parser.add_argument("--port", type=int, help="HTTP port (default: automatic)")
+    parser.add_argument(
+        "--no-show",
+        action="store_true",
+        help="with --browser: serve only, do not open a browser",
+    )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = parser.parse_args(argv)
 
     from open_label.app import run  # import late: NiceGUI startup is slow
 
-    run(native=not args.browser, port=args.port, file=args.file)
+    run(native=not args.browser, port=args.port, file=args.file, show=not args.no_show)
     return 0
 
 
