@@ -4,13 +4,22 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from nicegui import Client, app, context, ui
 
 from open_label import __version__, files
 from open_label.canvas import LabelCanvas
-from open_label.editing.commands import Command, Compound, EditError, SetProperties
+from open_label.document.model import GroupElement
+from open_label.editing import elements
+from open_label.editing.commands import (
+    Command,
+    Compound,
+    EditError,
+    InsertElement,
+    SetProperties,
+)
 from open_label.files import DocumentFiles, display_name
 from open_label.preview import PreviewDialog
 from open_label.properties import PropertiesPanel
@@ -31,6 +40,7 @@ CANVAS_FIELDS = {
     "height": "Resize",
 }
 
+_clip: elements.Clip | None = None  # copied elements, shared by all windows
 _document_path: Path | None = None
 _session: DocumentSession | None = None
 _open_error: str | None = None
@@ -75,6 +85,8 @@ class LabelView:
         self.selection: list[str] = []
         self.scope: str | None = None
         self.properties: PropertiesPanel | None = None
+        self.selection_tools: list[ui.button] = []
+        self.paste_button: ui.button | None = None
         self.last_scene: Scene | None = None
 
     # ------------------------------------------------------------ state
@@ -113,6 +125,12 @@ class LabelView:
         self.history_changed()
 
     def history_changed(self) -> None:
+        present = [i for i in self.selection if self.session.document.find(i) is not None]
+        if present != self.selection:  # undo removed a selected element
+            self.selection = present
+            if self.properties is not None:
+                self.properties.show(present)
+        self.update_tools()
         self.update_title()
         if self.undo_button is not None and self.redo_button is not None:
             history = self.session.history
@@ -141,6 +159,73 @@ class LabelView:
         self.selection, self.scope = ids, scope
         if self.properties is not None:
             self.properties.show(ids)
+        self.update_tools()
+
+    def set_selection(self, ids: list[str]) -> None:
+        """Select elements from Python, for example the ones just added."""
+        self.selection = list(ids)
+        if self.canvas is not None:
+            self.canvas.select(self.selection)
+        if self.properties is not None:
+            self.properties.show(self.selection)
+        self.update_tools()
+
+    def update_tools(self) -> None:
+        document = self.session.document
+        selected = any(document.find(i) for i in self.selection)
+        for button in self.selection_tools:
+            button.set_enabled(selected)
+        if self.paste_button is not None:
+            self.paste_button.set_enabled(_clip is not None)
+
+    # ------------------------------------------------------------ element commands
+
+    def _parent(self) -> str | None:
+        """New elements go into the entered group, or the top level."""
+        scope = self.scope and self.session.document.find(self.scope)
+        return scope.id if isinstance(scope, GroupElement) else None
+
+    def _run(self, make: Callable[[], tuple[Command, list[str]]]) -> None:
+        try:
+            command, ids = make()
+            self.session.history.execute(command)
+        except EditError as error:
+            ui.notify(str(error), type="negative")
+            return
+        self.set_selection(ids)
+
+    def add_text(self) -> None:
+        element = elements.new_text(self.session.document)
+        self._run(lambda: (InsertElement(element, self._parent(), label="Add text"), [element.id]))
+
+    def add_barcode(self, symbology: str) -> None:
+        element = elements.new_barcode(self.session.document, symbology)
+        self._run(
+            lambda: (InsertElement(element, self._parent(), label="Add barcode"), [element.id])
+        )
+
+    def delete_selection(self) -> None:
+        self._run(lambda: (elements.delete(self.session.document, self.selection), []))
+
+    def duplicate_selection(self) -> None:
+        self._run(lambda: elements.duplicate(self.session.document, self.selection))
+
+    def copy_selection(self) -> None:
+        global _clip
+        if not any(self.session.document.find(i) for i in self.selection):
+            return
+        _clip = elements.copy(self.session.document, self.selection, self.session)
+        self.update_tools()
+
+    def cut_selection(self) -> None:
+        self.copy_selection()
+        self.delete_selection()
+
+    def paste(self) -> None:
+        if _clip is None:
+            return
+        clip = _clip
+        self._run(lambda: elements.paste(self.session.document, clip, self._parent(), self.session))
 
     def canvas_edited(self, changes: list[dict]) -> None:
         """Apply one canvas gesture as one undo step. A gesture that changed nothing
@@ -248,6 +333,25 @@ class LabelView:
         for message in self.problems():
             ui.label(message).classes("text-orange-9").mark("problem")
 
+    def toolbar(self) -> None:
+        def tool(icon: str, tip: str, action: Callable, marker: str) -> ui.button:
+            button = ui.button(icon=icon, on_click=action).props("flat dense color=grey-9")
+            return button.tooltip(tip).mark(marker)
+
+        with ui.row().classes("w-full items-center gap-1 px-2 py-1 bg-white").mark("toolbar"):
+            tool("text_fields", "Add text", self.add_text, "add-text")
+            tool("qr_code_2", "Add QR Code", lambda: self.add_barcode("qr"), "add-qr")
+            tool("grid_on", "Add Data Matrix", lambda: self.add_barcode("datamatrix"), "add-dm")
+            ui.separator().props("vertical")
+            self.selection_tools = [
+                tool("library_add", "Duplicate", self.duplicate_selection, "duplicate"),
+                tool("content_cut", "Cut", self.cut_selection, "cut"),
+                tool("content_copy", "Copy", self.copy_selection, "copy"),
+            ]
+            self.paste_button = tool("content_paste", "Paste", self.paste, "paste")
+            self.selection_tools.append(tool("delete", "Delete", self.delete_selection, "delete"))
+        self.update_tools()
+
     def build(self) -> None:
         self.client = context.client
         flat = "flat dense color=white"
@@ -289,10 +393,12 @@ class LabelView:
             self.properties.build()
 
         ui.query(".nicegui-content").classes("p-0")
-        area = ui.element("div").classes("w-full bg-grey-3").style("height: calc(100vh - 66px)")
-        with area.mark("canvas-area"):
-            self.canvas = LabelCanvas(self.canvas_selected, self.canvas_edited)
-            self.canvas.classes("w-full h-full").mark("label-canvas")
+        area = ui.column().classes("w-full gap-0 bg-grey-3 no-wrap")
+        with area.style("height: calc(100vh - 66px)").mark("canvas-area"):
+            self.toolbar()
+            with ui.element("div").classes("w-full").style("flex: 1; min-height: 0"):
+                self.canvas = LabelCanvas(self.canvas_selected, self.canvas_edited)
+                self.canvas.classes("w-full h-full").mark("label-canvas")
 
         with ui.footer().classes("py-0 px-2 bg-grey-2 text-grey-8 text-xs gap-4"):
             ui.label(f"{TITLE} {__version__}")

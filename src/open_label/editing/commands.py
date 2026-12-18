@@ -13,7 +13,13 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from open_label.document.model import ElementBase, GroupElement, LabelDocument, LabelSize
+from open_label.document.model import (
+    ElementBase,
+    GroupElement,
+    LabelDocument,
+    LabelSize,
+    Variable,
+)
 
 
 class EditError(ValueError):
@@ -150,6 +156,26 @@ class SetLabelSize(Command):
         if isinstance(other, SetLabelSize):
             return SetLabelSize(other.new, self.old, self.label)
         return None
+
+
+@dataclass
+class AddVariable(Command):
+    """Add a variable to the document, for example with pasted elements that use it."""
+
+    variable: Variable
+    label: str = "Add field"
+
+    def apply(self, document: LabelDocument) -> None:
+        if any(v.id == self.variable.id for v in document.variables):
+            raise EditError("A field with the same ID already exists.")
+        if self.variable.source is not None and self.variable.source not in {
+            s.id for s in document.sources
+        }:
+            raise EditError(f"The field {self.variable.name!r} refers to an unknown source.")
+        document.variables.append(self.variable.model_copy(deep=True))
+
+    def revert(self, document: LabelDocument) -> None:
+        document.variables[:] = [v for v in document.variables if v.id != self.variable.id]
 
 
 def _copy(value: Any) -> Any:

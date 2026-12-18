@@ -196,3 +196,29 @@ def test_typing_in_the_properties_panel_keeps_focus(serve, example, run_steps):
     )
     (typed,) = results
     assert typed == {"same": True, "value": "Item ", "glyphs": len("ItemPN-0001")}
+
+
+def test_added_element_is_selected_on_the_canvas(serve, example, run_steps):
+    results = run_steps(
+        serve(example),
+        [
+            """
+            const button = [...document.querySelectorAll("button")]
+              .find((b) => b.innerText.trim() === "text_fields");
+            button.click();
+            for (let i = 0; i < 80 && canvas.scene.nodes.length < 4; i++) {
+              await new Promise((r) => setTimeout(r, 50));
+            }
+            await new Promise((r) => setTimeout(r, 200));
+            const added = canvas.scene.nodes[3].id;
+            return {
+              selected: canvas.selectedIds(),
+              added,
+              handles: canvas.tr.nodes().map((n) => n.id()),
+            };
+            """,
+        ],
+    )
+    (state,) = results
+    assert state["selected"] == [state["added"]]
+    assert state["handles"] == [state["added"]]
