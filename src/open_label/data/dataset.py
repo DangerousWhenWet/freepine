@@ -1,0 +1,91 @@
+"""Live data for one document: read sources, resolve variables (ADR-0005).
+
+Nothing here is saved. The document keeps only the source definitions and bindings.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from open_label.data import csv_source, paths
+from open_label.data.csv_source import SourceUnavailable, Table
+from open_label.document.model import CsvSource, LabelDocument
+
+
+@dataclass(frozen=True)
+class SourceState:
+    """The result of the last read of a source: a table, or the reason there is none."""
+
+    table: Table | None = None
+    file: Path | None = None
+    problem: str | None = None
+
+
+@dataclass(frozen=True)
+class Value:
+    """The value of a variable for one record.
+
+    `provisional` is True when the value is the stored stand-in, not live data.
+    `problem` says why, when there is a reason the user should know.
+    """
+
+    text: str
+    provisional: bool = False
+    problem: str | None = None
+
+
+@dataclass
+class DataSet:
+    document: LabelDocument
+    document_dir: Path | None = None
+    sources: dict[str, SourceState] = field(default_factory=dict)
+
+    def refresh(self) -> None:
+        """Read every source again. A source that fails gets a problem, not an exception."""
+        self.sources = {s.id: self._read(s) for s in self.document.sources}
+
+    def _read(self, source: CsvSource) -> SourceState:
+        file = paths.resolve(source, self.document_dir)
+        if file is None:
+            return SourceState(problem=f"{Path(source.path).name} was not found.")
+        try:
+            return SourceState(table=csv_source.read(source, file), file=file)
+        except SourceUnavailable as error:
+            return SourceState(file=file, problem=str(error))
+
+    def columns(self, source_id: str) -> tuple[str, ...]:
+        state = self.sources.get(source_id)
+        return state.table.columns if state and state.table else ()
+
+    def record_count(self, source_id: str) -> int:
+        state = self.sources.get(source_id)
+        return len(state.table.rows) if state and state.table else 0
+
+    def values(self, record: int = 0) -> dict[str, Value]:
+        """Return the value of every variable for one record (row index) of its source."""
+        result: dict[str, Value] = {}
+        for variable in self.document.variables:
+            if variable.source is None:
+                result[variable.id] = Value(variable.provisional)
+                continue
+            state = self.sources.get(variable.source)
+            problem: str | None
+            if state is None:
+                problem = "The source has not been read."
+            elif state.table is None:
+                problem = state.problem
+            elif variable.column not in state.table.columns:
+                problem = f"The column {variable.column!r} does not exist."
+            elif not 0 <= record < len(state.table.rows):
+                problem = "There is no such record."
+            else:
+                result[variable.id] = Value(state.table.value(record, variable.column))
+                continue
+            result[variable.id] = Value(variable.provisional, provisional=True, problem=problem)
+        return result
+
+
+def document_dir(path: str | os.PathLike | None) -> Path | None:
+    return Path(os.path.abspath(path)).parent if path is not None else None

@@ -84,6 +84,8 @@ To fix lint and format problems automatically:
 | `src/open_label/` | Application package |
 | `src/open_label/app.py` | NiceGUI page and window startup |
 | `src/open_label/document/` | Document model, canonical JSON, `.olabel` files, migrations |
+| `src/open_label/data/` | Data sources (CSV), source paths, live variable values |
+| `src/open_label/session.py` | An open document: file path, save, data refresh |
 | `tests/` | pytest tests |
 | `tests/data/format/vN/` | Example files of each format version, for migration tests |
 | `docs/adr/` | Architecture decision records |
