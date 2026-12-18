@@ -12,12 +12,13 @@ from nicegui import Client, app, context, ui
 from open_label import __version__, files
 from open_label.canvas import LabelCanvas
 from open_label.document.model import GroupElement
-from open_label.editing import elements
+from open_label.editing import arrange, elements
 from open_label.editing.commands import (
     Command,
     Compound,
     EditError,
     InsertElement,
+    SetGuides,
     SetProperties,
 )
 from open_label.files import DocumentFiles, display_name
@@ -30,6 +31,19 @@ from open_label.text.fonts import default_library
 TITLE = "OpenLabel"
 WINDOW_SIZE = (1280, 800)
 NEW_LABEL_SIZE = (62.0, 29.0)  # mm
+
+ALIGN_ITEMS = (
+    ("left", "align_horizontal_left", "Align left"),
+    ("center", "align_horizontal_center", "Align centers"),
+    ("right", "align_horizontal_right", "Align right"),
+    ("top", "align_vertical_top", "Align top"),
+    ("middle", "align_vertical_center", "Align middles"),
+    ("bottom", "align_vertical_bottom", "Align bottom"),
+)
+DISTRIBUTE_ITEMS = (
+    ("horizontal", "horizontal_distribute", "Distribute horizontally"),
+    ("vertical", "vertical_distribute", "Distribute vertically"),
+)
 
 # Fields a canvas gesture can change, and the kind of change they stand for.
 CANVAS_FIELDS = {
@@ -89,6 +103,11 @@ class LabelView:
         self.paste_button: ui.button | None = None
         self.group_button: ui.button | None = None
         self.ungroup_button: ui.button | None = None
+        self.align_button: ui.button | None = None
+        self.snap_button: ui.button | None = None
+        self.fit_button: ui.button | None = None
+        self.zoom_label: ui.label | None = None
+        self.snap = True
         self.last_scene: Scene | None = None
 
     # ------------------------------------------------------------ state
@@ -119,6 +138,7 @@ class LabelView:
         self.selection, self.scope = [], None
         if self.canvas is not None:
             self.canvas.select([])
+            self.canvas.fit()
         if self.properties is not None:
             self.properties.show([])
         session.history.on_change(self.history_changed)
@@ -183,6 +203,8 @@ class LabelView:
         if self.group_button is not None and self.ungroup_button is not None:
             self.group_button.set_enabled(len(roots) >= 2)
             self.ungroup_button.set_enabled(any(isinstance(e, GroupElement) for e in roots))
+        if self.align_button is not None:
+            self.align_button.set_enabled(bool(roots))
 
     # ------------------------------------------------------------ element commands
 
@@ -226,6 +248,64 @@ class LabelView:
     def cut_selection(self) -> None:
         self.copy_selection()
         self.delete_selection()
+
+    def canvas_guides(self, vertical: list[float], horizontal: list[float]) -> None:
+        document = self.session.document
+        before = len(document.guides.vertical) + len(document.guides.horizontal)
+        after = len(vertical) + len(horizontal)
+        label = (
+            "Add guide" if after > before else "Remove guide" if after < before else "Move guide"
+        )
+        try:
+            command = SetGuides.build(document, vertical, horizontal)
+            command.label = label
+            self.session.history.execute(command)
+        except EditError as error:
+            ui.notify(str(error), type="negative")
+            self.redraw()
+
+    def canvas_zoomed(self, percent: float, fit: bool) -> None:
+        if self.zoom_label is not None:
+            self.zoom_label.text = f"{percent:.0f} %"
+        if self.fit_button is not None:
+            self.fit_button.props["color"] = "primary" if fit else "grey-9"
+
+    def zoom_in(self) -> None:
+        if self.canvas is not None:
+            self.canvas.zoom_in()
+
+    def zoom_out(self) -> None:
+        if self.canvas is not None:
+            self.canvas.zoom_out()
+
+    def zoom_fit(self) -> None:
+        if self.canvas is not None:
+            self.canvas.fit()
+
+    def zoom_actual(self) -> None:
+        if self.canvas is not None:
+            self.canvas.zoom_to(100)
+
+    def toggle_snap(self) -> None:
+        self.snap = not self.snap
+        if self.canvas is not None:
+            self.canvas.set_snap(self.snap)
+        if self.snap_button is not None:
+            self.snap_button.props["color"] = "primary" if self.snap else "grey-9"
+
+    def align(self, how: str) -> None:
+        scene = self.last_scene
+        if scene is not None:
+            document = self.session.document
+            self._run(lambda: (arrange.align(document, scene, self.selection, how), self.selection))
+
+    def distribute(self, axis: str) -> None:
+        scene = self.last_scene
+        if scene is not None:
+            document = self.session.document
+            self._run(
+                lambda: (arrange.distribute(document, scene, self.selection, axis), self.selection)
+            )
 
     def group_selection(self) -> None:
         self._run(lambda: elements.group(self.session.document, self.selection))
@@ -286,6 +366,7 @@ class LabelView:
     def redraw(self) -> None:
         self.last_scene = self.scene(self.record)
         data, outlines = canvas_data(self.last_scene, self.fonts)
+        data["guides"] = self.session.document.guides.model_dump()
         if self.canvas is not None:
             self.canvas.show(data, outlines)
         if self.properties is not None:
@@ -371,6 +452,38 @@ class LabelView:
             self.group_button = tool("group_work", "Group", self.group_selection, "group")
             self.ungroup_button = tool("layers_clear", "Ungroup", self.ungroup_selection, "ungroup")
             self.selection_tools.append(tool("delete", "Delete", self.delete_selection, "delete"))
+            ui.separator().props("vertical")
+            self.align_button = tool("align_horizontal_left", "Align", lambda: None, "align")
+            with self.align_button, ui.menu().props("auto-close"):
+                for how, icon, text in ALIGN_ITEMS:
+                    item = ui.menu_item(on_click=lambda how=how: self.align(how)).props("dense")
+                    with item.mark(f"align-{how}"), ui.row().classes("items-center gap-2 no-wrap"):
+                        ui.icon(icon)
+                        ui.label(text)
+                ui.separator()
+                for axis, icon, text in DISTRIBUTE_ITEMS:
+                    item = ui.menu_item(on_click=lambda axis=axis: self.distribute(axis))
+                    item.props("dense")
+                    with (
+                        item.mark(f"distribute-{axis}"),
+                        ui.row().classes("items-center gap-2 no-wrap"),
+                    ):
+                        ui.icon(icon)
+                        ui.label(text)
+            ui.space()
+            self.snap_button = tool(
+                "border_inner", "Snap (hold Alt to pause)", self.toggle_snap, "snap"
+            )
+            self.snap_button.props["color"] = "primary"
+            ui.separator().props("vertical")
+            tool("zoom_out", "Zoom out", self.zoom_out, "zoom-out")
+            self.zoom_label = ui.label("100 %").classes("text-sm w-12 text-center").mark("zoom")
+            tool("zoom_in", "Zoom in", self.zoom_in, "zoom-in")
+            self.fit_button = tool("fit_screen", "Fit", self.zoom_fit, "zoom-fit")
+            self.fit_button.props["color"] = "primary"
+            ui.button("1:1", on_click=self.zoom_actual).props(
+                "flat dense no-caps color=grey-9"
+            ).tooltip("Actual size (100 %)").mark("zoom-100")
         self.update_tools()
 
     def build(self) -> None:
@@ -418,7 +531,9 @@ class LabelView:
         with area.style("height: calc(100vh - 66px)").mark("canvas-area"):
             self.toolbar()
             with ui.element("div").classes("w-full").style("flex: 1; min-height: 0"):
-                self.canvas = LabelCanvas(self.canvas_selected, self.canvas_edited)
+                self.canvas = LabelCanvas(
+                    self.canvas_selected, self.canvas_edited, self.canvas_guides, self.canvas_zoomed
+                )
                 self.canvas.classes("w-full h-full").mark("label-canvas")
 
         with ui.footer().classes("py-0 px-2 bg-grey-2 text-grey-8 text-xs gap-4"):

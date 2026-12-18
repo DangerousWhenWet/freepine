@@ -5,10 +5,22 @@
 // Editing: click selects, Shift-click adds or removes, drag moves, the transformer resizes
 // and rotates. A completed gesture sends one "edit" event; Python applies it as a command
 // and sends a new scene. A double-click enters a group; a click outside leaves it.
+//
+// View: zoom (fit, or a fixed scale where 100 % is 96 CSS px per inch), pan with the wheel
+// or the middle button, Ctrl+wheel zooms at the pointer. Rulers show mm from the label's
+// top-left corner. Guides are dragged out of the rulers and back into them to remove them;
+// changes send a "guides" event. Moves and resizes snap to the label, other elements and
+// guides unless snapping is off or Alt is held. Zoom never changes the document.
 import Konva from "konva-esm";
 
 const PAD = 24; // CSS px around the label
 const MIN_BOX = 4; // CSS px, smallest box the transformer allows
+const RULER = 20; // CSS px, ruler width
+const SNAP = 6; // CSS px, snap distance
+const PX_PER_MM = 96 / 25.4; // CSS px per mm at 100 %
+const ZOOM_STEPS = [10, 25, 50, 75, 100, 150, 200, 300, 400, 600, 800, 1200, 1600, 2400, 3200];
+const GUIDE = "#00acc1";
+const SNAP_LINE = "#e91e63";
 const ANCHORS = ["top-left", "top-center", "top-right", "middle-right", "middle-left",
   "bottom-left", "bottom-center", "bottom-right"];
 
@@ -20,9 +32,27 @@ export default {
     this.nodes = {};
     this.selected = []; // element IDs
     this.scopeId = null; // ID of the entered group, or null for the top level
+    this.zoomMode = "fit"; // "fit", or "fixed" after a zoom or pan
+    this.snapOn = true;
+    this.altKey = false;
     this.stage = new Konva.Stage({ container: this.$el, width: 1, height: 1 });
     this.layer = new Konva.Layer();
-    this.stage.add(this.layer);
+    this.overlay = new Konva.Layer();
+    this.stage.add(this.layer, this.overlay);
+    this.guideGroup = new Konva.Group();
+    this.snapGroup = new Konva.Group({ listening: false });
+    this.rulers = new Konva.Shape({
+      sceneFunc: (ctx) => this.drawRulers(ctx._context),
+      hitFunc: (ctx, shape) => {
+        const w = this.stage.width(), h = this.stage.height();
+        ctx.beginPath();
+        ctx.rect(0, 0, w, RULER);
+        ctx.rect(0, 0, RULER, h);
+        ctx.closePath();
+        ctx.fillStrokeShape(shape);
+      },
+    });
+    this.overlay.add(this.rulers);
     // The transformer is outside the scaled root, so its anchors keep their screen size.
     this.tr = new Konva.Transformer({
       keepRatio: false,
@@ -32,15 +62,30 @@ export default {
       rotationSnapTolerance: 4,
       boundBoxFunc: (oldBox, newBox) =>
         Math.abs(newBox.width) < MIN_BOX || Math.abs(newBox.height) < MIN_BOX ? oldBox : newBox,
+      anchorDragBoundFunc: (oldPos, newPos) => this.snapAnchor(newPos),
     });
-    this.tr.on("transformend", () => this.gestureEnd());
+    this.tr.on("transformstart", () => this.collectTargets());
+    this.tr.on("transformend", () => {
+      this.clearSnapLines();
+      this.gestureEnd();
+    });
     this.stage.on("pointerdown", (ev) => this.onDown(ev));
     this.stage.on("dblclick dbltap", (ev) => this.onDouble(ev));
+    this.$el.addEventListener("wheel", (ev) => this.onWheel(ev), { passive: false });
+    this.trackAlt = (ev) => {
+      this.altKey = ev.altKey;
+    };
+    window.addEventListener("pointermove", this.trackAlt, true);
+    window.addEventListener("keydown", this.trackAlt, true);
+    window.addEventListener("keyup", this.trackAlt, true);
     this.observer = new ResizeObserver(() => this.fit());
     this.observer.observe(this.$el);
     this.draw();
   },
   unmounted() {
+    for (const type of ["pointermove", "keydown", "keyup"]) {
+      window.removeEventListener(type, this.trackAlt, true);
+    }
     this.observer.disconnect();
     this.stage.destroy();
   },
@@ -95,8 +140,14 @@ export default {
         });
       }
       node.setAttr("kind", n.type);
+      node.dragBoundFunc((pos) => this.snapDrag(node, pos));
+      node.on("dragstart", (ev) => {
+        if (ev.target === node) this.collectTargets();
+      });
       node.on("dragend", (ev) => {
-        if (ev.target === node) this.gestureEnd();
+        if (ev.target !== node) return;
+        this.clearSnapLines();
+        this.gestureEnd();
       });
       this.nodes[n.id] = node;
       return node;
@@ -134,11 +185,14 @@ export default {
         strokeWidth: 1, strokeScaleEnabled: false });
       this.root.add(this.paper);
       for (const n of s.nodes) this.root.add(this.build(n));
-      this.layer.add(this.root);
-      this.layer.add(this.tr);
+      this.layer.add(this.root, this.guideGroup, this.snapGroup, this.tr);
       if (this.scopeId && !this.nodes[this.scopeId]) this.scopeId = null;
       this.applyScope();
       this.select(this.selected.filter((id) => this.nodes[id]), false);
+      if (this.view) {
+        this.root.scale({ x: this.view.zoom, y: this.view.zoom });
+        this.root.position({ x: this.view.x, y: this.view.y });
+      }
       this.fit();
     },
     fit() {
@@ -146,15 +200,305 @@ export default {
       if (!w || !h) return;
       this.stage.size({ width: w, height: h });
       const s = this.scene;
-      if (s && this.root) {
-        const zoom = Math.max(0.1, Math.min((w - 2 * PAD) / s.w, (h - 2 * PAD) / s.h));
-        this.root.scale({ x: zoom, y: zoom });
-        this.root.position({ x: (w - s.w * zoom) / 2, y: (h - s.h * zoom) / 2 });
+      if (s && this.root && (this.zoomMode === "fit" || !this.view)) {
+        const zoom = Math.max(0.1, Math.min((w - RULER - 2 * PAD) / s.w, (h - RULER - 2 * PAD) / s.h));
+        this.setView(zoom, RULER + (w - RULER - s.w * zoom) / 2, RULER + (h - RULER - s.h * zoom) / 2);
+        return;
       }
+      this.redrawView();
+    },
+    setView(zoom, x, y) {
+      const changed = !this.view || Math.abs(this.view.zoom - zoom) > 1e-9;
+      this.view = { zoom, x, y };
+      if (this.root) {
+        this.root.scale({ x: zoom, y: zoom });
+        this.root.position({ x, y });
+      }
+      this.redrawView();
+      if (changed) this.$emit("zoom", { percent: this.zoomPercent(), fit: this.zoomMode === "fit" });
+    },
+    redrawView() {
+      this.drawGuides();
       this.tr.forceUpdate();
       // Draw now, not at the next frame: hit tests use the drawn hit canvas, and a click
       // right after a new scene must find the new shapes.
       this.layer.draw();
+      this.overlay.draw();
+    },
+
+    // ---- zoom and pan
+    zoomPercent() {
+      return this.view ? (100 * this.view.zoom) / PX_PER_MM : 100;
+    },
+    zoomAt(zoom, point) {
+      // Keep the label point under `point` (stage coordinates) in place.
+      if (!this.view) return;
+      zoom = Math.min(Math.max(zoom, (ZOOM_STEPS[0] / 100) * PX_PER_MM),
+        (ZOOM_STEPS[ZOOM_STEPS.length - 1] / 100) * PX_PER_MM);
+      const p = point || { x: (RULER + this.stage.width()) / 2, y: (RULER + this.stage.height()) / 2 };
+      const mx = (p.x - this.view.x) / this.view.zoom, my = (p.y - this.view.y) / this.view.zoom;
+      this.zoomMode = "fixed";
+      this.setView(zoom, p.x - mx * zoom, p.y - my * zoom);
+    },
+    setZoomPercent(percent) {
+      this.zoomAt((percent / 100) * PX_PER_MM);
+    },
+    zoomStep(direction) {
+      const now = this.zoomPercent();
+      const next = direction > 0
+        ? ZOOM_STEPS.find((z) => z > now + 0.5)
+        : [...ZOOM_STEPS].reverse().find((z) => z < now - 0.5);
+      if (next) this.setZoomPercent(next);
+    },
+    fitView() {
+      this.zoomMode = "fit";
+      this.fit();
+      this.$emit("zoom", { percent: this.zoomPercent(), fit: true });
+    },
+    panBy(dx, dy) {
+      if (!this.view) return;
+      this.zoomMode = "fixed";
+      this.setView(this.view.zoom, this.view.x + dx, this.view.y + dy);
+    },
+    onWheel(ev) {
+      ev.preventDefault();
+      const r = this.stage.content.getBoundingClientRect();
+      if (ev.ctrlKey || ev.metaKey) {
+        const factor = Math.pow(1.0015, -ev.deltaY);
+        this.zoomAt(this.view.zoom * factor, { x: ev.clientX - r.left, y: ev.clientY - r.top });
+      } else if (ev.shiftKey) {
+        this.panBy(-ev.deltaY, -ev.deltaX);
+      } else {
+        this.panBy(-ev.deltaX, -ev.deltaY);
+      }
+    },
+    startPan(ev) {
+      let last = { x: ev.clientX, y: ev.clientY };
+      const move = (e) => {
+        this.panBy(e.clientX - last.x, e.clientY - last.y);
+        last = { x: e.clientX, y: e.clientY };
+      };
+      const up = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+    },
+
+    // ---- rulers
+    rulerStep() {
+      // The labelled step in mm: at least 50 CSS px apart.
+      const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500];
+      const major = steps.find((s) => s * this.view.zoom >= 50) || 1000;
+      const parts = { 1: 5, 2: 4, 5: 5, 10: 5, 20: 4, 50: 5, 100: 5, 200: 4, 500: 5 }[major] || 5;
+      return { major, minor: major / parts };
+    },
+    drawRulers(c) {
+      if (!this.view) return;
+      const w = this.stage.width(), h = this.stage.height();
+      const { zoom, x: ox, y: oy } = this.view;
+      const { major, minor } = this.rulerStep();
+      c.save();
+      c.fillStyle = "#fafafa";
+      c.fillRect(0, 0, w, RULER);
+      c.fillRect(0, 0, RULER, h);
+      c.fillStyle = "#e0e0e0";
+      if (this.scene) {
+        c.fillRect(ox, RULER - 3, this.scene.w * zoom, 3); // the label's extent
+        c.fillRect(RULER - 3, oy, 3, this.scene.h * zoom);
+      }
+      c.strokeStyle = "#9e9e9e";
+      c.fillStyle = "#616161";
+      c.font = "10px sans-serif";
+      c.lineWidth = 1;
+      c.beginPath();
+      const first = (start) => Math.floor(-start / zoom / minor) * minor;
+      for (let mm = first(ox - RULER); ox + mm * zoom < w; mm += minor) {
+        const px = Math.round(ox + mm * zoom) + 0.5;
+        if (px < RULER) continue;
+        const isMajor = Math.abs(mm / major - Math.round(mm / major)) < 1e-6;
+        c.moveTo(px, RULER);
+        c.lineTo(px, isMajor ? 2 : RULER - 5);
+        if (isMajor) c.fillText(String(Math.round(mm)), px + 2, 10);
+      }
+      for (let mm = first(oy - RULER); oy + mm * zoom < h; mm += minor) {
+        const py = Math.round(oy + mm * zoom) + 0.5;
+        if (py < RULER) continue;
+        const isMajor = Math.abs(mm / major - Math.round(mm / major)) < 1e-6;
+        c.moveTo(RULER, py);
+        c.lineTo(isMajor ? 2 : RULER - 5, py);
+        if (isMajor) {
+          c.save();
+          c.translate(10, py + 2);
+          c.rotate(-Math.PI / 2);
+          c.textAlign = "right";
+          c.fillText(String(Math.round(mm)), 0, 0);
+          c.restore();
+        }
+      }
+      c.moveTo(0, RULER + 0.5);
+      c.lineTo(w, RULER + 0.5);
+      c.moveTo(RULER + 0.5, 0);
+      c.lineTo(RULER + 0.5, h);
+      c.stroke();
+      c.fillStyle = "#fafafa";
+      c.fillRect(0, 0, RULER, RULER);
+      c.restore();
+    },
+
+    // ---- guides
+    guides() {
+      const g = (this.scene && this.scene.guides) || {};
+      return { vertical: [...(g.vertical || [])], horizontal: [...(g.horizontal || [])] };
+    },
+    drawGuides() {
+      this.guideGroup.destroyChildren();
+      if (!this.view) return;
+      const w = this.stage.width(), h = this.stage.height();
+      const g = this.guides();
+      const line = (axis, index, mm) => {
+        const pos = axis === "vertical" ? this.view.x + mm * this.view.zoom : this.view.y + mm * this.view.zoom;
+        const points = axis === "vertical" ? [pos, RULER, pos, h] : [RULER, pos, w, pos];
+        const l = new Konva.Line({ points, stroke: GUIDE, strokeWidth: 1, hitStrokeWidth: 7,
+          name: "guide" });
+        l.setAttr("axis", axis);
+        l.setAttr("index", index);
+        this.guideGroup.add(l);
+      };
+      g.vertical.forEach((mm, i) => line("vertical", i, mm));
+      g.horizontal.forEach((mm, i) => line("horizontal", i, mm));
+    },
+    startGuide(axis, index) {
+      // Drag a new guide out of a ruler (index null) or move an existing one.
+      const r = this.stage.content.getBoundingClientRect();
+      const temp = new Konva.Line({ stroke: GUIDE, strokeWidth: 1, dash: [4, 3], listening: false });
+      this.snapGroup.add(temp);
+      const at = (e) => {
+        const x = e.clientX - r.left, y = e.clientY - r.top;
+        const mm = axis === "vertical" ? (x - this.view.x) / this.view.zoom : (y - this.view.y) / this.view.zoom;
+        const inRuler = axis === "vertical" ? x < RULER : y < RULER;
+        return { mm: Math.round(mm * 10) / 10, inRuler };
+      };
+      const show = (e) => {
+        const { mm } = at(e);
+        const w = this.stage.width(), h = this.stage.height();
+        const pos = axis === "vertical" ? this.view.x + mm * this.view.zoom : this.view.y + mm * this.view.zoom;
+        temp.points(axis === "vertical" ? [pos, RULER, pos, h] : [RULER, pos, w, pos]);
+        this.layer.batchDraw();
+      };
+      const up = (e) => {
+        window.removeEventListener("pointermove", show);
+        window.removeEventListener("pointerup", up);
+        temp.destroy();
+        const { mm, inRuler } = at(e);
+        const g = this.guides();
+        const list = g[axis];
+        if (index !== null) list.splice(index, 1);
+        if (!inRuler) list.push(mm);
+        if (index === null && inRuler) {
+          this.layer.batchDraw();
+          return; // dragged back into the ruler: nothing
+        }
+        this.scene.guides = g; // show at once; Python confirms with a new scene
+        this.drawGuides();
+        this.layer.draw();
+        this.$emit("guides", g);
+      };
+      window.addEventListener("pointermove", show);
+      window.addEventListener("pointerup", up);
+    },
+
+    // ---- snapping
+    setSnap(on) {
+      this.snapOn = on;
+    },
+    collectTargets() {
+      // Snap lines in stage coordinates: the label, the guides, and the other elements of
+      // the current scope.
+      const xs = [], ys = [];
+      if (this.view && this.scene) {
+        const { zoom, x, y } = this.view;
+        xs.push(x, x + (this.scene.w * zoom) / 2, x + this.scene.w * zoom);
+        ys.push(y, y + (this.scene.h * zoom) / 2, y + this.scene.h * zoom);
+        const g = this.guides();
+        for (const mm of g.vertical) xs.push(x + mm * zoom);
+        for (const mm of g.horizontal) ys.push(y + mm * zoom);
+      }
+      const scope = this.scopeNode();
+      for (const node of scope.getChildren()) {
+        if (!node.id() || this.selected.includes(node.id())) continue;
+        const b = node.getClientRect({ skipShadow: true, skipStroke: true });
+        xs.push(b.x, b.x + b.width / 2, b.x + b.width);
+        ys.push(b.y, b.y + b.height / 2, b.y + b.height);
+      }
+      this.targets = { xs, ys };
+    },
+    nearest(values, targets) {
+      // The smallest move that puts one of `values` on a target, within the snap distance.
+      let best = null;
+      for (const v of values) {
+        for (const t of targets) {
+          const d = t - v;
+          if (Math.abs(d) <= SNAP && (best === null || Math.abs(d) < Math.abs(best.delta))) {
+            best = { delta: d, at: t };
+          }
+        }
+      }
+      return best;
+    },
+    snapping() {
+      return this.snapOn && !this.altKey && this.targets;
+    },
+    selectionRect() {
+      const rects = this.selected.map((id) => this.nodes[id]).filter(Boolean)
+        .map((n) => n.getClientRect({ skipShadow: true, skipStroke: true }));
+      if (!rects.length) return null;
+      const x0 = Math.min(...rects.map((b) => b.x)), y0 = Math.min(...rects.map((b) => b.y));
+      const x1 = Math.max(...rects.map((b) => b.x + b.width)), y1 = Math.max(...rects.map((b) => b.y + b.height));
+      return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+    },
+    snapDrag(node, pos) {
+      if (!this.snapping()) {
+        this.showSnapLines(null, null);
+        return pos;
+      }
+      const now = node.absolutePosition();
+      const box = this.selected.includes(node.id()) ? this.selectionRect() : node.getClientRect();
+      if (!box) return pos;
+      const dx = pos.x - now.x, dy = pos.y - now.y;
+      const left = box.x + dx, top = box.y + dy;
+      const sx = this.nearest([left, left + box.width / 2, left + box.width], this.targets.xs);
+      const sy = this.nearest([top, top + box.height / 2, top + box.height], this.targets.ys);
+      this.showSnapLines(sx && sx.at, sy && sy.at);
+      return { x: pos.x + (sx ? sx.delta : 0), y: pos.y + (sy ? sy.delta : 0) };
+    },
+    snapAnchor(pos) {
+      // Resize: only for unrotated selections, so an anchor moves along the axes.
+      const name = this.tr.getActiveAnchor() || "";
+      if (!this.snapping() || Math.abs(this.tr.rotation() % 90) > 0.01 || name === "rotater") {
+        this.showSnapLines(null, null);
+        return pos;
+      }
+      const sx = /left|right/.test(name) ? this.nearest([pos.x], this.targets.xs) : null;
+      const sy = /top|bottom/.test(name) ? this.nearest([pos.y], this.targets.ys) : null;
+      this.showSnapLines(sx && sx.at, sy && sy.at);
+      return { x: pos.x + (sx ? sx.delta : 0), y: pos.y + (sy ? sy.delta : 0) };
+    },
+    showSnapLines(x, y) {
+      this.snapGroup.find(".snap").forEach((l) => l.destroy());
+      const w = this.stage.width(), h = this.stage.height();
+      if (x !== null && x !== undefined) {
+        this.snapGroup.add(new Konva.Line({ points: [x, RULER, x, h], stroke: SNAP_LINE, strokeWidth: 1, name: "snap" }));
+      }
+      if (y !== null && y !== undefined) {
+        this.snapGroup.add(new Konva.Line({ points: [RULER, y, w, y], stroke: SNAP_LINE, strokeWidth: 1, name: "snap" }));
+      }
+    },
+    clearSnapLines() {
+      this.snapGroup.find(".snap").forEach((l) => l.destroy());
+      this.targets = null;
+      this.layer.batchDraw();
     },
 
     // ---- selection and scope
@@ -185,6 +529,22 @@ export default {
       if (emit && changed) this.$emit("select", { ids, scope: this.scopeId });
     },
     onDown(ev) {
+      if (ev.evt.button === 1) {
+        ev.evt.preventDefault();
+        this.startPan(ev.evt);
+        return;
+      }
+      if (ev.target === this.rulers) {
+        const r = this.stage.content.getBoundingClientRect();
+        const inTop = ev.evt.clientY - r.top < RULER;
+        const inLeft = ev.evt.clientX - r.left < RULER;
+        if (inTop !== inLeft) this.startGuide(inTop ? "horizontal" : "vertical", null);
+        return;
+      }
+      if (ev.target.hasName("guide")) {
+        this.startGuide(ev.target.getAttr("axis"), ev.target.getAttr("index"));
+        return;
+      }
       if (ev.target.findAncestor((a) => a === this.tr)) return; // a transformer handle
       let n = this.scopeChild(ev.target);
       if (!n && this.scopeId && ev.target !== this.stage && ev.target !== this.paper) {
@@ -258,13 +618,16 @@ export default {
       const n = this.nodes[id];
       return { x: n.x(), y: n.y(), rotation: n.rotation(), width: n.width(), height: n.height() };
     },
-    async pointerDrag(from, to, steps = 8, shiftKey = false) {
+    viewState() {
+      return { ...this.view, percent: this.zoomPercent(), mode: this.zoomMode, ruler: RULER };
+    },
+    async pointerDrag(from, to, steps = 8, shiftKey = false, altKey = false) {
       const el = this.stage.content.querySelector("canvas");
       const r = this.stage.content.getBoundingClientRect();
       // A browser fires a pointer event and then the compatible mouse event for real input.
       const fire = (type, p) => {
         const init = { bubbles: true, cancelable: true, clientX: r.left + p.x, clientY: r.top + p.y,
-          button: 0, buttons: type === "pointerup" ? 0 : 1, shiftKey, view: window };
+          button: 0, buttons: type === "pointerup" ? 0 : 1, shiftKey, altKey, view: window };
         el.dispatchEvent(new PointerEvent(type, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true }));
         el.dispatchEvent(new MouseEvent(type.replace("pointer", "mouse"), init));
       };

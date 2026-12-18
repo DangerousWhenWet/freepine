@@ -1,0 +1,70 @@
+"""Issue #50 (Python side): guides as commands, zoom display, snap toggle, align menu."""
+
+from pathlib import Path
+
+import pytest
+from nicegui.testing import User, user_simulation
+
+from open_label import app
+
+EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.olabel"
+
+
+@pytest.fixture(autouse=True)
+def example():
+    app.set_document(EXAMPLE)
+    yield
+    app.set_document(None)
+
+
+def session():
+    return app._current_session()
+
+
+def canvas(user: User):
+    (element,) = user.find(marker="label-canvas").elements
+    return element
+
+
+async def test_guides_are_undoable_document_data():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        events = user.find(marker="label-canvas")
+        events.trigger("guides", {"vertical": [25.04, 3], "horizontal": []})
+        assert session().document.guides.vertical == [3, 25.04]
+        assert session().history.undo_label == "Add guide"
+        assert canvas(user).scene["guides"] == {"vertical": [3, 25.04], "horizontal": []}
+        events.trigger("guides", {"vertical": [3], "horizontal": []})
+        assert session().history.undo_label == "Remove guide"
+        session().history.undo()
+        session().history.undo()
+        assert session().document.guides.vertical == []
+
+
+async def test_zoom_label_and_snap_toggle():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        user.find(marker="label-canvas").trigger("zoom", {"percent": 492.6, "fit": True})
+        await user.should_see("493 %")
+        (snap,) = user.find(marker="snap").elements
+        assert snap.props["color"] == "primary"
+        user.find(marker="snap").click()
+        assert snap.props["color"] == "grey-9"
+
+
+async def test_align_menu():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        user.find(marker="label-canvas").trigger(
+            "select", {"ids": ["part-number-text", "description-text"], "scope": None}
+        )
+        user.find(marker="align-left").click()
+        assert not session().history.can_undo  # both already start at x = 2: nothing to do
+        await user.should_see("already in place")
+        user.find(marker="label-canvas").trigger(
+            "select", {"ids": ["part-number-qr"], "scope": None}
+        )
+        user.find(marker="align-bottom").click()
+        qr = session().document.find("part-number-qr")
+        assert qr.y == pytest.approx(12 - 8.7)
+        assert session().history.undo_label == "Align"

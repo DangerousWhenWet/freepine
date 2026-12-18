@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from open_label.document.model import (
     ElementBase,
     GroupElement,
+    Guides,
     LabelDocument,
     LabelSize,
     Variable,
@@ -156,6 +157,34 @@ class SetLabelSize(Command):
         if isinstance(other, SetLabelSize):
             return SetLabelSize(other.new, self.old, self.label)
         return None
+
+
+@dataclass
+class SetGuides(Command):
+    """Replace the guide lines."""
+
+    new: Guides
+    old: Guides
+    label: str = "Move guide"
+
+    @classmethod
+    def build(
+        cls, document: LabelDocument, vertical: list[float], horizontal: list[float]
+    ) -> SetGuides:
+        try:
+            new = Guides(
+                vertical=sorted(round(v, 4) for v in vertical),
+                horizontal=sorted(round(h, 4) for h in horizontal),
+            )
+        except (ValidationError, TypeError) as error:
+            raise EditError("Invalid guide position.") from error
+        return cls(new, document.guides.model_copy(deep=True))
+
+    def apply(self, document: LabelDocument) -> None:
+        document.guides = self.new.model_copy(deep=True)
+
+    def revert(self, document: LabelDocument) -> None:
+        document.guides = self.old.model_copy(deep=True)
 
 
 @dataclass
