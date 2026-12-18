@@ -48,3 +48,7 @@ extend-exclude = ["docs/handoff"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# Spikes are experiments, kept for reference only.
+"spikes/**" = ["E501", "E741", "UP031"]

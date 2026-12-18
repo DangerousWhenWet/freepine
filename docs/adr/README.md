@@ -20,3 +20,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0008](0008-shared-physical-layout.md) | Shared physical layout | Accepted |
 | [0009](0009-hybrid-fonts.md) | Hybrid fonts | Accepted |
 | [0010](0010-broad-printer-support-in-phases.md) | Broad printer support in phases | Accepted |
+| [0011](0011-python-is-the-text-layout-engine.md) | Python is the text layout engine | Proposed |
