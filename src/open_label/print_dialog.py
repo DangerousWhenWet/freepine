@@ -10,7 +10,8 @@ from typing import Any
 import skia
 from nicegui import run, ui
 
-from open_label.document.model import LabelDocument, Media
+from open_label.document.model import LabelDocument
+from open_label.media.library import describe
 from open_label.printing.check import Problem, preflight
 from open_label.printing.compose import ComposeError
 from open_label.printing.cups import PrintError
@@ -23,18 +24,6 @@ from open_label.text.fonts import FontLibrary
 MAX_PREVIEW_WIDTH = 560  # CSS px
 MAX_COPIES = 999
 NO_PRINT = skia.Color4f(0.62, 0.62, 0.62, 0.55)  # shading of the zones that do not print
-
-
-def media_text(media: Media) -> str:
-    if media.kind == "tape":
-        return f"{media.height:g} mm tape, labels {media.width:g} mm long"
-    if media.kind == "sheet":
-        assert media.page is not None
-        return (
-            f"Sheet {media.page.width:g} x {media.page.height:g} mm, "
-            f"labels {media.width:g} x {media.height:g} mm"
-        )
-    return f"Roll, labels {media.width:g} x {media.height:g} mm"
 
 
 def preview_png(scene: Scene, fonts: FontLibrary, dpi: float, profile: Profile | None) -> bytes:
@@ -173,7 +162,7 @@ class PrintDialog:
     def refresh(self) -> None:
         document = self.document()
         media = document.media
-        self.media.text = media_text(media)
+        self.media.text = describe(media)
         count = self.record_count()
         self.records.set_visibility(count > 1)
         self.records.options = {False: "This record", True: f"All {count} records"}

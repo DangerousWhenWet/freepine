@@ -28,6 +28,8 @@ from open_label.document.model import (
     VariableRun,
 )
 from open_label.editing.commands import Command, EditError, History, SetMedia, SetProperties
+from open_label.media.library import LibraryError, MediaLibrary, describe, use_entry
+from open_label.media_dialog import ask_media_name, entry_options
 from open_label.render import images
 from open_label.render.scene import Scene
 
@@ -45,6 +47,9 @@ BOLD = 700
 REGULAR = 400
 
 
+NOT_IN_LIBRARY = ""
+
+
 class PropertiesPanel:
     """Build with `build()` inside a container. Call `show(ids)` when the selection changes
     and `refresh()` after every history change."""
@@ -56,8 +61,10 @@ class PropertiesPanel:
         scene: Callable[[], Scene | None],
         families: Callable[[], list[str]],
         assets: Callable[[], Mapping[str, bytes]] = dict,
+        library: Callable[[], MediaLibrary | None] = lambda: None,
     ) -> None:
         self.document = document
+        self.library = library
         self.assets = assets
         self.history = history
         self.scene = scene
@@ -94,7 +101,18 @@ class PropertiesPanel:
         element = self.element()
         if element is None:
             media = document.media
-            return ("none", len(present), variables, media.kind, media.columns > 1)
+            library = self.library()
+            stock = None
+            if library is not None:
+                entry = library.entry_for(media)
+                stock = (
+                    entry.id if entry else None,
+                    entry is not None and entry.builtin,
+                    library.differs(media),
+                    tuple(entry_options(library).items()),
+                    library.problem,
+                )
+            return ("none", len(present), variables, media.kind, media.columns > 1, stock)
         parts: tuple = ()
         if isinstance(element, TextElement):
             parts = tuple(r.type for r in element.runs)
@@ -287,9 +305,87 @@ class PropertiesPanel:
 
         return self._field(widget, get, make)
 
+    def _library_fields(self, library: MediaLibrary) -> None:
+        """Choose media from the library, save the media to it, and show changes from it."""
+        media = self.document().media
+        entry = library.entry_for(media)
+        options = entry_options(library)
+        if entry is None:
+            options = {NOT_IN_LIBRARY: "Not in the library", **options}
+        with ui.row().classes("w-full items-center no-wrap gap-1"):
+            choice = ui.select(options, label="From the library", with_input=True)
+            choice.props("dense").classes("flex-1 min-w-0").mark("media-library")
+            self._fields.append((choice, lambda: entry.id if entry else NOT_IN_LIBRARY))
+            choice.on_value_change(lambda e: self._use_entry(e.value))
+            ui.button(icon="bookmark_add", on_click=self._save_to_library).props(
+                "flat round dense"
+            ).tooltip("Save this media to your library").mark("media-save")
+        if library.problem:
+            ui.label(library.problem).classes("text-xs text-negative").mark("media-library-problem")
+        if entry is not None and library.differs(media):
+            ui.label("This label's media differs from the library entry.").classes(
+                "text-xs text-grey-8"
+            ).mark("media-differs")
+            with ui.row().classes("w-full gap-1"):
+                ui.button(
+                    "Use library version", on_click=lambda: self._use_entry(entry.id, True)
+                ).props("flat dense no-caps size=sm").mark("media-revert")
+                if not entry.builtin:
+                    ui.button("Update library", on_click=self._update_library).props(
+                        "flat dense no-caps size=sm"
+                    ).mark("media-update")
+
+    def _use_entry(self, entry_id: str, again: bool = False) -> None:
+        library = self.library()
+        document = self.document()
+        if self._syncing or library is None or entry_id == NOT_IN_LIBRARY:
+            return
+        if entry_id == document.media.library_id and not again:
+            return
+        entry = library.get(entry_id)
+        if entry is None:
+            return
+        new = use_entry(document.media, entry)
+        self.history().execute(
+            SetMedia(new, document.media.model_copy(deep=True), "Use library media")
+        )
+        self._merge_key = None
+
+    async def _save_to_library(self) -> None:
+        library = self.library()
+        if library is None:
+            return
+        media = self.document().media
+        name = await ask_media_name(media.name or describe(media))
+        if name is None:
+            return
+        try:
+            entry = library.add(media, name)
+        except LibraryError as error:
+            ui.notify(str(error), type="negative")
+            return
+        ui.notify(f'Saved "{entry.name}" to your media library.')  # before the panel rebuilds
+        new = media.model_copy(update={"name": entry.name, "library_id": entry.id})
+        self.history().execute(SetMedia(new, media.model_copy(deep=True), "Save media to library"))
+        self._merge_key = None
+
+    def _update_library(self) -> None:
+        library = self.library()
+        media = self.document().media
+        try:
+            entry = library.replace(media.library_id, media)
+        except LibraryError as error:
+            ui.notify(str(error), type="negative")
+            return
+        ui.notify(f'Updated "{entry.name}" in your media library.')
+        self.refresh()
+
     def _label_fields(self) -> None:
         media = self.document().media
         ui.label("Label").classes("text-sm font-medium").mark("prop-kind")
+        library = self.library()
+        if library is not None:
+            self._library_fields(library)
         kind = ui.select(MEDIA_KINDS, label="Media").props("dense").classes("w-full")
         self._field(
             kind.mark("media-kind"), self._media_value("kind"), lambda v: self._set_media(kind=v)
