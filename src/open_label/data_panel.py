@@ -8,13 +8,17 @@ from pathlib import Path
 from nicegui import ui
 
 from open_label.data.csv_source import SourceUnavailable
+from open_label.document.model import Counter, ElementBase, LabelDocument, Variable
 from open_label.editing.commands import (
     AddSource,
+    AddVariable,
     Command,
     EditError,
     RemoveVariables,
+    SetVariable,
     variable_uses,
 )
+from open_label.properties import BoundFields
 from open_label.session import DocumentSession
 
 
@@ -23,19 +27,38 @@ def names_text(names: list[str]) -> str:
     return quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} and {quoted[-1]}"
 
 
-class DataPanel:
-    """Link, refresh and remove CSV sources. Call `build()` inside the panel, and
-    `refresh()` after every history change."""
+def free_name(document: LabelDocument, wanted: str) -> str:
+    """`wanted`, or `wanted 2`, `wanted 3` ... when a field has that name."""
+    names = {v.name for v in document.variables}
+    candidates = [wanted] + [f"{wanted} {i}" for i in range(2, len(names) + 2)]
+    return next(n for n in candidates if n not in names)
+
+
+def element_name(element: ElementBase) -> str:
+    if element.name:
+        return f'"{element.name}"'
+    return {"text": "a text", "barcode": "a barcode"}.get(element.type, "an element")
+
+
+def uses_text(elements: list[ElementBase]) -> str:
+    names = [element_name(e) for e in elements]
+    if len(names) > 3:
+        return f"{len(names)} elements"
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+class DataPanel(BoundFields):
+    """Sources and fields (ADR-0027). Call `build()` inside the panel, and `refresh()`
+    after every history change."""
 
     def __init__(
         self,
         session: Callable[[], DocumentSession],
-        execute: Callable[[Command], None],
         pick_csv: Callable[[], Awaitable[Path | None]],
         source_read: Callable[[], None],
     ) -> None:
+        super().__init__(lambda: session().history)
         self.session = session
-        self.execute = execute
         self.pick_csv = pick_csv
         self.source_read = source_read
         self.container: ui.column | None = None
@@ -46,9 +69,12 @@ class DataPanel:
         self.refresh()
 
     def shape(self) -> tuple:
+        """What the panel shows, apart from field values: those are synced in place, so
+        typing a name does not rebuild the panel."""
         session = self.session()
+        document = session.document
         states = session.data.sources
-        return tuple(
+        sources = tuple(
             (
                 s.id,
                 s.name,
@@ -56,32 +82,47 @@ class DataPanel:
                 session.data.record_count(s.id),
                 states[s.id].problem if s.id in states else None,
             )
-            for s in session.document.sources
+            for s in document.sources
         )
+        fields = tuple(
+            (
+                v.id,
+                v.source,
+                v.column,
+                v.counter is not None,
+                tuple(e.id for e in variable_uses(document, {v.id})),
+            )
+            for v in document.variables
+        )
+        return sources, fields
 
     def refresh(self) -> None:
         if self.container is None:
             return
         shape = self.shape()
-        if shape == self._shape:
-            return
-        self._shape = shape
-        self.container.clear()
-        with self.container:
-            self._build()
+        if shape != self._shape:
+            self._shape = shape
+            self._clear_fields()
+            self.container.clear()
+            with self.container:
+                self._sources()
+                ui.separator()
+                self._variables()
+        self._sync()
 
-    def _build(self) -> None:
+    def _sources(self) -> None:
+        sources, _ = self._shape
         with ui.row().classes("w-full items-center"):
             ui.label("Sources").classes("text-sm font-medium")
             ui.space()
             ui.button("Link CSV", icon="add_link", on_click=self.link).props(
                 "flat dense no-caps size=sm"
             ).mark("link-csv")
-        if not self._shape:
+        if not sources:
             ui.label("No data source. Link a CSV file to print one label for each row.").classes(
                 "text-xs text-grey-7"
             )
-        for index, (source_id, name, path, count, problem) in enumerate(self._shape):
+        for index, (source_id, name, path, count, problem) in enumerate(sources):
             with (
                 ui.card().props("flat bordered").classes("w-full p-2 gap-0").mark(f"source-{index}")
             ):
@@ -102,7 +143,129 @@ class DataPanel:
                     records = f"{count} record{'' if count == 1 else 's'}"
                     ui.label(records).classes("text-xs").mark(f"source-{index}-records")
 
+    def _variables(self) -> None:
+        """All fields: column fields and counters (ADR-0026, ADR-0027)."""
+        session = self.session()
+        document = session.document
+        with ui.row().classes("w-full items-center"):
+            ui.label("Fields").classes("text-sm font-medium")
+            ui.space()
+            columns = [(s, c) for s in document.sources for c in session.data.columns(s.id)]
+            with (
+                ui.button("Field", icon="add")
+                .props("flat dense no-caps size=sm")
+                .mark("add-field") as button
+            ):
+                if not columns:
+                    button.disable()
+                    button.tooltip("Link a data source first")
+                with ui.menu().mark("add-field-menu"):
+                    for source, column in columns:
+                        text = column if len(document.sources) == 1 else f"{source.name}: {column}"
+                        ui.menu_item(
+                            text, on_click=lambda s=source.id, c=column: self.add_field(s, c)
+                        ).mark(f"add-field-{column}")
+            ui.button("Counter", icon="add", on_click=self.add_counter).props(
+                "flat dense no-caps size=sm"
+            ).mark("add-counter")
+        if not document.variables:
+            ui.label("No field. Fields put data and numbers into text and barcodes.").classes(
+                "text-xs text-grey-7"
+            )
+        sources = {s.id: s.name for s in document.sources}
+        for index, variable in enumerate(document.variables):
+            uses = variable_uses(document, {variable.id})
+            with ui.column().classes("w-full gap-0").mark(f"field-{index}"):
+                with ui.row().classes("w-full items-center no-wrap gap-1"):
+                    name = ui.input("Name").props("dense").classes("flex-1 min-w-0")
+                    self._field(
+                        name.mark(f"field-{index}-name"),
+                        lambda i=variable.id: self._variable(i).name,
+                        lambda v, i=variable.id: SetVariable.build(
+                            self.document(), i, "Rename field", name=v
+                        ),
+                    )
+                    remove = (
+                        ui.button(
+                            icon="delete", on_click=lambda i=variable.id: self.remove_field(i)
+                        )
+                        .props("flat dense round size=sm")
+                        .mark(f"field-{index}-remove")
+                    )
+                    if uses:
+                        remove.disable()
+                        remove.tooltip("Remove it from the label first")
+                    else:
+                        remove.tooltip("Remove the field")
+                if variable.counter is not None:
+                    kind = "Counter"
+                elif variable.source:
+                    kind = f"Column {variable.column!r} of {sources.get(variable.source, '?')}"
+                else:
+                    kind = "Fixed value"
+                ui.label(kind).classes("text-xs text-grey-7")
+                if uses:
+                    ui.label(f"Used by {uses_text(uses)}").classes("text-xs text-grey-7").mark(
+                        f"field-{index}-uses"
+                    )
+                if variable.counter is None:
+                    continue
+                with ui.row().classes("w-full no-wrap gap-2"):
+                    for setting, label in (("start", "Start"), ("step", "Step")):
+                        self._counter_number(index, variable.id, setting, label)
+                with ui.row().classes("w-full no-wrap gap-2"):
+                    for setting, label in (("digits", "Digits"), ("next", "Next number")):
+                        self._counter_number(index, variable.id, setting, label)
+
+    def document(self) -> LabelDocument:
+        return self.session().document
+
+    def _variable(self, variable_id: str) -> Variable:
+        return next(v for v in self.document().variables if v.id == variable_id)
+
+    def _counter_number(self, index: int, variable_id: str, setting: str, label: str) -> None:
+        minimum = 1 if setting in ("step", "digits") else 0
+        widget = ui.number(label, step=1, min=minimum, format="%d").props("dense")
+        widget.classes("flex-1 min-w-0").mark(f"field-{index}-{setting}")
+
+        def get() -> int | None:
+            counter = self._variable(variable_id).counter
+            return getattr(counter, setting) if counter else None
+
+        def make(value: float) -> Command:
+            counter = self._variable(variable_id).counter
+            assert counter is not None
+            changed = {**counter.model_dump(), setting: int(value)}
+            if setting == "start" and counter.next == counter.start:
+                changed["next"] = int(value)  # nothing printed yet: start from the new start
+            return SetVariable.build(
+                self.document(), variable_id, "Change counter", counter=changed
+            )
+
+        self._field(widget, get, make)
+
     # ---- actions
+
+    def add_field(self, source_id: str, column: str) -> None:
+        name = free_name(self.document(), column)
+        variable = Variable(name=name, source=source_id, column=column)
+        self._run(AddVariable(variable, f'Add field "{name}"'))
+
+    def add_counter(self) -> None:
+        name = free_name(self.document(), "Counter")
+        self._run(AddVariable(Variable(name=name, counter=Counter()), "Add counter"))
+
+    def remove_field(self, variable_id: str) -> None:
+        document = self.document()
+        variable = self._variable(variable_id)
+        uses = variable_uses(document, {variable_id})
+        if uses:  # the button is disabled; the document may have changed since
+            ui.notify(
+                f'"{variable.name}" is used by {uses_text(uses)}. Remove it there first.',
+                type="warning",
+            )
+            return
+        self._run(RemoveVariables([variable_id], label=f'Remove field "{variable.name}"'))
 
     async def link(self) -> None:
         file = await self.pick_csv()
@@ -150,7 +313,8 @@ class DataPanel:
         self._run(RemoveVariables([v.id for v in fields], source_id, f'Remove "{source.name}"'))
 
     def _run(self, command: Command) -> None:
+        self._end_merge()
         try:
-            self.execute(command)
+            self.history().execute(command)
         except EditError as error:
             ui.notify(str(error), type="negative")
