@@ -31,6 +31,8 @@ from open_label.editing.commands import (
 )
 from open_label.files import DocumentFiles, display_name
 from open_label.preview import PreviewDialog
+from open_label.print_dialog import PrintDialog
+from open_label.printing import jobs
 from open_label.properties import PropertiesPanel
 from open_label.render import images
 from open_label.render.scene import IMAGE_ROUTE, Scene, build_scene, canvas_data
@@ -190,6 +192,8 @@ class LabelView:
         self.undo_button: ui.button | None = None
         self.redo_button: ui.button | None = None
         self.preview: PreviewDialog | None = None
+        self.print_dialog: PrintDialog | None = None
+        self.print_backend = jobs.make_backend()
         self.client: Client | None = None
         self.selection: list[str] = []
         self.scope: str | None = None
@@ -431,6 +435,7 @@ class LabelView:
             "backward": lambda: self.restack("backward"),
             "back": lambda: self.restack("back"),
             "preview": lambda: self.preview.open() if self.preview else None,
+            "print": lambda: self.print_dialog.open() if self.print_dialog else None,
         }
         handler = actions.get(action)
         if handler is None:
@@ -843,9 +848,20 @@ class LabelView:
                 lambda: self.session.path.stem if self.session.path else "label",
             )
             ui.button("Preview", icon="preview", on_click=self.preview.open).props(flat).tooltip(
-                "Ctrl+P"
+                "Ctrl+Shift+P"
             ).mark("open-preview")
-            ui.button("Print", icon="print").props(flat).disable()
+            self.print_dialog = PrintDialog(
+                self.scene,
+                lambda: self.record_count,
+                lambda: self.record,
+                lambda: self.session.document,
+                lambda: self.session.path.stem if self.session.path else "label",
+                self.fonts,
+                self.print_backend,
+            )
+            ui.button("Print", icon="print", on_click=self.print_dialog.open).props(flat).tooltip(
+                "Ctrl+P"
+            ).mark("open-print")
 
         with ui.right_drawer(fixed=True, bordered=True).props("width=300").mark("properties-panel"):
             ui.label("Properties").classes("text-base font-medium")

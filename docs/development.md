@@ -137,6 +137,7 @@ To fix lint and format problems automatically:
 | `src/open_label/window_guard.py` | Runs in the desktop window process. Cancels a window close while there are unsaved changes, so the app can ask first. Closes the window when the app process ends |
 | `src/open_label/properties.py` | Properties panel: fields for the selection or the label, as commands |
 | `src/open_label/preview.py` | Preview dialog (raster at printer dots) and PDF saving |
+| `src/open_label/print_dialog.py` | Print dialog: printer, records, copies, preview with the zones that do not print, the pre-print check (`printing/check.py`) |
 | `src/open_label/canvas/` | The Konva canvas element; vendored Konva in `vendor/` |
 | `examples/` | Example documents. `build_examples.py` writes them again. |
 | `tests/` | pytest tests |
