@@ -33,3 +33,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0020](0020-images-and-svg-drawing.md) | Images and SVG drawing | Accepted |
 | [0021](0021-printer-profiles.md) | Printer profiles: printable area and calibration | Accepted, partly superseded by 0022 |
 | [0022](0022-printable-area-in-the-editor.md) | The printable area in the editor | Accepted |
+| [0023](0023-dots-for-black-only-printers.md) | OpenLabel makes the dots for black-only printers | Accepted |
