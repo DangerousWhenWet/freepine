@@ -16,12 +16,12 @@ class PrintSettings:
     def __init__(self, path: str | os.PathLike | None = None) -> None:
         self.path = Path(path) if path is not None else data_dir() / SETTINGS_FILE
         self.last_printer: dict[str, str] = {}
-        self.show_printable = False
+        self.show_printable = True  # ADR-0022: on by default
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             last = data.get("last_printer", {}) if isinstance(data, dict) else {}
             self.last_printer = {str(k): str(v) for k, v in last.items()}
-            self.show_printable = bool(data.get("show_printable", False))
+            self.show_printable = bool(data.get("show_printable", True))
         except (OSError, ValueError, AttributeError):
             pass  # no settings yet, or unreadable: start again
 
