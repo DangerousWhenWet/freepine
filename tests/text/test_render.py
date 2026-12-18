@@ -131,3 +131,36 @@ def test_png_is_valid(fonts):
     data = to_png(build_scene(part_label(), None, fonts), fonts, 96)
     assert data.startswith(b"\x89PNG")
     assert io.BytesIO(data).getbuffer().nbytes > 100
+
+
+@pytest.mark.parametrize(("width", "height"), [(62, 29), (50, 12), (101.6, 152.4), (25.3, 7.7)])
+def test_pdf_page_is_exactly_the_label_size(fonts, width, height):
+    document = part_label()
+    document.label = LabelSize(width=width, height=height)
+    page = pdfium.PdfDocument(to_pdf(build_scene(document, None, fonts), fonts))[0]
+    assert page.get_mediabox() == pytest.approx(
+        (0, 0, width * MM_TO_PT, height * MM_TO_PT), abs=0.001
+    )
+
+
+def test_pdf_has_one_page_per_scene_and_keeps_positions(fonts):
+    document = part_label()
+    scenes = [build_scene(document, {"part": Value(f"PN-{n}")}, fonts) for n in range(3)]
+    data = to_pdf(scenes, fonts)
+    pdf = pdfium.PdfDocument(data)
+    assert len(pdf) == 3
+    assert "PN-2" in pdf[2].get_textpage().get_text_range()
+    # the text keeps its distance from the top edge: 3 mm plus the ascent
+    line = scenes[0].find("t").text.lines[0]
+    top = pdf[0].get_textpage().get_charbox(0, loose=True)[3]
+    assert pdf[0].get_height() - top == pytest.approx(
+        (3 + line.baseline - line.ascent) * MM_TO_PT, abs=0.3
+    )
+
+
+def test_output_has_no_editor_marks(fonts, png_gray):
+    """The canvas draws a label border and error boxes; output never does."""
+    scene = build_scene(LabelDocument(label=LabelSize(width=20, height=10)), None, fonts)
+    assert (png_gray(to_png(scene, fonts, 300)) == 255).all()
+    page = pdfium.PdfDocument(to_pdf(scene, fonts))[0]
+    assert (page.render(scale=2).to_numpy() == 255).all()

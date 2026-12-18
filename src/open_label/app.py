@@ -10,7 +10,8 @@ from nicegui import app, ui
 
 from open_label import __version__
 from open_label.canvas import LabelCanvas
-from open_label.render.scene import build_scene, canvas_data
+from open_label.preview import PreviewDialog
+from open_label.render.scene import Scene, build_scene, canvas_data
 from open_label.session import DocumentSession
 from open_label.text.fonts import default_library
 
@@ -66,10 +67,13 @@ class LabelView:
             self.record_label.text = f"{self.record + 1} / {count}" if count else "no records"
         self.redraw()
 
+    def scene(self, record: int, dpi: float | None = None) -> Scene:
+        """The scene of one record. With `dpi`, barcode modules snap to printer dots."""
+        values = self.session.data.values(record)
+        return build_scene(self.session.document, values, self.fonts, dpi)
+
     def redraw(self) -> None:
-        values = self.session.data.values(self.record)
-        scene = build_scene(self.session.document, values, self.fonts)
-        data, outlines = canvas_data(scene, self.fonts)
+        data, outlines = canvas_data(self.scene(self.record), self.fonts)
         if self.canvas is not None:
             self.canvas.show(data, outlines)
 
@@ -104,6 +108,16 @@ def root() -> None:
                 ).props("flat dense round color=white").mark("next-record")
         for name, icon in [("New", "note_add"), ("Open", "folder_open"), ("Save", "save")]:
             ui.button(name, icon=icon).props("flat dense color=white").disable()
+        preview = PreviewDialog(
+            view.scene,
+            lambda: view.record_count,
+            lambda: view.record,
+            view.fonts,
+            session.path.stem if session.path else "label",
+        )
+        ui.button("Preview", icon="preview", on_click=preview.open).props(
+            "flat dense color=white"
+        ).mark("open-preview")
         ui.button("Print", icon="print").props("flat dense color=white").disable()
 
     with ui.right_drawer(fixed=True, bordered=True).props("width=300").mark("properties-panel"):
