@@ -223,8 +223,30 @@ def _font(face: Face, size_pt: float, antialias: bool) -> skia.Font:
     return font
 
 
+@functools.cache
+def _outlined(face: Face) -> bool:
+    """True when the face's licence does not permit a font subset in a PDF (ADR-0024)."""
+    from open_label.text.embedding import fs_type, pdf_refusal
+
+    return pdf_refusal(fs_type(face.typeface)) is not None
+
+
+def _draw_outlines(canvas: skia.Canvas, font: skia.Font, run: list, paint: skia.Paint) -> None:
+    """Glyphs as filled paths instead of text."""
+    for glyph in run:
+        path = font.getPath(glyph.gid)
+        if path is not None:
+            path.offset(glyph.x, glyph.y)
+            canvas.drawPath(path, paint)
+
+
 def _draw_node(
-    canvas: skia.Canvas, node: Node, fonts: FontLibrary, antialias: bool, snap: bool = False
+    canvas: skia.Canvas,
+    node: Node,
+    fonts: FontLibrary,
+    antialias: bool,
+    snap: bool = False,
+    pdf: bool = False,
 ) -> None:
     canvas.save()
     canvas.translate(node.x, node.y)
@@ -235,13 +257,14 @@ def _draw_node(
             glyphs, key=lambda g: (g.face, g.size, g.color)
         ):
             run = list(group)
-            builder = skia.TextBlobBuilder()
-            builder.allocRunPos(
-                _font(fonts.by_key(face_key), size, antialias),
-                [g.gid for g in run],
-                [skia.Point(g.x, g.y) for g in run],
-            )
+            face = fonts.by_key(face_key)
+            font = _font(face, size, antialias)
             paint = skia.Paint(Color=_color(color), AntiAlias=antialias)
+            if pdf and _outlined(face):
+                _draw_outlines(canvas, font, run, paint)
+                continue
+            builder = skia.TextBlobBuilder()
+            builder.allocRunPos(font, [g.gid for g in run], [skia.Point(g.x, g.y) for g in run])
             canvas.drawTextBlob(builder.make(), 0, 0, paint)
     if node.symbol is not None:
         _draw_barcode(canvas, node, antialias)
@@ -259,7 +282,7 @@ def _draw_node(
             antialias,
         )
     for child in node.children:
-        _draw_node(canvas, child, fonts, antialias, snap)
+        _draw_node(canvas, child, fonts, antialias, snap, pdf)
     canvas.restore()
 
 
@@ -279,17 +302,21 @@ def draw(
     fonts: FontLibrary,
     antialias: bool = True,
     snap: bool = False,
+    pdf: bool = False,
 ) -> None:
     """Draw the scene on a canvas whose units are millimetres. With `snap`, the canvas is
-    a device bitmap: shapes and lines are fitted to its pixels, without smoothing (#81)."""
+    a device bitmap: shapes and lines are fitted to its pixels, without smoothing (#81).
+    With `pdf`, text in a face whose licence does not permit a PDF subset is drawn as
+    outlines (ADR-0024)."""
     for node in scene.nodes:
-        _draw_node(canvas, node, fonts, antialias and not snap, snap)
+        _draw_node(canvas, node, fonts, antialias and not snap, snap, pdf)
 
 
 def to_pdf(scenes: Scene | Sequence[Scene], fonts: FontLibrary) -> bytes:
     """A PDF with one page per scene, each exactly the size of its label.
 
-    Text stays text, with embedded font subsets.
+    Text stays text, with embedded font subsets, except in faces whose licence does not
+    permit that: they become outlines (ADR-0024).
     """
     if isinstance(scenes, Scene):
         scenes = [scenes]
@@ -340,7 +367,7 @@ def pages_to_pdf(
         for scene, transform in placed if dots_dpi is None else ():
             canvas.save()
             canvas.concat(skia.Matrix.MakeAll(*transform, 0, 0, 1))
-            draw(canvas, scene, fonts)
+            draw(canvas, scene, fonts, pdf=True)
             canvas.restore()
         document.endPage()
         boxes.append((0, 0, width, height))
