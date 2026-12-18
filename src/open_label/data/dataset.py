@@ -67,6 +67,10 @@ class DataSet:
         """Return the value of every variable for one record (row index) of its source."""
         result: dict[str, Value] = {}
         for variable in self.document.variables:
+            if variable.counter is not None:  # the number record `record` would get
+                counter = variable.counter
+                result[variable.id] = Value(counter.text(counter.next + record * counter.step))
+                continue
             if variable.source is None:
                 result[variable.id] = Value(variable.provisional)
                 continue

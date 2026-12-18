@@ -1,0 +1,69 @@
+{
+  "format": "open-label",
+  "format_version": 3,
+  "media": {
+    "name": "",
+    "kind": "roll",
+    "width": 12.0,
+    "height": 30.0,
+    "corner_radius": 0.0,
+    "columns": 1,
+    "margin_left": 0.0,
+    "margin_top": 0.0,
+    "pitch_x": 12.0,
+    "pitch_y": 30.0,
+    "slot_order": "rows"
+  },
+  "sources": [],
+  "variables": [
+    {
+      "id": "serial",
+      "name": "Serial",
+      "provisional": "",
+      "counter": {
+        "start": 1000,
+        "step": 1,
+        "digits": 6,
+        "next": 1043
+      }
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "serial-text",
+      "x": 2.0,
+      "y": 2.0,
+      "rotation": 0.0,
+      "width": 40.0,
+      "height": 8.0,
+      "style": {
+        "family": "Noto Sans",
+        "size": 10.0,
+        "weight": 400,
+        "italic": false,
+        "color": "#000000"
+      },
+      "align": "left",
+      "vertical_align": "top",
+      "wrap": true,
+      "runs": [
+        {
+          "type": "literal",
+          "text": "SN "
+        },
+        {
+          "type": "variable",
+          "variable": "serial"
+        }
+      ]
+    }
+  ],
+  "assets": [],
+  "guides": {
+    "vertical": [],
+    "horizontal": []
+  },
+  "include_fonts": false,
+  "fonts": []
+}

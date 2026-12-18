@@ -17,7 +17,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 FORMAT = "open-label"
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 
 Mm = Annotated[float, Field(allow_inf_nan=False)]
 PositiveMm = Annotated[float, Field(gt=0, allow_inf_nan=False)]
@@ -67,19 +67,37 @@ class CsvSource(Model):
 Source = Annotated[CsvSource, Field(discriminator="type")]
 
 
+MAX_COUNTER = 10**15  # whole numbers stay exact in JSON readers that use doubles
+
+
+class Counter(Model):
+    """A number that goes up by `step` for each record that prints (ADR-0026)."""
+
+    start: Annotated[int, Field(ge=0, le=MAX_COUNTER)] = 1
+    step: Annotated[int, Field(ge=1, le=MAX_COUNTER)] = 1
+    digits: Annotated[int, Field(ge=1, le=16)] = 1  # zero padded to this many digits
+    next: Annotated[int, Field(ge=0, le=MAX_COUNTER)] = 1  # the number of the next label
+
+    def text(self, number: int) -> str:
+        return str(number).zfill(self.digits)
+
+
 class Variable(Model):
-    """A named value. Bound to a source column, or a fixed value when it has no source."""
+    """A named value: bound to a source column, a counter, or a fixed value."""
 
     id: Id = Field(default_factory=new_id)
     name: Annotated[str, Field(min_length=1)]
     source: Id | None = None
     column: str | None = None
     provisional: str = ""
+    counter: Counter | None = None
 
     @model_validator(mode="after")
     def _column_needs_source(self) -> Variable:
         if (self.source is None) != (self.column is None):
             raise ValueError("source and column must be set together")
+        if self.counter is not None and self.source is not None:
+            raise ValueError("a counter has no source")
         return self
 
 
@@ -361,7 +379,7 @@ class LabelDocument(Model):
     """One label design (ADR-0001)."""
 
     format: Literal["open-label"] = FORMAT
-    format_version: Literal[2] = FORMAT_VERSION
+    format_version: Literal[3] = FORMAT_VERSION
     media: Media
     sources: list[Source] = Field(default_factory=list)
     variables: list[Variable] = Field(default_factory=list)
