@@ -119,7 +119,7 @@ def test_a_sql_source_feeds_fields_and_round_trips(parts_db):
         variables=[Variable(id="pn", name="PN", source=sql.id, column="pn")],
     )
     assert from_json(to_json(document)) == document
-    data = DataSet(document, parts_db.parent)
+    data = DataSet(document, parts_db.parent, trust=lambda source: True)
     data.refresh()
     assert data.record_count(sql.id) == 3
     assert data.values(2)["pn"].text == "009"
@@ -159,6 +159,6 @@ def test_place_names_the_server():
 def test_other_drivers_say_they_are_not_supported_yet():
     server = SqlSource(name="P", driver="mysql", host="db.lan", query="SELECT 1")
     document = LabelDocument(media=Media(kind="tape", width=50, height=12), sources=[server])
-    data = DataSet(document, None)
+    data = DataSet(document, None, trust=lambda source: True)
     data.refresh()
     assert data.sources[server.id].problem == "MySQL or MariaDB is not supported yet."
