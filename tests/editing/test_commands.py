@@ -255,3 +255,33 @@ def test_compounds_merge_part_by_part(document):
     assert not history.can_undo
     other = Compound([SetProperties.build(document, "a", x=5)], "Nudge")
     assert nudge(3).merge(other) is None  # different parts
+
+
+def test_memory_ceiling_drops_the_oldest_steps(document):
+    history = History(document, max_bytes=20_000)
+    for i in range(200):
+        history.execute(SetProperties.build(document, "a", name="x" * 200 + str(i)))
+    assert history.size <= 20_000
+    kept = len(history._undo)
+    assert 10 < kept < 200
+    for _ in range(kept):
+        history.undo()
+    assert not history.can_undo
+    assert document.find("a").name == "x" * 200 + str(199 - kept)  # the oldest steps are gone
+    assert history.modified  # the saved state was dropped
+
+
+def test_ceiling_keeps_the_newest_step_and_counts_bytes(document):
+    history = History(document, max_bytes=1_000)
+    history.execute(SetProperties.build(document, "a", name="y" * 5_000))
+    assert history.can_undo and history.size > 5_000
+    history.undo()
+    assert history.size > 5_000  # redo steps count too
+    history.execute(SetProperties.build(document, "a", x=1))
+    assert history.size < 1_000  # the redo step was dropped by the new edit
+
+
+def test_default_ceiling_is_200_mb(document):
+    from open_label.editing.commands import HISTORY_BYTES
+
+    assert History(document).max_bytes == HISTORY_BYTES == 200 * 1024 * 1024
