@@ -45,8 +45,140 @@ def _path(commands: list[Command]) -> skia.Path:
     return path
 
 
-def _draw_op(canvas: skia.Canvas, op: Op, antialias: bool) -> None:
-    """One operation from geometry.py, the same way the editor canvas draws it."""
+Contour = tuple[list[tuple[str, list[float]]], bool]  # [(verb, device points)], closed
+
+
+def _device_contours(op: Op, matrix: skia.Matrix) -> list[Contour]:
+    """The op's path in device pixels, as contours of ("L" or "C", points) after a start
+    point stored as ("M", [x, y])."""
+
+    def to_device(xs: Sequence[float]) -> list[float]:
+        out: list[float] = []
+        for i in range(0, len(xs), 2):
+            point = matrix.mapXY(xs[i], xs[i + 1])
+            out += [point.x(), point.y()]
+        return out
+
+    contours: list[Contour] = []
+    if op.segments is not None:
+        s = op.segments
+        return [([("M", to_device(s[i : i + 2])), ("L", to_device(s[i + 2 : i + 4]))], False)
+                for i in range(0, len(s), 4)]  # fmt: skip
+    assert op.path is not None
+    for command in op.path:
+        kind = command[0]
+        if kind == "M":
+            contours.append(([("M", to_device(command[1:3]))], False))
+        elif kind in ("L", "C"):
+            contours[-1][0].append((kind, to_device(command[1:])))
+        elif contours:
+            contours[-1] = (contours[-1][0], True)
+    return contours
+
+
+def _contour_path(contours: list[Contour]) -> skia.Path:
+    path = skia.Path()
+    for parts, closed in contours:
+        for verb, p in parts:
+            if verb == "M":
+                path.moveTo(*p)
+            elif verb == "L":
+                path.lineTo(*p)
+            else:
+                path.cubicTo(*p)
+        if closed:
+            path.close()
+    return path
+
+
+def _snap_stroke(contours: list[Contour], dots: int) -> list[Contour]:
+    """Straight contours with their points on the dot grid: on dot centres for an odd
+    width, on dot edges for an even one, so a line covers exactly `dots` dots."""
+    shift = 0.5 if dots % 2 else 0.0
+    out: list[Contour] = []
+    for parts, closed in contours:
+        if all(verb != "C" for verb, _ in parts):
+            parts = [(verb, [round(v - shift) + shift for v in p]) for verb, p in parts]
+        out.append((parts, closed))
+    return out
+
+
+def _snap_fill(contours: list[Contour]) -> list[Contour]:
+    """Each contour stretched a little so that its bounds are on dot edges and at least
+    one dot wide and high. Rectangles fill exactly whole dots; nothing thin disappears."""
+    out: list[Contour] = []
+    for parts, closed in contours:
+        xs = [v for _, p in parts for v in p[0::2]]
+        ys = [v for _, p in parts for v in p[1::2]]
+        maps = []
+        for values in (xs, ys):
+            low, high = min(values), max(values)
+            start = math.floor(low + 0.5) if high - low >= 1 else math.floor((low + high) / 2)
+            end = max(start + 1, math.floor(high + 0.5))
+            span = high - low
+            maps.append((low, span, start, end))
+
+        def fit(v: float, m: tuple[float, float, int, int]) -> float:
+            low, span, start, end = m
+            return start + (v - low) / span * (end - start) if span else (start + end) / 2
+
+        out.append(
+            (
+                [(verb, [fit(v, maps[i % 2]) for i, v in enumerate(p)]) for verb, p in parts],
+                closed,
+            )
+        )
+    return out
+
+
+def _draw_op_snapped(canvas: skia.Canvas, op: Op) -> None:
+    """An op for a black-only printer (#81): drawn in device pixels, without smoothing,
+    with strokes a whole number of dots wide and no feature thinner than one dot."""
+    matrix = canvas.getTotalMatrix()
+    scale = math.sqrt(
+        abs(matrix.getScaleX() * matrix.getScaleY() - matrix.getSkewX() * matrix.getSkewY())
+    )
+    canvas.save()
+    if op.clip is not None:
+        canvas.clipPath(_path(op.clip), doAntiAlias=False)
+    canvas.resetMatrix()
+    if op.dots is not None:
+        radius = max(0.5, op.radius * scale)
+        path = skia.Path()
+        for i in range(0, len(op.dots), 2):
+            point = matrix.mapXY(op.dots[i], op.dots[i + 1])
+            # A dot of one pixel's size sits on a pixel centre.
+            path.addCircle(math.floor(point.x()) + 0.5, math.floor(point.y()) + 0.5, radius)
+        if op.fill is not None:
+            canvas.drawPath(path, skia.Paint(Color=_with_opacity(op.fill, op.opacity)))
+        canvas.restore()
+        return
+    contours = _device_contours(op, matrix)
+    if op.fill is not None:
+        paint = skia.Paint(Color=_with_opacity(op.fill, op.opacity))
+        canvas.drawPath(_contour_path(_snap_fill(contours)), paint)
+    if op.stroke is not None:
+        dots = max(1, round(op.width * scale))
+        paint = skia.Paint(
+            Color=_with_opacity(op.stroke, op.opacity),
+            Style=skia.Paint.kStroke_Style,
+            StrokeWidth=dots,
+            StrokeCap=skia.Paint.kRound_Cap if op.cap == "round" else skia.Paint.kButt_Cap,
+            StrokeJoin=skia.Paint.kRound_Join if op.join == "round" else skia.Paint.kMiter_Join,
+            StrokeMiter=MITER_LIMIT,
+        )
+        if op.dash:
+            paint.setPathEffect(skia.DashPathEffect.Make([d * scale for d in op.dash], 0))
+        canvas.drawPath(_contour_path(_snap_stroke(contours, dots)), paint)
+    canvas.restore()
+
+
+def _draw_op(canvas: skia.Canvas, op: Op, antialias: bool, snap: bool = False) -> None:
+    """One operation from geometry.py, the same way the editor canvas draws it. With
+    `snap`, it is fitted to the device's dots instead (_draw_op_snapped)."""
+    if snap:
+        _draw_op_snapped(canvas, op)
+        return
     if op.path is not None:
         path = _path(op.path)
     elif op.segments is not None:
@@ -91,7 +223,9 @@ def _font(face: Face, size_pt: float, antialias: bool) -> skia.Font:
     return font
 
 
-def _draw_node(canvas: skia.Canvas, node: Node, fonts: FontLibrary, antialias: bool) -> None:
+def _draw_node(
+    canvas: skia.Canvas, node: Node, fonts: FontLibrary, antialias: bool, snap: bool = False
+) -> None:
     canvas.save()
     canvas.translate(node.x, node.y)
     canvas.rotate(node.rotation)
@@ -112,7 +246,7 @@ def _draw_node(canvas: skia.Canvas, node: Node, fonts: FontLibrary, antialias: b
     if node.symbol is not None:
         _draw_barcode(canvas, node, antialias)
     for op in node.ops:
-        _draw_op(canvas, op, antialias)
+        _draw_op(canvas, op, antialias, snap)
     if node.image is not None:
         source = node.image
         images.draw(
@@ -125,7 +259,7 @@ def _draw_node(canvas: skia.Canvas, node: Node, fonts: FontLibrary, antialias: b
             antialias,
         )
     for child in node.children:
-        _draw_node(canvas, child, fonts, antialias)
+        _draw_node(canvas, child, fonts, antialias, snap)
     canvas.restore()
 
 
@@ -139,10 +273,17 @@ def _draw_barcode(canvas: skia.Canvas, node: Node, antialias: bool) -> None:
     canvas.drawPath(path, skia.Paint(Color=skia.ColorBLACK, AntiAlias=antialias))
 
 
-def draw(canvas: skia.Canvas, scene: Scene, fonts: FontLibrary, antialias: bool = True) -> None:
-    """Draw the scene on a canvas whose units are millimetres."""
+def draw(
+    canvas: skia.Canvas,
+    scene: Scene,
+    fonts: FontLibrary,
+    antialias: bool = True,
+    snap: bool = False,
+) -> None:
+    """Draw the scene on a canvas whose units are millimetres. With `snap`, the canvas is
+    a device bitmap: shapes and lines are fitted to its pixels, without smoothing (#81)."""
     for node in scene.nodes:
-        _draw_node(canvas, node, fonts, antialias)
+        _draw_node(canvas, node, fonts, antialias and not snap, snap)
 
 
 def to_pdf(scenes: Scene | Sequence[Scene], fonts: FontLibrary) -> bytes:
