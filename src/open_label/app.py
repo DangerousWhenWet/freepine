@@ -17,7 +17,7 @@ from open_label.render.scene import Scene, build_scene, canvas_data
 from open_label.session import DocumentSession
 from open_label.text.fonts import default_library
 
-TITLE = "open-label"
+TITLE = "OpenLabel"
 WINDOW_SIZE = (1280, 800)
 NEW_LABEL_SIZE = (62.0, 29.0)  # mm
 
@@ -277,7 +277,7 @@ class LabelView:
             self.canvas.classes("w-full h-full").mark("label-canvas")
 
         with ui.footer().classes("py-0 px-2 bg-grey-2 text-grey-8 text-xs gap-4"):
-            ui.label(f"open-label {__version__}")
+            ui.label(f"{TITLE} {__version__}")
             self.footer_messages()
 
         self.load(self.session, self.open_error)

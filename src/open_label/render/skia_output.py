@@ -84,7 +84,7 @@ def to_pdf(scenes: Scene | Sequence[Scene], fonts: FontLibrary) -> bytes:
     if isinstance(scenes, Scene):
         scenes = [scenes]
     stream = skia.DynamicMemoryWStream()
-    document = skia.PDF.MakeDocument(stream, skia.PDF.Metadata({"Creator": "open-label"}))
+    document = skia.PDF.MakeDocument(stream, skia.PDF.Metadata({"Creator": "OpenLabel"}))
     boxes = []
     for scene in scenes:
         width, height = scene.width * MM_TO_PT, scene.height * MM_TO_PT

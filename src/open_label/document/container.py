@@ -157,7 +157,7 @@ def read_entries(stream: BinaryIO) -> tuple[bytes, dict[str, bytes]]:
     try:
         archive = zipfile.ZipFile(stream)
     except (zipfile.BadZipFile, OSError) as error:
-        raise DocumentError("This is not an open-label document (not a ZIP file).") from error
+        raise DocumentError("This is not an OpenLabel document (not a ZIP file).") from error
 
     with archive:
         infos = archive.infolist()
@@ -172,9 +172,9 @@ def read_entries(stream: BinaryIO) -> tuple[bytes, dict[str, bytes]]:
             raise DocumentError("The file is too large.")
 
         if not infos or infos[0].filename != "mimetype":
-            raise DocumentError("This is not an open-label document (no mimetype entry).")
+            raise DocumentError("This is not an OpenLabel document (no mimetype entry).")
         if _read(archive, infos[0], 256) != MIMETYPE:
-            raise DocumentError("This is not an open-label document (wrong mimetype).")
+            raise DocumentError("This is not an OpenLabel document (wrong mimetype).")
         if "document.json" not in names:
             raise DocumentError("The file has no document.json entry.")
 

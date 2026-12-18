@@ -15,7 +15,7 @@ from open_label.document.container import EXTENSION
 from open_label.document.serialize import DocumentError
 from open_label.session import DocumentSession
 
-FILE_TYPES = ("open-label documents (*.olabel)",)
+FILE_TYPES = ("OpenLabel documents (*.olabel)",)
 
 # ask(kind, suggested file name) -> chosen path, or None when the user cancels
 Ask = Callable[[Literal["open", "save"], str], Awaitable[Path | None]]
