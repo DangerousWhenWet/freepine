@@ -4,11 +4,20 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Any
 
 from nicegui import ui
 
 from open_label.data.csv_source import SourceUnavailable
-from open_label.document.model import Counter, ElementBase, LabelDocument, Variable
+from open_label.document.model import (
+    Counter,
+    DateFormat,
+    ElementBase,
+    LabelDocument,
+    NumberFormat,
+    TextFormat,
+    Variable,
+)
 from open_label.editing.commands import (
     AddSource,
     AddVariable,
@@ -25,6 +34,17 @@ from open_label.session import DocumentSession
 def names_text(names: list[str]) -> str:
     quoted = [f'"{n}"' for n in names]
     return quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} and {quoted[-1]}"
+
+
+FORMAT_CHOICES = {
+    "none": "As it is",
+    "upper": "UPPER CASE",
+    "lower": "lower case",
+    "number": "Number",
+    "date": "Date",
+}
+THOUSANDS_CHOICES = {"": "None", ",": "1,234", ".": "1.234", " ": "1 234"}
+DATE_CHOICES = {"yyyy-mm-dd": "2026-12-18", "dd.mm.yyyy": "18.12.2026", "mm/dd/yyyy": "12/18/2026"}
 
 
 def free_name(document: LabelDocument, wanted: str) -> str:
@@ -90,6 +110,7 @@ class DataPanel(BoundFields):
                 v.source,
                 v.column,
                 v.counter is not None,
+                v.format.kind if v.format else None,
                 tuple(e.id for e in variable_uses(document, {v.id})),
             )
             for v in document.variables
@@ -209,6 +230,7 @@ class DataPanel(BoundFields):
                         f"field-{index}-uses"
                     )
                 if variable.counter is None:
+                    self._format_fields(index, variable)
                     continue
                 with ui.row().classes("w-full no-wrap gap-2"):
                     for setting, label in (("start", "Start"), ("step", "Step")):
@@ -216,6 +238,77 @@ class DataPanel(BoundFields):
                 with ui.row().classes("w-full no-wrap gap-2"):
                     for setting, label in (("digits", "Digits"), ("next", "Next number")):
                         self._counter_number(index, variable.id, setting, label)
+
+    def _format_fields(self, index: int, variable: Variable) -> None:
+        """The value format of a field (ADR-0027)."""
+        variable_id = variable.id
+
+        def current() -> Any:
+            return self._variable(variable_id).format
+
+        def get_choice() -> str:
+            found = current()
+            if found is None:
+                return "none"
+            if isinstance(found, TextFormat):
+                return "none" if found.case == "as_is" else found.case
+            return found.kind
+
+        def set_choice(choice: str) -> Command:
+            found = current()
+            if choice == "none":
+                value = None
+            elif choice in ("upper", "lower"):
+                value = {"kind": "text", "case": choice}
+            elif found is not None and found.kind == choice:
+                value = found.model_dump()
+            else:
+                value = {"kind": choice}
+            return SetVariable.build(self.document(), variable_id, "Change format", format=value)
+
+        def setting(name: str) -> tuple[Callable[[], Any], Callable[[Any], Command]]:
+            def get() -> Any:
+                found = current()
+                return getattr(found, name, None)
+
+            def make(value: Any) -> Command:
+                found = current()
+                assert found is not None
+                if name == "decimals":
+                    value = int(value)
+                changed = {**found.model_dump(), name: value}
+                return SetVariable.build(
+                    self.document(), variable_id, "Change format", format=changed
+                )
+
+            return get, make
+
+        choice = ui.select(FORMAT_CHOICES, label="Format").props("dense")
+        self._field(choice.classes("w-full").mark(f"field-{index}-format"), get_choice, set_choice)
+        if isinstance(variable.format, NumberFormat):
+            with ui.row().classes("w-full no-wrap gap-2"):
+                decimals = ui.number("Decimal places", min=0, max=6, step=1, format="%d")
+                self._field(
+                    decimals.props("dense")
+                    .classes("flex-1 min-w-0")
+                    .mark(f"field-{index}-decimals"),
+                    *setting("decimals"),
+                )
+                thousands = ui.select(THOUSANDS_CHOICES, label="Thousands")
+                self._field(
+                    thousands.props("dense")
+                    .classes("flex-1 min-w-0")
+                    .mark(f"field-{index}-thousands"),
+                    *setting("thousands"),
+                )
+        elif isinstance(variable.format, DateFormat):
+            pattern = ui.select(DATE_CHOICES, label="Date").props("dense")
+            self._field(
+                pattern.classes("w-full").mark(f"field-{index}-pattern"), *setting("pattern")
+            )
+            ui.label("The data must hold ISO dates, such as 2026-12-18.").classes(
+                "text-xs text-grey-7"
+            )
 
     def document(self) -> LabelDocument:
         return self.session().document

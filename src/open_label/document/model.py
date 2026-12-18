@@ -17,7 +17,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 FORMAT = "open-label"
-FORMAT_VERSION = 3
+FORMAT_VERSION = 4
 
 Mm = Annotated[float, Field(allow_inf_nan=False)]
 PositiveMm = Annotated[float, Field(gt=0, allow_inf_nan=False)]
@@ -82,6 +82,35 @@ class Counter(Model):
         return str(number).zfill(self.digits)
 
 
+class TextFormat(Model):
+    """Letter case of a value (ADR-0027)."""
+
+    kind: Literal["text"] = "text"
+    case: Literal["as_is", "upper", "lower"] = "as_is"
+
+
+class NumberFormat(Model):
+    """Decimal places and a thousands separator (ADR-0027). The decimal mark is `,` when
+    the thousands separator is `.`, and `.` otherwise."""
+
+    kind: Literal["number"] = "number"
+    decimals: Annotated[int, Field(ge=0, le=6)] = 0
+    thousands: Literal["", ",", ".", " "] = ""
+
+
+DATE_PATTERNS = {"yyyy-mm-dd": "%Y-%m-%d", "dd.mm.yyyy": "%d.%m.%Y", "mm/dd/yyyy": "%m/%d/%Y"}
+
+
+class DateFormat(Model):
+    """A date preset for ISO dates in the data (ADR-0027)."""
+
+    kind: Literal["date"] = "date"
+    pattern: Literal["yyyy-mm-dd", "dd.mm.yyyy", "mm/dd/yyyy"] = "yyyy-mm-dd"
+
+
+ValueFormat = Annotated[TextFormat | NumberFormat | DateFormat, Field(discriminator="kind")]
+
+
 class Variable(Model):
     """A named value: bound to a source column, a counter, or a fixed value."""
 
@@ -91,6 +120,7 @@ class Variable(Model):
     column: str | None = None
     provisional: str = ""
     counter: Counter | None = None
+    format: ValueFormat | None = None  # not for counters: they have `digits`
 
     @model_validator(mode="after")
     def _column_needs_source(self) -> Variable:
@@ -98,6 +128,8 @@ class Variable(Model):
             raise ValueError("source and column must be set together")
         if self.counter is not None and self.source is not None:
             raise ValueError("a counter has no source")
+        if self.counter is not None and self.format is not None:
+            raise ValueError("a counter has no format")
         return self
 
 
@@ -379,7 +411,7 @@ class LabelDocument(Model):
     """One label design (ADR-0001)."""
 
     format: Literal["open-label"] = FORMAT
-    format_version: Literal[3] = FORMAT_VERSION
+    format_version: Literal[4] = FORMAT_VERSION
     media: Media
     sources: list[Source] = Field(default_factory=list)
     variables: list[Variable] = Field(default_factory=list)
