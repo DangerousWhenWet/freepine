@@ -17,6 +17,7 @@ from nicegui import ui
 
 from open_label.document.model import (
     BarcodeElement,
+    Counter,
     ElementBase,
     GroupElement,
     ImageElement,
@@ -24,16 +25,19 @@ from open_label.document.model import (
     LineElement,
     ShapeElement,
     TextElement,
+    Variable,
     VariablePart,
     VariableRun,
 )
 from open_label.editing.commands import (
+    AddVariable,
     Command,
     EditError,
     History,
     SetIncludeFonts,
     SetMedia,
     SetProperties,
+    SetVariable,
 )
 from open_label.media.library import LibraryError, MediaLibrary, describe, use_entry
 from open_label.media_dialog import ask_media_name, entry_options
@@ -122,7 +126,10 @@ class PropertiesPanel:
                     tuple(entry_options(library).items()),
                     library.problem,
                 )
-            return ("none", len(present), variables, media.kind, media.columns > 1, stock)
+            # Field names are edited here: they are not part of the shape, so typing a name
+            # does not rebuild the fields.
+            fields = tuple((v.id, v.counter is not None) for v in document.variables)
+            return ("none", len(present), fields, media.kind, media.columns > 1, stock)
         parts: tuple = ()
         if isinstance(element, TextElement):
             parts = tuple(r.type for r in element.runs)
@@ -434,7 +441,78 @@ class PropertiesPanel:
                 lambda v: self._set_media(slot_order=v),
             )
         self._include_fonts_fields()
+        self._variable_fields()
         ui.label("Select an element to edit it.").classes("text-xs text-grey-7")
+
+    def _variable_fields(self) -> None:
+        """The document's fields. Counters can be added here, with their settings
+        (ADR-0026)."""
+        ui.separator()
+        ui.label("Fields").classes("text-sm font-medium")
+        document = self.document()
+        sources = {s.id: s.name for s in document.sources}
+        for index, variable in enumerate(document.variables):
+            with ui.column().classes("w-full gap-0").mark(f"field-{index}"):
+                name = ui.input("Name").props("dense").classes("w-full").mark(f"field-{index}-name")
+                self._field(
+                    name,
+                    lambda i=variable.id: self._variable(i).name,
+                    lambda v, i=variable.id: SetVariable.build(
+                        self.document(), i, "Rename field", name=v
+                    ),
+                )
+                if variable.counter is None:
+                    kind = (
+                        f"Column {variable.column!r} of {sources.get(variable.source, '?')}"
+                        if variable.source
+                        else "Fixed value"
+                    )
+                    ui.label(kind).classes("text-xs text-grey-7")
+                    continue
+                with ui.row().classes("w-full no-wrap gap-2"):
+                    for setting, label in (("start", "Start"), ("step", "Step")):
+                        self._counter_number(index, variable.id, setting, label)
+                with ui.row().classes("w-full no-wrap gap-2"):
+                    for setting, label in (("digits", "Digits"), ("next", "Next number")):
+                        self._counter_number(index, variable.id, setting, label)
+        ui.button("Counter", icon="add", on_click=self._add_counter).props(
+            "flat dense no-caps size=sm"
+        ).mark("add-counter")
+
+    def _variable(self, variable_id: str) -> Variable:
+        return next(v for v in self.document().variables if v.id == variable_id)
+
+    def _counter_number(self, index: int, variable_id: str, setting: str, label: str) -> None:
+        minimum = 1 if setting in ("step", "digits") else 0
+        widget = ui.number(label, step=1, min=minimum, format="%d").props("dense")
+        widget.classes("flex-1 min-w-0").mark(f"field-{index}-{setting}")
+
+        def get() -> int | None:
+            counter = self._variable(variable_id).counter
+            return getattr(counter, setting) if counter else None
+
+        def make(value: float) -> Command:
+            counter = self._variable(variable_id).counter
+            assert counter is not None
+            changed = {**counter.model_dump(), setting: int(value)}
+            if setting == "start" and counter.next == counter.start:
+                changed["next"] = int(value)  # nothing printed yet: start from the new start
+            return SetVariable.build(
+                self.document(), variable_id, "Change counter", counter=changed
+            )
+
+        self._field(widget, get, make)
+
+    def _add_counter(self) -> None:
+        names = {v.name for v in self.document().variables}
+        candidates = ["Counter"] + [f"Counter {i}" for i in range(2, len(names) + 2)]
+        name = next(n for n in candidates if n not in names)
+        try:
+            self.history().execute(
+                AddVariable(Variable(name=name, counter=Counter()), "Add counter")
+            )
+        except EditError as error:
+            ui.notify(str(error), type="negative")
 
     def _include_fonts_fields(self) -> None:
         """The option to save the label's fonts in the file, and what it leaves out."""

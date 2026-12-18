@@ -230,6 +230,58 @@ class SetIncludeFonts(Command):
 
 
 @dataclass
+class SetVariable(Command):
+    """Change fields of a variable, for example a counter's settings (ADR-0026)."""
+
+    variable_id: str
+    new: dict[str, Any]
+    old: dict[str, Any]
+    label: str = "Change field"
+
+    @classmethod
+    def build(
+        cls, document: LabelDocument, variable_id: str, label: str = "Change field", **changes: Any
+    ) -> SetVariable:
+        variable = _variable(document, variable_id)
+        if "id" in changes:
+            raise EditError("The ID of a field cannot change.")
+        try:
+            checked = Variable.model_validate({**variable.model_dump(), **changes}, strict=False)
+        except ValidationError as error:
+            raise EditError(f"Invalid value: {error.errors()[0]['msg']}") from error
+        new = {name: _copy(getattr(checked, name)) for name in changes}
+        old = {name: _copy(getattr(variable, name)) for name in changes}
+        return cls(variable_id, new, old, label)
+
+    def apply(self, document: LabelDocument) -> None:
+        variable = _variable(document, self.variable_id)
+        for name, value in self.new.items():
+            setattr(variable, name, _copy(value))
+
+    def revert(self, document: LabelDocument) -> None:
+        variable = _variable(document, self.variable_id)
+        for name, value in self.old.items():
+            setattr(variable, name, _copy(value))
+
+    def merge(self, other: Command) -> Command | None:
+        if (
+            isinstance(other, SetVariable)
+            and other.variable_id == self.variable_id
+            and other.label == self.label
+            and other.new.keys() == self.new.keys()
+        ):
+            return SetVariable(self.variable_id, other.new, self.old, self.label)
+        return None
+
+
+def _variable(document: LabelDocument, variable_id: str) -> Variable:
+    for variable in document.variables:
+        if variable.id == variable_id:
+            return variable
+    raise EditError("The field does not exist.")
+
+
+@dataclass
 class AddVariable(Command):
     """Add a variable to the document, for example with pasted elements that use it."""
 
