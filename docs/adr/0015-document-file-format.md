@@ -1,6 +1,6 @@
 # ADR-0015: Document file format
 
-- Status: Accepted
+- Status: Accepted (amended by [ADR-0016](0016-format-version-1-until-first-release.md))
 - Date: 2026-12-17
 - Source: decision issue #16
 - Refines: [ADR-0001](0001-one-template-per-document.md), [ADR-0005](0005-central-variables-and-live-sources.md), [ADR-0009](0009-hybrid-fonts.md)

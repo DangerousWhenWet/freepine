@@ -43,8 +43,13 @@ do not open a window or a browser.
 
 ## Change the file format
 
-The format is described in [`file-format.md`](file-format.md). To change the stored
-structure:
+The format is described in [`file-format.md`](file-format.md).
+
+Until the first release, the format stays at version 1 (ADR-0016). To change the stored
+structure, change the model, regenerate the files in `tests/data/format/v1/` and update
+`docs/file-format.md`.
+
+After the first release:
 
 1. Increment `FORMAT_VERSION` in `src/open_label/document/model.py`.
 2. Add a migration from the old version to `MIGRATIONS` in `serialize.py`.
@@ -52,7 +57,8 @@ structure:
    new `vN/` folder. Update the `.expected.json` files of all versions to the new output.
 4. Update `docs/file-format.md`.
 
-Never change or delete an old `.olabel` example: it shows that old files still open.
+Never change or delete a `.olabel` example of a released version: it shows that old files
+still open.
 
 ## Run the checks
 

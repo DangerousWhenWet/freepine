@@ -26,3 +26,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0013](0013-group-scaling-resizes-children.md) | Scaling a group resizes its children | Accepted |
 | [0014](0014-zint-encodes-barcodes.md) | zint encodes barcodes | Accepted |
 | [0015](0015-document-file-format.md) | Document file format | Accepted |
+| [0016](0016-format-version-1-until-first-release.md) | Format version 1 until the first release | Accepted |
