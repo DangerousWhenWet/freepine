@@ -1,6 +1,6 @@
 # ADR-0021: Printer profiles: printable area and calibration
 
-- Status: Accepted
+- Status: Accepted. The editor display is superseded by [ADR-0022](0022-printable-area-in-the-editor.md)
 - Date: 2026-12-18
 - Source: decision issue #25, measurements in #7
 - Refines: [ADR-0008](0008-shared-physical-layout.md), [ADR-0010](0010-broad-printer-support-in-phases.md), [ADR-0017](0017-media-model.md)
@@ -64,8 +64,9 @@ be entered.
 
 ### Content outside the printable area
 
-- **Editor.** When a printer is chosen for the document, the canvas can shade the
-  zones that do not print. The shading is off by default.
+- **Editor.** Superseded by [ADR-0022](0022-printable-area-in-the-editor.md): a
+  dashed line at the edge of the printable area, on by default. (Was: the canvas can
+  shade the zones that do not print, off by default.)
 - **Print dialog.** A pre-print check lists the elements that are partly or fully
   outside the printable area. The user can print anyway.
 - **Tape ends.** Unprintable end margins are inside the label length. open-label does
