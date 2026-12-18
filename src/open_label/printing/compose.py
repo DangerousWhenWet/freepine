@@ -177,3 +177,24 @@ def printable_areas(
         bottom = height - profile.margin_bottom - y - profile.offset_y
         areas.append((number, (left, top, max(0.0, right - left), max(0.0, bottom - top))))
     return areas
+
+
+EDGE = 0.01  # mm: a margin smaller than this is no margin
+
+
+def safe_area(media: Media, profile: Profile) -> dict | None:
+    """The part of the label that prints, for the editor: x, y, w, h in mm and which sides
+    (left, top, right, bottom) have a margin. On imposed media, the part that prints in
+    every slot. None when the printable area is not known or the whole label prints."""
+    if not profile.known:
+        return None
+    areas = [area for _, area in printable_areas(media, profile)]
+    left = max(0.0, *(x for x, _, _, _ in areas))
+    top = max(0.0, *(y for _, y, _, _ in areas))
+    right = min(media.width, *(x + w for x, _, w, _ in areas))
+    bottom = min(media.height, *(y + h for _, y, _, h in areas))
+    sides = [left > EDGE, top > EDGE, right < media.width - EDGE, bottom < media.height - EDGE]
+    if not any(sides):
+        return None
+    width, height = max(0.0, right - left), max(0.0, bottom - top)
+    return {"x": left, "y": top, "w": width, "h": height, "sides": sides}
