@@ -160,6 +160,36 @@ def data_problems(
     return problems
 
 
+def used_counters(document: LabelDocument) -> list:
+    """The counter variables that text and barcodes use, in document order."""
+    used = set(used_variables(document))
+    return [v for v in document.variables if v.counter is not None and v.id in used]
+
+
+def reprinted_problems(
+    document: LabelDocument, first: Mapping[str, int], count: int
+) -> list[Problem]:
+    """Numbers of the job below a counter's next value: they were printed before
+    (ADR-0026). `count` is the number of distinct numbers in the job."""
+    problems = []
+    for variable in used_counters(document):
+        counter = variable.counter
+        start = first.get(variable.id, counter.next)
+        if count < 1 or start >= counter.next:
+            continue
+        last = min(start + (count - 1) * counter.step, counter.next - 1)
+        last -= (last - start) % counter.step  # a number of the job
+        if last == start:
+            text = f'Number {counter.text(start)} of "{variable.name}" was printed before.'
+        else:
+            text = (
+                f'Numbers {counter.text(start)} to {counter.text(last)} of "{variable.name}" '
+                "were printed before."
+            )
+        problems.append(Problem(text))
+    return problems
+
+
 @dataclass
 class BarcodeFailure:
     """A barcode that cannot be encoded in some records: they are skipped (ADR-0025)."""
