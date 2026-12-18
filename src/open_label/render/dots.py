@@ -63,7 +63,7 @@ def page_dots(
         for scene, transform in placed:
             canvas.save()
             canvas.concat(skia.Matrix.MakeAll(*transform, 0, 0, 1))
-            draw(canvas, scene, fonts, antialias=False)
+            draw(canvas, scene, fonts, antialias=False, snap=True)
             canvas.restore()
     pixels = np.zeros((rows, columns, 4), np.uint8)
     info = skia.ImageInfo.Make(columns, rows, skia.kRGBA_8888_ColorType, skia.kUnpremul_AlphaType)
