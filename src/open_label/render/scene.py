@@ -9,15 +9,19 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from open_label.barcode.encode import BarcodeError, Symbol, encode, snap_module
 from open_label.data.dataset import Value
 from open_label.document.model import (
+    BarcodeElement,
     ElementBase,
     GroupElement,
     LabelDocument,
+    LiteralPart,
     LiteralRun,
     StyleOverride,
     TextElement,
     TextStyle,
+    VariablePart,
     VariableRun,
 )
 from open_label.text.fonts import OUTLINE_EM, FontLibrary
@@ -26,8 +30,11 @@ from open_label.text.layout import PT_TO_MM, Span, Style, TextLayout, layout
 
 @dataclass
 class Node:
+    """A scene node. Barcode nodes include the quiet zone; their modules start at
+    (quiet_zone * module, quiet_zone * module)."""
+
     id: str
-    kind: str  # "group" or "text"
+    kind: str  # "group", "text" or "barcode"
     x: float = 0.0
     y: float = 0.0
     rotation: float = 0.0
@@ -35,6 +42,11 @@ class Node:
     height: float = 0.0
     children: list[Node] = field(default_factory=list)
     text: TextLayout | None = None
+    symbol: Symbol | None = None
+    module: float = 0.0  # mm, after snapping to printer dots
+    quiet_zone: int = 0  # modules
+    data: str = ""
+    error: str | None = None  # why the barcode cannot be drawn; the editor shows it
 
 
 @dataclass
@@ -85,11 +97,55 @@ def text_spans(element: TextElement, values: Mapping[str, Value]) -> list[Span]:
     return spans
 
 
-def _node(element: ElementBase, values: Mapping[str, Value], fonts: FontLibrary) -> Node | None:
+def barcode_data(element: BarcodeElement, values: Mapping[str, Value]) -> str:
+    """The text to encode: literal parts and the values of variable parts."""
+    out = []
+    for part in element.data:
+        if isinstance(part, LiteralPart):
+            out.append(part.text)
+        else:
+            assert isinstance(part, VariablePart)
+            value = values.get(part.variable)
+            out.append(value.text if value is not None else "")
+    return "".join(out)
+
+
+PLACEHOLDER_MODULES = 21  # size of a barcode that cannot be encoded, in modules
+
+
+def _barcode(element: BarcodeElement, values: Mapping[str, Value], dpi: float | None) -> Node:
+    data = barcode_data(element, values)
+    module = snap_module(element.module_size, dpi)
+    node = Node(
+        id=element.id,
+        kind="barcode",
+        x=element.x,
+        y=element.y,
+        rotation=element.rotation,
+        module=module,
+        quiet_zone=element.quiet_zone,
+        data=data,
+    )
+    try:
+        node.symbol = encode(element.symbology, data)
+        columns, rows = node.symbol.columns, node.symbol.rows
+    except BarcodeError as error:
+        node.error = str(error)
+        columns = rows = PLACEHOLDER_MODULES
+    node.width = (columns + 2 * element.quiet_zone) * module
+    node.height = (rows + 2 * element.quiet_zone) * module
+    return node
+
+
+def _node(
+    element: ElementBase, values: Mapping[str, Value], fonts: FontLibrary, dpi: float | None
+) -> Node | None:
     common = {"id": element.id, "x": element.x, "y": element.y, "rotation": element.rotation}
     if isinstance(element, GroupElement):
-        children = [n for c in element.children if (n := _node(c, values, fonts))]
+        children = [n for c in element.children if (n := _node(c, values, fonts, dpi))]
         return Node(kind="group", children=children, **common)
+    if isinstance(element, BarcodeElement):
+        return _barcode(element, values, dpi)
     if isinstance(element, TextElement):
         result = layout(
             text_spans(element, values),
@@ -102,15 +158,19 @@ def _node(element: ElementBase, values: Mapping[str, Value], fonts: FontLibrary)
             base=_style(element.style, None),
         )
         return Node(kind="text", width=element.width, height=element.height, text=result, **common)
-    return None  # barcodes (#12) and images are not drawn yet
+    return None  # images are not drawn yet
 
 
 def build_scene(
-    document: LabelDocument, values: Mapping[str, Value] | None, fonts: FontLibrary
+    document: LabelDocument,
+    values: Mapping[str, Value] | None,
+    fonts: FontLibrary,
+    dpi: float | None = None,
 ) -> Scene:
+    """Build the scene for one record. With `dpi`, barcode modules snap to whole dots."""
     if values is None:
         values = provisional_values(document)
-    nodes = [n for e in document.elements if (n := _node(e, values, fonts))]
+    nodes = [n for e in document.elements if (n := _node(e, values, fonts, dpi))]
     return Scene(document.label.width, document.label.height, nodes)
 
 
@@ -132,6 +192,12 @@ def canvas_data(scene: Scene, fonts: FontLibrary) -> tuple[dict, dict[str, str]]
         }
         if node.kind == "group":
             data["children"] = [convert(c) for c in node.children]
+        elif node.kind == "barcode":
+            data.update(w=node.width, h=node.height, module=node.module, quiet=node.quiet_zone)
+            if node.symbol is not None:
+                data["runs"] = node.symbol.runs()
+            else:
+                data["error"] = node.error
         elif node.text is not None:
             glyphs = []
             for g in node.text.glyphs:

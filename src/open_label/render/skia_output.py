@@ -47,9 +47,21 @@ def _draw_node(canvas: skia.Canvas, node: Node, fonts: FontLibrary, antialias: b
             )
             paint = skia.Paint(Color=_color(color), AntiAlias=antialias)
             canvas.drawTextBlob(builder.make(), 0, 0, paint)
+    if node.symbol is not None:
+        _draw_barcode(canvas, node, antialias)
     for child in node.children:
         _draw_node(canvas, child, fonts, antialias)
     canvas.restore()
+
+
+def _draw_barcode(canvas: skia.Canvas, node: Node, antialias: bool) -> None:
+    """All dark modules as one path, so adjacent modules have no seams."""
+    assert node.symbol is not None
+    m, q = node.module, node.quiet_zone
+    path = skia.Path()
+    for row, column, length in node.symbol.runs():
+        path.addRect(skia.Rect.MakeXYWH((q + column) * m, (q + row) * m, length * m, m))
+    canvas.drawPath(path, skia.Paint(Color=skia.ColorBLACK, AntiAlias=antialias))
 
 
 def draw(canvas: skia.Canvas, scene: Scene, fonts: FontLibrary, antialias: bool = True) -> None:

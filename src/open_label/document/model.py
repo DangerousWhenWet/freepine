@@ -166,7 +166,7 @@ class BarcodeElement(ElementBase):
     symbology: Annotated[str, Field(pattern=r"^[a-z0-9_]+$")]
     data: list[Part] = Field(default_factory=list)
     module_size: PositiveMm = 0.5
-    quiet_zone: Annotated[int, Field(ge=0, le=100)] = 2
+    quiet_zone: Annotated[int, Field(ge=0, le=100)] = 4  # modules
 
 
 class ImageElement(ElementBase):
