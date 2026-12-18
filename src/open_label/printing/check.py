@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
+from open_label.barcode.encode import BarcodeError, encode
 from open_label.data.dataset import Value
 from open_label.document.model import (
     BarcodeElement,
@@ -20,7 +21,7 @@ from open_label.document.model import (
 from open_label.editing.arrange import Box, box
 from open_label.printing.compose import printable_areas
 from open_label.printing.profiles import Profile
-from open_label.render.scene import Node, Scene
+from open_label.render.scene import Node, Scene, barcode_data
 
 TOLERANCE = 0.05  # mm: less than this outside the printable area is not reported
 KIND_NAMES = {
@@ -157,6 +158,49 @@ def data_problems(
                 Problem(f'"{names[variable]}" is empty in {record_list(empty[variable])}.')
             )
     return problems
+
+
+@dataclass
+class BarcodeFailure:
+    """A barcode that cannot be encoded in some records: they are skipped (ADR-0025)."""
+
+    element: BarcodeElement
+    error: str  # for the first such record
+    records: list[int]
+
+    @property
+    def problem(self) -> Problem:
+        them = "it is" if len(self.records) == 1 else "they are"
+        error = self.error if self.error.endswith(".") else self.error + "."
+        return Problem(
+            f"{element_name(self.element)} cannot be encoded for {record_list(self.records)}, "
+            f"so {them} skipped. {error}",
+            self.element.id,
+        )
+
+
+def barcode_failures(
+    document: LabelDocument,
+    values_for: Callable[[int], Mapping[str, Value]],
+    records: Sequence[int],
+) -> list[BarcodeFailure]:
+    """The barcodes that cannot be encoded, and in which of the records."""
+    barcodes = [e for e in document.walk() if isinstance(e, BarcodeElement)]
+    failures: dict[str, BarcodeFailure] = {}
+    for record in sorted(set(records)) if barcodes else []:
+        values = values_for(record)
+        for element in barcodes:
+            try:
+                encode(
+                    element.symbology,
+                    barcode_data(element, values),
+                    error_correction=element.error_correction,
+                    allow_rectangle=element.allow_rectangle,
+                )
+            except BarcodeError as error:
+                failure = failures.setdefault(element.id, BarcodeFailure(element, str(error), []))
+                failure.records.append(record)
+    return list(failures.values())
 
 
 def preflight(

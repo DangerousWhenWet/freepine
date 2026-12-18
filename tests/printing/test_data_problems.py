@@ -94,3 +94,58 @@ async def test_the_dialog_lists_provisional_values(printing, folder):
             p.startswith('"PartNumber" uses its provisional value "PN-0001": ') for p in problems
         )
         assert widget(user, "print-send").text == "Print anyway"
+
+
+# ---- issue #111: records whose barcode cannot be encoded are skipped
+
+
+def test_barcode_failures_name_the_records():
+    from open_label.printing.check import barcode_failures
+
+    document = load(EXAMPLES / "part-label.olabel").document
+    rows = {r: {"part-number": Value(f"PN-{r}"), "description": Value("x")} for r in range(5)}
+    rows[2] = {"part-number": Value(""), "description": Value("x")}
+    rows[4] = {"part-number": Value(""), "description": Value("x")}
+    (failure,) = barcode_failures(document, rows.__getitem__, [0, 1, 2, 3, 4, 4])
+    assert failure.records == [2, 4]
+    assert failure.problem.message == (
+        "Barcode cannot be encoded for records 3 and 5, so they are skipped. "
+        "The barcode has no data."
+    )
+    assert barcode_failures(document, rows.__getitem__, [0, 1]) == []
+
+
+def empty_record_3(folder: Path) -> None:
+    rows = (EXAMPLES / "parts.csv").read_text().splitlines()
+    rows[3] = ",Washer 6.4 mm,A-03"
+    (folder / "parts.csv").write_text("\n".join(rows) + "\n")
+
+
+async def test_print_anyway_skips_the_records_and_says_so(printing, folder):
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    empty_record_3(folder)
+    app.set_document(folder / "part-label.olabel")
+    async with user_simulation(root=app.root) as user:
+        await open_print(user)
+        widget(user, "print-records").value = True
+        problems = texts(user, "print-problem")
+        assert any("cannot be encoded for record 3, so it is skipped." in p for p in problems)
+        assert widget(user, "print-summary").text.startswith("3 labels")
+        user.find(marker="print-send").click()
+        await user.should_see("Sent 3 labels to PT-D600 (job PT-D600-1). Skipped record 3.")
+    shown = [s.find("part-number-text").text.text for s in printing.jobs[0]["scenes"]]
+    assert not any("PN-0003" in t for t in shown) and len(shown) == 3
+
+
+async def test_a_record_that_cannot_print_blocks_printing(printing, folder):
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    empty_record_3(folder)
+    app.set_document(folder / "part-label.olabel")
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        user.find(marker="next-record").click()
+        user.find(marker="next-record").click()  # record 3
+        user.find(marker="label-canvas").trigger("shortcut", {"action": "print"})
+        await user.should_see(marker="print")
+        assert widget(user, "print-blocked").text == "No label can print: every record is skipped."
+        assert not widget(user, "print-send").enabled
