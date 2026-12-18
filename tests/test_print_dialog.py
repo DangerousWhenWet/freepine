@@ -251,3 +251,27 @@ async def test_the_preview_shows_the_dots_of_a_black_only_printer(printing, png_
         assert set(np.unique(pixels)) <= {0, 255}  # no grey: dots only
         box = pixels[8:70, 8:70]  # inside the grey box, at 180 dpi
         assert 0.4 < (box == 0).mean() < 0.6
+
+
+async def test_test_print_sends_one_label_of_the_current_record(printing):
+    """Issue #112, ADR-0025: whatever the records and copies, one label, no mark."""
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        user.find(marker="next-record").click()  # record 2
+        user.find(marker="label-canvas").trigger("shortcut", {"action": "print"})
+        await user.should_see(marker="print")
+        widget(user, "print-records").value = True
+        widget(user, "print-copies").value = 3
+        user.find(marker="print-test").click()
+        await user.should_see("Sent a test label to PT-D600 (job PT-D600-1).")
+    (job,) = printing.jobs
+    assert (job["labels"], job["title"]) == (1, "part-label (test)")
+    assert job["scenes"][0].find("part-number-text").text.text.startswith("Part Number: PN-0002")
+
+
+async def test_test_print_needs_a_printer(printing):
+    printing.states = {}
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        assert not widget(user, "print-test").enabled

@@ -149,3 +149,4 @@ async def test_a_record_that_cannot_print_blocks_printing(printing, folder):
         await user.should_see(marker="print")
         assert widget(user, "print-blocked").text == "No label can print: every record is skipped."
         assert not widget(user, "print-send").enabled
+        assert not widget(user, "print-test").enabled  # no label without its barcode

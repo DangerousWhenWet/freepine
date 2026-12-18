@@ -227,6 +227,12 @@ class PrintDialog:
             with ui.row().classes("w-full items-center"):
                 ui.space()
                 ui.button("Cancel", on_click=self.dialog.close).props("flat").mark("print-cancel")
+                self.test = (
+                    ui.button("Test print", on_click=self.test_print)
+                    .props("outline")
+                    .tooltip("One label of the current record")
+                    .mark("print-test")
+                )
                 self.send = ui.button("Print", icon="print", on_click=self.print).mark("print-send")
 
     # ------------------------------------------------------------ state
@@ -426,6 +432,13 @@ class PrintDialog:
         self.calibrate.set_enabled(self.queue is not None and not self.backend.unavailable)
         self.send.text = "Print anyway" if self.problems else "Print"
         self.send.set_enabled(self.blocked is None and not self.busy)
+        self.test.set_enabled(self._can_test() and not self.busy)
+
+    def _can_test(self) -> bool:
+        """A test print needs a printer, and a current record that is not skipped."""
+        if self.backend.unavailable or self.queue is None or self.profile is None:
+            return False
+        return self.current_record() not in self.skipped
 
     # ------------------------------------------------------------ printing
 
@@ -436,10 +449,25 @@ class PrintDialog:
     async def print(self) -> None:
         if self.blocked or self.queue is None or self.profile is None or self.busy:
             return
+        dpi = self.backend.resolution(self.queue)
+        skipped = f" Skipped {record_list(self.skipped)}." if self.skipped else ""
+        await self._send(self.labels(dpi), self.title(), skipped)
+
+    async def test_print(self) -> None:
+        """One label of the current record, without a mark (ADR-0025). It does not count
+        as a print of the job: when counters exist, it consumes no values (#21)."""
+        if not self._can_test() or self.busy:
+            return
+        assert self.queue is not None
+        scene = self.scene_for(self.current_record(), self.backend.resolution(self.queue))
+        await self._send([scene], f"{self.title()} (test)", "", test=True)
+
+    async def _send(self, scenes: list[Scene], title: str, note: str, test: bool = False) -> None:
+        assert self.queue is not None and self.profile is not None
         queue, profile, media = self.queue, self.profile, self.document().media
-        scenes = self.labels(self.backend.resolution(queue))
         self.busy = True
         self.send.set_enabled(False)
+        self.test.set_enabled(False)
         try:
             job = partial(
                 self.backend.print,
@@ -447,7 +475,7 @@ class PrintDialog:
                 scenes,
                 media,
                 self.fonts,
-                self.title(),
+                title,
                 profile,
                 slots=self.job_slots(),
             )
@@ -458,8 +486,12 @@ class PrintDialog:
         finally:
             self.busy = False
             self.send.set_enabled(self.blocked is None)
+            self.test.set_enabled(self._can_test())
         self.settings.remember(media_key(media), queue)
-        count = count_text(result.labels or len(scenes), result.pages, media)
-        skipped = f" Skipped {record_list(self.skipped)}." if self.skipped else ""
-        ui.notify(f"Sent {count} to {queue} (job {result.job_id}).{skipped}", type="positive")
+        count = (
+            "a test label"
+            if test
+            else count_text(result.labels or len(scenes), result.pages, media)
+        )
+        ui.notify(f"Sent {count} to {queue} (job {result.job_id}).{note}", type="positive")
         self.dialog.close()
