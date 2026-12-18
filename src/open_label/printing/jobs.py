@@ -19,6 +19,7 @@ class JobResult:
     job_id: str
     profile: Profile
     pages: int
+    labels: int = 0
 
 
 def cups_profile(queue: str, media: Media, store: ProfileStore | None = None) -> Profile:
@@ -28,12 +29,22 @@ def cups_profile(queue: str, media: Media, store: ProfileStore | None = None) ->
     return resolve(cups.identity(queue, info), media, cups.driver_report(info, media), store)
 
 
+def to_pdf(pages: Sequence[compose.PrinterPage], fonts: FontLibrary) -> bytes:
+    return pages_to_pdf(
+        [(p.width, p.height, [(c.scene, c.transform) for c in p.placements]) for p in pages],
+        fonts,
+    )
+
+
 def cups_pdf(
-    scenes: Sequence[Scene], media: Media, profile: Profile, fonts: FontLibrary
+    scenes: Sequence[Scene],
+    media: Media,
+    profile: Profile,
+    fonts: FontLibrary,
+    slots: compose.JobSlots = compose.FIRST_SLOT,
 ) -> tuple[bytes, list[compose.PrinterPage]]:
-    pages = compose.pages(scenes, media, profile, tape_page_across=True)
-    pdf = pages_to_pdf([(p.width, p.height, p.scene, p.transform) for p in pages], fonts)
-    return pdf, pages
+    pages = compose.pages(scenes, media, profile, tape_page_across=True, slots=slots)
+    return to_pdf(pages, fonts), pages
 
 
 def print_cups(
@@ -45,15 +56,20 @@ def print_cups(
     store: ProfileStore | None = None,
     profile: Profile | None = None,
     submit=cups.submit,
+    slots: compose.JobSlots = compose.FIRST_SLOT,
+    page_name: str | None = None,
 ) -> JobResult:
-    """Print one page per scene on a CUPS queue. Returns the job ID."""
+    """Print the labels on a CUPS queue: one per scene, placed in slots on imposed media."""
     if not scenes:
         raise cups.PrintError("There is nothing to print.")
     if profile is None:
         profile = cups_profile(queue, media, store)
-    pdf, pages = cups_pdf(scenes, media, profile, fonts)
-    job_id = submit(queue, pdf, pages[0].width, pages[0].height, title)
-    return JobResult(job_id, profile, len(pages))
+    pdf, pages = cups_pdf(scenes, media, profile, fonts, slots)
+    if page_name:
+        job_id = submit(queue, pdf, pages[0].width, pages[0].height, title, page_name=page_name)
+    else:
+        job_id = submit(queue, pdf, pages[0].width, pages[0].height, title)
+    return JobResult(job_id, profile, len(pages), len(scenes))
 
 
 DEFAULT_DPI = 180
@@ -92,10 +108,18 @@ class CupsBackend:
         return resolve(cups.identity(queue, info), media, cups.driver_report(info, media), store)
 
     def media_problem(self, queue: str, media: Media) -> str | None:
-        """A message when the driver has no page for this tape width."""
+        """A message when the driver has no page for this tape width or sheet."""
         info = self._ppd(queue)
-        if media.kind == "tape" and info.pages and cups.driver_report(info, media) is None:
+        if not info.pages:
+            return None
+        if media.kind == "tape" and cups.driver_report(info, media) is None:
             return f"The driver of {queue} has no page size for {media.height:g} mm tape."
+        if media.kind == "sheet" and cups.sheet_page_name(info, media) is None:
+            assert media.page is not None
+            return (
+                f"The driver of {queue} has no {media.page.width:g} x {media.page.height:g} mm "
+                "page. The page is sent as a custom size."
+            )
         return None
 
     def print(
@@ -106,8 +130,12 @@ class CupsBackend:
         fonts: FontLibrary,
         title: str,
         profile: Profile,
+        slots: compose.JobSlots = compose.FIRST_SLOT,
     ) -> JobResult:
-        return print_cups(queue, scenes, media, fonts, title, profile=profile)
+        page_name = cups.sheet_page_name(self._ppd(queue), media)
+        return print_cups(
+            queue, scenes, media, fonts, title, profile=profile, slots=slots, page_name=page_name
+        )
 
 
 class UnavailableBackend:

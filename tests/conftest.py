@@ -67,14 +67,20 @@ class FakePrinting:
     def media_problem(self, queue, media):
         return None
 
-    def print(self, queue, scenes, media, fonts, title, profile):
+    def print(self, queue, scenes, media, fonts, title, profile, slots=None):
+        from open_label.printing import compose
         from open_label.printing.cups import PrintError
         from open_label.printing.jobs import JobResult
 
         if self.fail:
             raise PrintError(self.fail)
-        self.jobs.append({"queue": queue, "labels": len(scenes), "title": title, "scenes": scenes})
-        return JobResult(f"{queue}-{len(self.jobs)}", profile, len(scenes))
+        slots = slots or compose.FIRST_SLOT
+        pages = compose.pages(scenes, media, profile, tape_page_across=True, slots=slots)
+        self.jobs.append(
+            {"queue": queue, "labels": len(scenes), "title": title, "scenes": scenes,
+             "slots": slots, "pages": pages}
+        )  # fmt: skip
+        return JobResult(f"{queue}-{len(self.jobs)}", profile, len(pages), len(scenes))
 
 
 @pytest.fixture(autouse=True)

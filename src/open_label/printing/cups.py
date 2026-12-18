@@ -19,6 +19,7 @@ import urllib.request
 from dataclasses import dataclass, field
 
 from open_label.document.model import Media
+from open_label.printing.compose import imposed, page_size
 from open_label.printing.profiles import PrinterIdentity, ProfileValues
 
 PT_TO_MM = 25.4 / 72
@@ -101,9 +102,7 @@ def _page_for(info: PpdInfo, media: Media) -> PageSize | None:
         ]
         candidates.sort(key=lambda p: abs(p.width * PT_TO_MM - media.height))
         return candidates[0] if candidates else None
-    width, height = (
-        (media.page.width, media.page.height) if media.page else (media.width, media.height)
-    )
+    width, height = page_size(media) if imposed(media) else (media.width, media.height)
     for page in info.pages.values():
         if (
             abs(page.width * PT_TO_MM - width) <= TAPE_MATCH
@@ -111,6 +110,12 @@ def _page_for(info: PpdInfo, media: Media) -> PageSize | None:
         ):
             return page
     return None
+
+
+def sheet_page_name(info: PpdInfo, media: Media) -> str | None:
+    """The driver's name for the page of a sheet, when it has a page of that size."""
+    page = _page_for(info, media) if media.kind == "sheet" else None
+    return page.name if page else None
 
 
 def driver_report(info: PpdInfo, media: Media) -> ProfileValues | None:
@@ -219,14 +224,18 @@ def default_printer() -> str | None:
     return match.group(1) if match else None
 
 
-def lp_command(queue: str, page_width: float, page_height: float, title: str) -> list[str]:
-    """The `lp` command for a PDF on stdin, at its exact size, without scaling."""
+def lp_command(
+    queue: str, page_width: float, page_height: float, title: str, page_name: str | None = None
+) -> list[str]:
+    """The `lp` command for a PDF on stdin, at its exact size, without scaling. With
+    `page_name`, the driver's own page of that size is used."""
+    size = page_name or f"Custom.{page_width:.2f}x{page_height:.2f}mm"
     return [
         "lp",
         "-d",
         queue,
         "-o",
-        f"PageSize=Custom.{page_width:.2f}x{page_height:.2f}mm",
+        f"PageSize={size}",
         "-o",
         "print-scaling=none",
         "-t",
@@ -244,10 +253,11 @@ def submit(
     page_height: float,
     title: str,
     run=subprocess.run,
+    page_name: str | None = None,
 ) -> str:
     """Send a PDF whose pages are all the same size. Returns the CUPS job ID."""
     environment = {**os.environ, "LC_ALL": "C"}
-    command = lp_command(queue, page_width, page_height, title)
+    command = lp_command(queue, page_width, page_height, title, page_name)
     try:
         result = run(command, input=pdf, capture_output=True, env=environment, timeout=60)
     except (OSError, subprocess.TimeoutExpired) as error:
