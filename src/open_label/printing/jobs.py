@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -53,3 +54,83 @@ def print_cups(
     pdf, pages = cups_pdf(scenes, media, profile, fonts)
     job_id = submit(queue, pdf, pages[0].width, pages[0].height, title)
     return JobResult(job_id, profile, len(pages))
+
+
+DEFAULT_DPI = 180
+
+
+class CupsBackend:
+    """Printers through CUPS, for the print dialog. Reads each queue's PPD once."""
+
+    name = "cups"
+    unavailable: str | None = None  # a reason for the user when printing is not possible
+
+    def __init__(self) -> None:
+        self._ppds: dict[str, cups.PpdInfo] = {}
+
+    def refresh(self) -> None:
+        self._ppds.clear()
+
+    def _ppd(self, queue: str) -> cups.PpdInfo:
+        if queue not in self._ppds:
+            text = cups.fetch_ppd(queue)
+            self._ppds[queue] = cups.parse_ppd(text) if text else cups.PpdInfo()
+        return self._ppds[queue]
+
+    def printers(self) -> list[cups.PrinterState]:
+        return cups.printers()
+
+    def default(self) -> str | None:
+        return cups.default_printer()
+
+    def resolution(self, queue: str) -> int:
+        dpi = self._ppd(queue).resolution
+        return dpi[0] if dpi else DEFAULT_DPI
+
+    def profile(self, queue: str, media: Media, store: ProfileStore | None) -> Profile:
+        info = self._ppd(queue)
+        return resolve(cups.identity(queue, info), media, cups.driver_report(info, media), store)
+
+    def media_problem(self, queue: str, media: Media) -> str | None:
+        """A message when the driver has no page for this tape width."""
+        info = self._ppd(queue)
+        if media.kind == "tape" and info.pages and cups.driver_report(info, media) is None:
+            return f"The driver of {queue} has no page size for {media.height:g} mm tape."
+        return None
+
+    def print(
+        self,
+        queue: str,
+        scenes: Sequence[Scene],
+        media: Media,
+        fonts: FontLibrary,
+        title: str,
+        profile: Profile,
+    ) -> JobResult:
+        return print_cups(queue, scenes, media, fonts, title, profile=profile)
+
+
+class UnavailableBackend:
+    """Stands in where printing is not ready yet."""
+
+    name = "none"
+
+    def __init__(self, reason: str) -> None:
+        self.unavailable = reason
+
+    def refresh(self) -> None:
+        pass
+
+    def printers(self) -> list[cups.PrinterState]:
+        return []
+
+    def default(self) -> str | None:
+        return None
+
+
+def make_backend():
+    if sys.platform.startswith("linux"):
+        return CupsBackend()
+    return UnavailableBackend(
+        "Printing on this system is not ready yet. Use Preview to save a PDF and print it."
+    )

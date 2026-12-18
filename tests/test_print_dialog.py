@@ -1,0 +1,121 @@
+"""Issue #84: the Print dialog, with a fake printing system (tests/conftest.py)."""
+
+from pathlib import Path
+
+import pytest
+from nicegui.testing import User, user_simulation
+
+from open_label import app
+from open_label.printing.settings import PrintSettings
+
+EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.olabel"  # 12 mm tape, 4 records
+
+
+@pytest.fixture(autouse=True)
+def example():
+    app.set_document(EXAMPLE)
+    yield
+    app.set_document(None)
+
+
+def widget(user: User, marker: str):
+    (element,) = user.find(marker=marker).elements
+    return element
+
+
+def texts(user: User, marker: str) -> list[str]:
+    return [e.text for e in user.find(marker=marker).elements]
+
+
+async def open_dialog(user: User) -> None:
+    await user.open("/")
+    user.find(marker="label-canvas").trigger("shortcut", {"action": "print"})
+    await user.should_see(marker="print")
+
+
+async def test_print_sends_each_copy_and_remembers_the_printer(printing):
+    printing.states = type(printing)(printers=["Office", "PT-D600"], default="Office").states
+    printing._default = "Office"
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        assert widget(user, "print-printer").value == "Office"  # the system default
+        assert widget(user, "print-media").text == "12 mm tape, labels 50 mm long"
+        widget(user, "print-printer").value = "PT-D600"
+        widget(user, "print-copies").value = 3
+        user.find(marker="print-send").click()
+        await user.should_see("Sent 3 labels to PT-D600 (job PT-D600-1).")
+    (job,) = printing.jobs
+    assert (job["queue"], job["labels"], job["title"]) == ("PT-D600", 3, "part-label")
+    assert PrintSettings().last_printer == {"tape 12 mm": "PT-D600"}
+
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        assert widget(user, "print-printer").value == "PT-D600"  # remembered for 12 mm tape
+
+
+async def test_all_records_print_one_label_each(printing):
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        records = widget(user, "print-records")
+        assert records.options == {False: "This record", True: "All 4 records"}
+        records.value = True
+        widget(user, "print-copies").value = 2
+        user.find(marker="print-send").click()
+        await user.should_see("Sent 8 labels to PT-D600")
+    shown = [s.find("part-number-text").text.text for s in printing.jobs[0]["scenes"]]
+    assert shown[0] == shown[1] != shown[2] == shown[3]  # two copies of each record, in order
+    assert len(set(shown)) == 4
+
+
+async def test_problems_are_listed_and_print_anyway(printing):
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    printing._profile = dict(margin_left=1, margin_top=2, margin_right=1, margin_bottom=2)
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        problems = texts(user, "print-problem")
+        assert any("reaches past the printable area" in p and "top" in p for p in problems)
+        assert widget(user, "print-send").text == "Print anyway"
+        assert "Grey: does not print." in widget(user, "print-caption").text
+        user.find(marker="print-send").click()
+        await user.should_see("Sent 1 label to PT-D600")
+
+
+async def test_an_unknown_printable_area_is_a_problem(printing):
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        assert texts(user, "print-problem") == [
+            "The printable area of PT-D600 for tape 12 mm is not known. "
+            "The whole label is assumed to print."
+        ]
+
+
+async def test_no_printers_or_no_printing_blocks_the_button(printing):
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        assert texts(user, "print-blocked") == ["No printers are installed."]
+        assert not widget(user, "print-send").enabled
+    printing.unavailable = "Printing on this system is not ready yet."
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        assert texts(user, "print-blocked") == ["Printing on this system is not ready yet."]
+        assert not widget(user, "print-send").enabled
+
+
+async def test_a_refused_job_is_reported_and_the_dialog_stays(printing):
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    printing.fail = "The printer PT-D600 did not take the job: no paper"
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        user.find(marker="print-send").click()
+        await user.should_see("did not take the job: no paper")
+        assert widget(user, "print-send").enabled
+        assert PrintSettings().last_printer == {}
+
+
+async def test_preview_moved_to_ctrl_shift_p():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        user.find(marker="label-canvas").trigger("shortcut", {"action": "preview"})
+        await user.should_see(marker="preview")

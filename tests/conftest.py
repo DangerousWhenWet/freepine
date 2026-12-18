@@ -27,3 +27,59 @@ def png_gray():
     """Decode a PNG to gray pixels. readPixels into a zeroed buffer, checked for success:
     skia-python's toarray() returned garbage in some runs."""
     return _png_gray
+
+
+class FakePrinting:
+    """A print backend with made-up printers. Records the jobs it gets."""
+
+    name = "fake"
+
+    def __init__(self, printers=None, default=None, unavailable=None, profile=None, dpi=180):
+        from open_label.printing.cups import PrinterState
+
+        self.unavailable = unavailable
+        self.states = [PrinterState(q, "idle", True) for q in (printers or [])]
+        self._default = default
+        self._profile = profile  # values for the resolved profile, or None for unknown
+        self.dpi = dpi
+        self.jobs: list[dict] = []
+        self.fail: str | None = None
+
+    def refresh(self):
+        pass
+
+    def printers(self):
+        return list(self.states)
+
+    def default(self):
+        return self._default
+
+    def resolution(self, queue):
+        return self.dpi
+
+    def profile(self, queue, media, store):
+        from open_label.printing.profiles import PrinterIdentity, ProfileValues, resolve
+
+        printer = PrinterIdentity(queue, "Fake", "fake", "linux")
+        driver = ProfileValues(**self._profile) if self._profile else None
+        return resolve(printer, media, driver, store, builtins=[])
+
+    def media_problem(self, queue, media):
+        return None
+
+    def print(self, queue, scenes, media, fonts, title, profile):
+        from open_label.printing.cups import PrintError
+        from open_label.printing.jobs import JobResult
+
+        if self.fail:
+            raise PrintError(self.fail)
+        self.jobs.append({"queue": queue, "labels": len(scenes), "title": title, "scenes": scenes})
+        return JobResult(f"{queue}-{len(self.jobs)}", profile, len(scenes))
+
+
+@pytest.fixture(autouse=True)
+def printing(monkeypatch):
+    """The app never reaches the real printing system in tests. Tests can replace it."""
+    fake = FakePrinting()
+    monkeypatch.setattr("open_label.printing.jobs.make_backend", lambda: fake)
+    return fake

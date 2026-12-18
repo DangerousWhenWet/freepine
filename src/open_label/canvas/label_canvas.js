@@ -35,10 +35,12 @@ const SHORTCUTS = [
   [true, false, "d", "duplicate"],
   [true, false, "g", "group"], [true, true, "g", "ungroup"],
   [false, false, "delete", "delete"], [false, false, "backspace", "delete"],
-  [true, false, "p", "preview"],
+  [true, false, "p", "print"], [true, true, "p", "preview"],
   [true, false, "]", "forward"], [true, false, "[", "backward"],
   [true, true, "]", "front"], [true, true, "[", "back"],
 ];
+// Shortcuts that work while typing in a field too.
+const ANYWHERE = new Set(["save", "save-as", "print", "preview"]);
 // Brackets by position, so Shift (which turns "]" into "}") and other layouts work.
 const KEY_CODES = { BracketRight: "]", BracketLeft: "[" };
 const SNAP_LINE = "#e91e63";
@@ -867,7 +869,7 @@ export default {
       const key = KEY_CODES[ev.code] || ev.key.toLowerCase();
       const inField = this.editing(ev.target);
       const found = SHORTCUTS.find(([c, sh, k]) => c === ctrl && sh === ev.shiftKey && k === key);
-      if (found && (!inField || found[3] === "save" || found[3] === "save-as")) {
+      if (found && (!inField || ANYWHERE.has(found[3]))) {
         ev.preventDefault();
         this.$emit("shortcut", { action: found[3] });
         return;
