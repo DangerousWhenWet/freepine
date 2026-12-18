@@ -336,3 +336,70 @@ def test_snapping_guides_and_zoom(serve, example, run_steps):
     assert abs(zoom["fixed"]["y"] - zoom["label"]["y"]) < 1e-6
     assert zoom["pannedBy"] == -100
     assert zoom["fit"]["mode"] == "fit"
+
+
+KEYS = """
+function press(key, options = {}, target = document.body) {
+  const ev = new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true, ...options});
+  target.dispatchEvent(ev);
+  return ev.defaultPrevented;
+}
+const pause = (ms = 300) => new Promise((r) => setTimeout(r, ms));
+"""
+
+
+def test_keyboard_shortcuts(serve, example, run_steps):
+    results = run_steps(
+        serve(example),
+        [
+            KEYS
+            + """
+            canvas.select(["part-number-text"]);
+            await pause();
+            const prevented = press("ArrowRight", {shiftKey: true});
+            press("ArrowRight");
+            press("ArrowDown");
+            await pause(600);
+            const moved = canvas.scene.nodes.find((n) => n.id === "part-number-text");
+            const undoPrevented = press("z", {ctrlKey: true});
+            await pause(600);
+            const undone = canvas.scene.nodes.find((n) => n.id === "part-number-text");
+            return {prevented, moved: [moved.x, moved.y], undoPrevented,
+                    undone: [undone.x, undone.y]};
+            """,
+            KEYS
+            + """
+            const field = document.querySelector(".q-drawer textarea");
+            field.focus();
+            const inField = press("z", {ctrlKey: true}, field);
+            const deleteInField = press("Delete", {}, field);
+            field.blur();
+            await pause();
+            const nodes = canvas.scene.nodes.length;
+            const all = press("a", {ctrlKey: true});
+            const selectedAll = [...canvas.selectedIds()];
+            const dup = press("d", {ctrlKey: true});
+            await pause(600);
+            const afterDuplicate = canvas.scene.nodes.length;
+            press("Escape");
+            const cleared = canvas.selectedIds().length;
+            const zoomed = press("=", {ctrlKey: true});
+            const percent = canvas.viewState().percent;
+            press("0", {ctrlKey: true});
+            return {inField, deleteInField, nodes, all, selectedAll, dup, afterDuplicate,
+                    cleared, zoomed, percent, fit: canvas.viewState().mode};
+            """,
+        ],
+    )
+    nudged, rest = results
+    assert nudged["prevented"] is True
+    assert abs(nudged["moved"][0] - 3.1) < 1e-6 and abs(nudged["moved"][1] - 1.1) < 1e-6
+    assert nudged["undoPrevented"] is True
+    assert nudged["undone"] == [2, 1]  # the three nudges were one undo step
+    assert rest["inField"] is False and rest["deleteInField"] is False  # the field's own keys
+    assert rest["nodes"] == 3
+    assert rest["all"] is True and len(rest["selectedAll"]) == 3
+    assert rest["dup"] is True and rest["afterDuplicate"] == 6
+    assert rest["cleared"] == 0
+    assert rest["zoomed"] is True and rest["percent"] > 0
+    assert rest["fit"] == "fit"

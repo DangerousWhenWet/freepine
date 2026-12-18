@@ -14,15 +14,18 @@ class LabelCanvas(ui.element, component="label_canvas.js", esm={"konva-esm": "ve
     `on_edit(changes)` gets one list per completed gesture: dicts with id, x, y, rotation,
     for text boxes width and height, and for groups scaleX and scaleY.
     `on_guides(vertical, horizontal)` gets the guide positions after a guide change.
-    `on_zoom(percent, fit)` reports the zoom after it changes.
+    `on_zoom(percent, fit)` reports the zoom after it changes. `on_edit` also gets `nudge`:
+    True for an arrow-key move. `on_shortcut(action)` gets a keyboard shortcut that Python
+    carries out, for example "undo" or "save".
     """
 
     def __init__(
         self,
         on_select: Callable[[list[str], str | None], None] | None = None,
-        on_edit: Callable[[list[dict]], None] | None = None,
+        on_edit: Callable[[list[dict], bool], None] | None = None,
         on_guides: Callable[[list[float], list[float]], None] | None = None,
         on_zoom: Callable[[float, bool], None] | None = None,
+        on_shortcut: Callable[[str], None] | None = None,
     ) -> None:
         super().__init__()
         self._props["scene"] = None
@@ -30,7 +33,12 @@ class LabelCanvas(ui.element, component="label_canvas.js", esm={"konva-esm": "ve
         if on_select is not None:
             self.on("select", lambda e: on_select(list(e.args["ids"]), e.args.get("scope")))
         if on_edit is not None:
-            self.on("edit", lambda e: on_edit(list(e.args["changes"])))
+            self.on(
+                "edit",
+                lambda e: on_edit(list(e.args["changes"]), bool(e.args.get("nudge", False))),
+            )
+        if on_shortcut is not None:
+            self.on("shortcut", lambda e: on_shortcut(str(e.args["action"])))
         if on_guides is not None:
             self.on(
                 "guides",
