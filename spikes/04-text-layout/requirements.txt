@@ -1,0 +1,7 @@
+# Spike #4 only. Not project dependencies.
+uharfbuzz==0.57.0
+skia-python==144.1
+uniseg==0.10.1
+fonttools==4.69.1
+# Test-only measurement. AGPL: never a project dependency.
+pymupdf==2.2
