@@ -477,6 +477,11 @@ class History:
         self._saved = len(self._undo)
         self._changed()
 
+    def mark_unsaved(self) -> None:
+        """No undo depth matches the file (a restored recovery copy)."""
+        self._saved = None
+        self._changed()
+
     @property
     def modified(self) -> bool:
         """True when the document differs from the last saved state."""

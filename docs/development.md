@@ -40,6 +40,21 @@ The desktop window uses pywebview:
 The window starts a local NiceGUI server on a free port. Browser mode is faster to
 restart and gives access to the browser developer tools.
 
+### App data folder
+
+The app keeps per-user data, such as crash recovery copies, in an app data folder:
+
+- Linux: `$XDG_DATA_HOME/open-label`, or `~/.local/share/open-label`.
+- Windows: `%LOCALAPPDATA%\open-label`.
+- macOS: `~/Library/Application Support/open-label`.
+
+Set `OPEN_LABEL_DATA_DIR` to use another folder. The tests set it to a temporary folder.
+
+Recovery copies are in `recovery/`. Each running app writes one copy (`<id>.olabel`
+and `<id>.json`) a few seconds after a change. It removes the copy when the document
+has no unsaved changes, and when the user chooses "Don't save". If the app stops while
+changes are not saved, the copy stays. The next start offers to restore it.
+
 UI tests use the NiceGUI simulated user (`nicegui.testing.user_simulation`). They
 do not open a window or a browser.
 
@@ -97,6 +112,7 @@ To fix lint and format problems automatically:
 | `src/open_label/barcode/` | Barcode encoding (zint) and module snapping to printer dots |
 | `src/open_label/render/` | The vector scene, canvas data, PDF and PNG output (Skia) |
 | `src/open_label/files.py` | Open and save: native dialogs, or upload and download in a browser |
+| `src/open_label/recovery.py` | Crash recovery copies in the app data folder |
 | `src/open_label/window_guard.py` | Runs in the desktop window process. Cancels a window close while there are unsaved changes, so the app can ask first. Closes the window when the app process ends |
 | `src/open_label/properties.py` | Properties panel: fields for the selection or the label, as commands |
 | `src/open_label/preview.py` | Preview dialog (raster at printer dots) and PDF saving |

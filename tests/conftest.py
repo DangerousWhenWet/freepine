@@ -3,6 +3,14 @@ import pytest
 import skia
 
 
+@pytest.fixture(autouse=True)
+def app_data(tmp_path, monkeypatch):
+    """Tests never write to the real app data folder (recovery copies, media)."""
+    folder = tmp_path / "app-data"
+    monkeypatch.setenv("OPEN_LABEL_DATA_DIR", str(folder))
+    return folder
+
+
 def _png_gray(png: bytes) -> np.ndarray:
     """The red channel of a PNG as a 2D array."""
     image = skia.Image.MakeFromEncoded(png)
