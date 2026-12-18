@@ -271,9 +271,6 @@ class LabelView:
         self.footer_messages.refresh()
         self.history_changed()
 
-    def session_execute(self, command: Command) -> None:
-        self.session.history.execute(command)
-
     def source_read(self) -> None:
         """A source was read again: its values and record count may have changed."""
         self.show_record(self.record)
@@ -1052,7 +1049,6 @@ class LabelView:
                 with ui.tab_panel("Data").classes("p-0 pt-2"):
                     self.data_panel = DataPanel(
                         lambda: self.session,
-                        self.session_execute,
                         self.files.pick_csv,
                         self.source_read,
                     )

@@ -17,7 +17,6 @@ from nicegui import ui
 
 from open_label.document.model import (
     BarcodeElement,
-    Counter,
     ElementBase,
     GroupElement,
     ImageElement,
@@ -25,19 +24,16 @@ from open_label.document.model import (
     LineElement,
     ShapeElement,
     TextElement,
-    Variable,
     VariablePart,
     VariableRun,
 )
 from open_label.editing.commands import (
-    AddVariable,
     Command,
     EditError,
     History,
     SetIncludeFonts,
     SetMedia,
     SetProperties,
-    SetVariable,
 )
 from open_label.media.library import LibraryError, MediaLibrary, describe, use_entry
 from open_label.media_dialog import ask_media_name, entry_options
@@ -63,95 +59,23 @@ REGULAR = 400
 NOT_IN_LIBRARY = ""
 
 
-class PropertiesPanel:
-    """Build with `build()` inside a container. Call `show(ids)` when the selection changes
-    and `refresh()` after every history change."""
+class BoundFields:
+    """Fields bound to the document through commands: a field shows a value from the
+    document and makes a command when the user changes it. Call `_sync()` after every
+    history change."""
 
-    def __init__(
-        self,
-        document: Callable[[], LabelDocument],
-        history: Callable[[], History],
-        scene: Callable[[], Scene | None],
-        families: Callable[[], list[str]],
-        assets: Callable[[], Mapping[str, bytes]] = dict,
-        library: Callable[[], MediaLibrary | None] = lambda: None,
-    ) -> None:
-        self.document = document
-        self.library = library
-        self.assets = assets
+    def __init__(self, history: Callable[[], History]) -> None:
         self.history = history
-        self.scene = scene
-        self.families = families
-        self.ids: list[str] = []
-        self.container: ui.column | None = None
-        self._shape: tuple | None = None
         self._fields: list[tuple[Any, Callable[[], Any]]] = []
         self._watchers: list[Callable[[], None]] = []  # run after each sync
         self._syncing = False
         self._merge_key: int | None = None
         self._typing = TypingBurst()
-        self._family_options: list[str] | None = None
 
-    # ------------------------------------------------------------ state
-
-    def build(self) -> None:
-        self.container = ui.column().classes("w-full gap-2").mark("properties")
-        self.refresh()
-
-    def show(self, ids: list[str]) -> None:
-        self.ids = list(ids)
-        self.refresh()
-
-    def element(self) -> ElementBase | None:
-        if len(self.ids) != 1:
-            return None
-        return self.document().find(self.ids[0])
-
-    def shape(self) -> tuple:
-        """What the fields depend on. The fields are built again when it changes."""
-        document = self.document()
-        present = [i for i in self.ids if document.find(i) is not None]
-        variables = tuple((v.id, v.name) for v in document.variables)
-        element = self.element()
-        if element is None:
-            media = document.media
-            library = self.library()
-            stock = None
-            if library is not None:
-                entry = library.entry_for(media)
-                stock = (
-                    entry.id if entry else None,
-                    entry is not None and entry.builtin,
-                    library.differs(media),
-                    tuple(entry_options(library).items()),
-                    library.problem,
-                )
-            # Field names are edited here: they are not part of the shape, so typing a name
-            # does not rebuild the fields.
-            fields = tuple((v.id, v.counter is not None) for v in document.variables)
-            return ("none", len(present), fields, media.kind, media.columns > 1, stock)
-        parts: tuple = ()
-        if isinstance(element, TextElement):
-            parts = tuple(r.type for r in element.runs)
-        elif isinstance(element, BarcodeElement):
-            parts = (element.symbology, *(p.type for p in element.data))
-        elif isinstance(element, ShapeElement):
-            parts = (element.shape, element.fill.kind, element.fill.hatch.pattern)
-        return (element.id, element.type, parts, variables)
-
-    def refresh(self) -> None:
-        if self.container is None:
-            return
-        shape = self.shape()
-        if shape != self._shape:
-            self._shape = shape
-            self._merge_key = None
-            self._fields = []
-            self._watchers = []
-            self.container.clear()
-            with self.container:
-                self._build_fields()
-        self._sync()
+    def _clear_fields(self) -> None:
+        self._merge_key = None
+        self._fields = []
+        self._watchers = []
 
     def _sync(self) -> None:
         self._syncing = True
@@ -164,8 +88,6 @@ class PropertiesPanel:
                 watcher()
         finally:
             self._syncing = False
-
-    # ------------------------------------------------------------ changes
 
     def _commit(
         self,
@@ -210,6 +132,89 @@ class PropertiesPanel:
         widget.on("blur", self._end_merge)
         self._fields.append((widget, get))
         return widget
+
+
+class PropertiesPanel(BoundFields):
+    """Build with `build()` inside a container. Call `show(ids)` when the selection changes
+    and `refresh()` after every history change."""
+
+    def __init__(
+        self,
+        document: Callable[[], LabelDocument],
+        history: Callable[[], History],
+        scene: Callable[[], Scene | None],
+        families: Callable[[], list[str]],
+        assets: Callable[[], Mapping[str, bytes]] = dict,
+        library: Callable[[], MediaLibrary | None] = lambda: None,
+    ) -> None:
+        super().__init__(history)
+        self.document = document
+        self.library = library
+        self.assets = assets
+        self.scene = scene
+        self.families = families
+        self.ids: list[str] = []
+        self.container: ui.column | None = None
+        self._shape: tuple | None = None
+        self._family_options: list[str] | None = None
+
+    # ------------------------------------------------------------ state
+
+    def build(self) -> None:
+        self.container = ui.column().classes("w-full gap-2").mark("properties")
+        self.refresh()
+
+    def show(self, ids: list[str]) -> None:
+        self.ids = list(ids)
+        self.refresh()
+
+    def element(self) -> ElementBase | None:
+        if len(self.ids) != 1:
+            return None
+        return self.document().find(self.ids[0])
+
+    def shape(self) -> tuple:
+        """What the fields depend on. The fields are built again when it changes."""
+        document = self.document()
+        present = [i for i in self.ids if document.find(i) is not None]
+        variables = tuple((v.id, v.name) for v in document.variables)
+        element = self.element()
+        if element is None:
+            media = document.media
+            library = self.library()
+            stock = None
+            if library is not None:
+                entry = library.entry_for(media)
+                stock = (
+                    entry.id if entry else None,
+                    entry is not None and entry.builtin,
+                    library.differs(media),
+                    tuple(entry_options(library).items()),
+                    library.problem,
+                )
+            return ("none", len(present), media.kind, media.columns > 1, stock)
+        parts: tuple = ()
+        if isinstance(element, TextElement):
+            parts = tuple(r.type for r in element.runs)
+        elif isinstance(element, BarcodeElement):
+            parts = (element.symbology, *(p.type for p in element.data))
+        elif isinstance(element, ShapeElement):
+            parts = (element.shape, element.fill.kind, element.fill.hatch.pattern)
+        return (element.id, element.type, parts, variables)
+
+    def refresh(self) -> None:
+        if self.container is None:
+            return
+        shape = self.shape()
+        if shape != self._shape:
+            self._shape = shape
+            self._clear_fields()
+            self.container.clear()
+            with self.container:
+                self._build_fields()
+        self._sync()
+
+    # ------------------------------------------------------------ changes
 
     def _set(self, label: str, **changes: Any) -> Command:
         element = self.element()
@@ -441,78 +446,7 @@ class PropertiesPanel:
                 lambda v: self._set_media(slot_order=v),
             )
         self._include_fonts_fields()
-        self._variable_fields()
         ui.label("Select an element to edit it.").classes("text-xs text-grey-7")
-
-    def _variable_fields(self) -> None:
-        """The document's fields. Counters can be added here, with their settings
-        (ADR-0026)."""
-        ui.separator()
-        ui.label("Fields").classes("text-sm font-medium")
-        document = self.document()
-        sources = {s.id: s.name for s in document.sources}
-        for index, variable in enumerate(document.variables):
-            with ui.column().classes("w-full gap-0").mark(f"field-{index}"):
-                name = ui.input("Name").props("dense").classes("w-full").mark(f"field-{index}-name")
-                self._field(
-                    name,
-                    lambda i=variable.id: self._variable(i).name,
-                    lambda v, i=variable.id: SetVariable.build(
-                        self.document(), i, "Rename field", name=v
-                    ),
-                )
-                if variable.counter is None:
-                    kind = (
-                        f"Column {variable.column!r} of {sources.get(variable.source, '?')}"
-                        if variable.source
-                        else "Fixed value"
-                    )
-                    ui.label(kind).classes("text-xs text-grey-7")
-                    continue
-                with ui.row().classes("w-full no-wrap gap-2"):
-                    for setting, label in (("start", "Start"), ("step", "Step")):
-                        self._counter_number(index, variable.id, setting, label)
-                with ui.row().classes("w-full no-wrap gap-2"):
-                    for setting, label in (("digits", "Digits"), ("next", "Next number")):
-                        self._counter_number(index, variable.id, setting, label)
-        ui.button("Counter", icon="add", on_click=self._add_counter).props(
-            "flat dense no-caps size=sm"
-        ).mark("add-counter")
-
-    def _variable(self, variable_id: str) -> Variable:
-        return next(v for v in self.document().variables if v.id == variable_id)
-
-    def _counter_number(self, index: int, variable_id: str, setting: str, label: str) -> None:
-        minimum = 1 if setting in ("step", "digits") else 0
-        widget = ui.number(label, step=1, min=minimum, format="%d").props("dense")
-        widget.classes("flex-1 min-w-0").mark(f"field-{index}-{setting}")
-
-        def get() -> int | None:
-            counter = self._variable(variable_id).counter
-            return getattr(counter, setting) if counter else None
-
-        def make(value: float) -> Command:
-            counter = self._variable(variable_id).counter
-            assert counter is not None
-            changed = {**counter.model_dump(), setting: int(value)}
-            if setting == "start" and counter.next == counter.start:
-                changed["next"] = int(value)  # nothing printed yet: start from the new start
-            return SetVariable.build(
-                self.document(), variable_id, "Change counter", counter=changed
-            )
-
-        self._field(widget, get, make)
-
-    def _add_counter(self) -> None:
-        names = {v.name for v in self.document().variables}
-        candidates = ["Counter"] + [f"Counter {i}" for i in range(2, len(names) + 2)]
-        name = next(n for n in candidates if n not in names)
-        try:
-            self.history().execute(
-                AddVariable(Variable(name=name, counter=Counter()), "Add counter")
-            )
-        except EditError as error:
-            ui.notify(str(error), type="negative")
 
     def _include_fonts_fields(self) -> None:
         """The option to save the label's fonts in the file, and what it leaves out."""

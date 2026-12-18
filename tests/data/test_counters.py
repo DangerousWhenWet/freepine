@@ -82,9 +82,10 @@ def widget(user: User, marker: str):
 
 
 @pytest.mark.usefixtures("blank")
-async def test_add_and_set_a_counter_in_the_label_panel():
+async def test_add_and_set_a_counter_in_the_data_panel():
     async with user_simulation(root=app.root) as user:
         await user.open("/")
+        user.find(marker="tab-data").click()
         user.find(marker="add-counter").click()
         await user.should_see(marker="field-0-start")
         document = app._current_session().document
