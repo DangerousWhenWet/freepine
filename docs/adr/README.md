@@ -31,3 +31,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0018](0018-undo-history-and-recovery.md) | Undo history limits, typing steps and crash recovery | Accepted |
 | [0019](0019-shapes-and-stacking-controls.md) | Shape options and stacking controls | Accepted |
 | [0020](0020-images-and-svg-drawing.md) | Images and SVG drawing | Accepted |
+| [0021](0021-printer-profiles.md) | Printer profiles: printable area and calibration | Accepted |
