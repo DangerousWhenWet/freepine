@@ -27,6 +27,7 @@ Color = Annotated[str, Field(pattern=r"^#[0-9a-f]{6}$")]
 Weight = Annotated[int, Field(ge=1, le=1000)]
 Id = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+Opacity = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 
 ASSET_TYPES: dict[str, str] = {
     "image/png": "png",
@@ -184,6 +185,67 @@ class ImageElement(ElementBase):
     asset: Sha256
 
 
+class Hatch(Model):
+    """A vector fill pattern, anchored at the element's origin (ADR-0019).
+
+    `lines` and `cross` use `angle` (degrees clockwise from the x axis); `cross` adds the
+    lines at a right angle. `spacing` is the distance between lines or dot centres;
+    `width` is the line width or the dot diameter.
+    """
+
+    pattern: Literal["lines", "cross", "dots"] = "lines"
+    angle: Degrees = 45.0
+    spacing: Annotated[float, Field(ge=0.2, le=100, allow_inf_nan=False)] = 1.0
+    width: Annotated[float, Field(gt=0, le=100, allow_inf_nan=False)] = 0.2
+
+
+class Fill(Model):
+    kind: Literal["none", "solid", "hatch"] = "none"
+    color: Color = "#000000"
+    opacity: Opacity = 1.0
+    hatch: Hatch = Field(default_factory=Hatch)
+
+
+class Stroke(Model):
+    """A shape's outline. A width of 0 draws no outline."""
+
+    width: Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)] = 0.3
+    color: Color = "#000000"
+    opacity: Opacity = 1.0
+    pattern: Literal["solid", "dashed", "dotted"] = "solid"
+
+
+class ShapeElement(ElementBase):
+    """A closed shape that fits its box. The stroke lies inside the box (ADR-0019).
+
+    `corner_radius` applies to rectangles, `sides` to regular polygons.
+    """
+
+    type: Literal["shape"] = "shape"
+    shape: Literal["rectangle", "ellipse", "polygon"]
+    width: PositiveMm
+    height: PositiveMm
+    corner_radius: Annotated[float, Field(ge=0, allow_inf_nan=False)] = 0.0
+    sides: Annotated[int, Field(ge=3, le=12)] = 6
+    fill: Fill = Field(default_factory=Fill)
+    stroke: Stroke = Field(default_factory=Stroke)
+
+
+class LineElement(ElementBase):
+    """A line from the element origin (x, y) to (dx, dy) in its local coordinates.
+
+    The stroke is centred on the line. Arrowheads are `arrow_size` long and as wide.
+    """
+
+    type: Literal["line"] = "line"
+    dx: Mm = 10.0
+    dy: Mm = 0.0
+    stroke: Stroke = Field(default_factory=Stroke)
+    start_arrow: bool = False
+    end_arrow: bool = False
+    arrow_size: Annotated[float, Field(gt=0, le=100, allow_inf_nan=False)] = 2.0
+
+
 class GroupElement(ElementBase):
     """Children in stacking order, back to front."""
 
@@ -192,7 +254,7 @@ class GroupElement(ElementBase):
 
 
 Element = Annotated[
-    TextElement | BarcodeElement | ImageElement | GroupElement,
+    TextElement | BarcodeElement | ImageElement | ShapeElement | LineElement | GroupElement,
     Field(discriminator="type"),
 ]
 GroupElement.model_rebuild()

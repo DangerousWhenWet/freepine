@@ -8,6 +8,7 @@ while the user types. Changes from one field while it has focus merge into one u
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable
 from typing import Any
@@ -20,6 +21,8 @@ from open_label.document.model import (
     GroupElement,
     ImageElement,
     LabelDocument,
+    LineElement,
+    ShapeElement,
     TextElement,
     VariablePart,
     VariableRun,
@@ -91,6 +94,8 @@ class PropertiesPanel:
             parts = tuple(r.type for r in element.runs)
         elif isinstance(element, BarcodeElement):
             parts = (element.symbology, *(p.type for p in element.data))
+        elif isinstance(element, ShapeElement):
+            parts = (element.shape, element.fill.kind, element.fill.hatch.pattern)
         return (element.id, element.type, parts, variables)
 
     def refresh(self) -> None:
@@ -201,6 +206,8 @@ class PropertiesPanel:
             "barcode": SYMBOLOGY_NAMES.get(getattr(element, "symbology", ""), "Barcode"),
             "group": "Group",
             "image": "Image",
+            "shape": getattr(element, "shape", "").capitalize(),
+            "line": "Line",
         }.get(element.type, element.type)
         ui.label(kind).classes("text-sm font-medium").mark("prop-kind")
         name = ui.input("Name").props("dense clearable").classes("w-full").mark("prop-name")
@@ -209,19 +216,27 @@ class PropertiesPanel:
             lambda: self.element().name or "",
             lambda v: self._set("Rename", name=(v or "").strip() or None),
         )
-        with ui.row().classes("w-full no-wrap gap-2"):
-            self._number("X", "x")
-            self._number("Y", "y")
-        if isinstance(element, TextElement | ImageElement):
+        if isinstance(element, LineElement):
+            self._line_points()
+        else:
+            with ui.row().classes("w-full no-wrap gap-2"):
+                self._number("X", "x")
+                self._number("Y", "y")
+        if isinstance(element, TextElement | ImageElement | ShapeElement):
             with ui.row().classes("w-full no-wrap gap-2"):
                 self._number("Width", "width", minimum=0.01)
                 self._number("Height", "height", minimum=0.01)
         elif isinstance(element, BarcodeElement):
             size = ui.label().classes("text-xs text-grey-7").mark("prop-size")
             self._fields.append((_TextProxy(size), self._barcode_size))
-        self._number("Rotation", "rotation", suffix="°", step=1, decimals=1)
+        if not isinstance(element, LineElement):  # a line turns with its end points
+            self._number("Rotation", "rotation", suffix="°", step=1, decimals=1)
 
-        if isinstance(element, TextElement):
+        if isinstance(element, ShapeElement):
+            self._shape_fields(element)
+        elif isinstance(element, LineElement):
+            self._line_fields()
+        elif isinstance(element, TextElement):
             self._text_fields(element)
         elif isinstance(element, BarcodeElement):
             self._barcode_fields(element)
@@ -439,6 +454,195 @@ class PropertiesPanel:
                 self._attr("allow_rectangle"),
                 lambda v: self._set("Change symbol shape", allow_rectangle=v),
             )
+
+    # ---- shapes and lines
+
+    def _number_field(
+        self,
+        label: str,
+        marker: str,
+        get: Callable[[], Any],
+        make: Callable[[Any], Command],
+        suffix: str = "mm",
+        step: float = 0.1,
+        decimals: int = 2,
+        minimum: float | None = None,
+        maximum: float | None = None,
+    ) -> ui.number:
+        widget = ui.number(label, step=step, min=minimum, max=maximum, format=f"%.{decimals}f")
+        widget.props(f'dense suffix="{suffix}"').classes("flex-1 min-w-0").mark(marker)
+        return self._field(widget, get, make)
+
+    def _set_paint(self, part: str, label: str, **changes: Any) -> Command:
+        """Change fields of the element's fill or stroke."""
+        value = {**getattr(self.element(), part).model_dump(), **changes}
+        return self._set(label, **{part: value})
+
+    def _set_hatch(self, **changes: Any) -> Command:
+        fill = self.element().fill.model_dump()
+        fill["hatch"] = {**fill["hatch"], **changes}
+        return self._set("Change fill", fill=fill)
+
+    def _paint(self, part: str, name: str) -> Callable[[], Any]:
+        return lambda: getattr(getattr(self.element(), part), name)
+
+    def _percent(self, part: str) -> ui.number:
+        return self._number_field(
+            "Opacity",
+            f"prop-{part}-opacity",
+            lambda: round(getattr(self.element(), part).opacity * 100),
+            lambda v: self._set_paint(part, f"Change {part}", opacity=round(v / 100, 4)),
+            suffix="%",
+            step=5,
+            decimals=0,
+            minimum=0,
+            maximum=100,
+        )
+
+    def _color(self, part: str) -> None:
+        color = ui.color_input("Color").props("dense").classes("flex-1 min-w-0")
+        color.mark(f"prop-{part}-color")
+        self._field(
+            color,
+            self._paint(part, "color"),
+            lambda v: self._set_paint(part, f"Change {part}", color=v.lower()),
+        )
+
+    def _shape_fields(self, element: ShapeElement) -> None:
+        if element.shape == "rectangle":
+            self._number("Corner radius", "corner_radius", minimum=0)
+        elif element.shape == "polygon":
+            sides = ui.number("Sides", step=1, min=3, max=12, format="%d")
+            sides.props("dense").classes("w-full").mark("prop-sides")
+            self._field(
+                sides, self._attr("sides"), lambda v: self._set("Change sides", sides=int(v))
+            )
+
+        ui.separator()
+        ui.label("Fill").classes("text-sm font-medium")
+        kind = ui.toggle({"none": "None", "solid": "Solid", "hatch": "Hatch"})
+        kind.props("dense no-caps size=sm").mark("prop-fill-kind")
+        self._field(
+            kind,
+            self._paint("fill", "kind"),
+            lambda v: self._set_paint("fill", "Change fill", kind=v),
+        )
+        if element.fill.kind != "none":
+            with ui.row().classes("w-full no-wrap gap-2"):
+                self._color("fill")
+                self._percent("fill")
+        if element.fill.kind == "hatch":
+            pattern = ui.toggle({"lines": "Lines", "cross": "Cross", "dots": "Dots"})
+            pattern.props("dense no-caps size=sm").mark("prop-hatch-pattern")
+            self._field(
+                pattern,
+                lambda: self.element().fill.hatch.pattern,
+                lambda v: self._set_hatch(pattern=v),
+            )
+            with ui.row().classes("w-full no-wrap gap-2"):
+                hatch = lambda name: lambda: getattr(self.element().fill.hatch, name)  # noqa: E731
+                self._number_field(
+                    "Spacing",
+                    "prop-hatch-spacing",
+                    hatch("spacing"),
+                    lambda v: self._set_hatch(spacing=v),
+                    minimum=0.2,
+                )
+                self._number_field(
+                    "Dot size" if element.fill.hatch.pattern == "dots" else "Line width",
+                    "prop-hatch-width",
+                    hatch("width"),
+                    lambda v: self._set_hatch(width=v),
+                    step=0.05,
+                    minimum=0.01,
+                )
+            if element.fill.hatch.pattern != "dots":
+                self._number_field(
+                    "Angle",
+                    "prop-hatch-angle",
+                    hatch("angle"),
+                    lambda v: self._set_hatch(angle=v),
+                    suffix="°",
+                    step=15,
+                    decimals=0,
+                )
+        self._stroke_fields("Outline")
+
+    def _stroke_fields(self, title: str) -> None:
+        ui.separator()
+        ui.label(title).classes("text-sm font-medium")
+        with ui.row().classes("w-full no-wrap gap-2"):
+            self._number_field(
+                "Width",
+                "prop-stroke-width",
+                self._paint("stroke", "width"),
+                lambda v: self._set_paint("stroke", "Change outline", width=v),
+                step=0.05,
+                minimum=0,
+            )
+            self._percent("stroke")
+        self._color("stroke")
+        pattern = ui.toggle({"solid": "Solid", "dashed": "Dashed", "dotted": "Dotted"})
+        pattern.props("dense no-caps size=sm").mark("prop-stroke-pattern")
+        self._field(
+            pattern,
+            self._paint("stroke", "pattern"),
+            lambda v: self._set_paint("stroke", "Change outline", pattern=v),
+        )
+
+    def _line_end(self) -> tuple[float, float]:
+        line = self.element()
+        angle = math.radians(line.rotation)
+        cos, sin = math.cos(angle), math.sin(angle)
+        return line.x + line.dx * cos - line.dy * sin, line.y + line.dx * sin + line.dy * cos
+
+    def _move_line_point(self, which: str, axis: int, value: float) -> Command:
+        """Move the start or end point in the parent's coordinates. The other stays."""
+        line = self.element()
+        start, end = [line.x, line.y], list(self._line_end())
+        (start if which == "start" else end)[axis] = value
+        angle = math.radians(line.rotation)
+        cos, sin = math.cos(angle), math.sin(angle)
+        vx, vy = end[0] - start[0], end[1] - start[1]
+        return self._set(
+            "Move end point",
+            x=round(start[0], 4),
+            y=round(start[1], 4),
+            dx=round(vx * cos + vy * sin, 4),
+            dy=round(-vx * sin + vy * cos, 4),
+        )
+
+    def _line_points(self) -> None:
+        for which, title in (("start", "Start"), ("end", "End")):
+            with ui.row().classes("w-full no-wrap gap-2"):
+                for axis, name in enumerate("XY"):
+
+                    def get(which: str = which, axis: int = axis) -> float:
+                        line = self.element()
+                        return round(
+                            ([line.x, line.y] if which == "start" else self._line_end())[axis], 4
+                        )
+
+                    self._number_field(
+                        f"{title} {name}",
+                        f"prop-{which}-{name.lower()}",
+                        get,
+                        lambda v, which=which, axis=axis: self._move_line_point(which, axis, v),
+                    )
+
+    def _line_fields(self) -> None:
+        self._stroke_fields("Stroke")
+        ui.separator()
+        ui.label("Arrowheads").classes("text-sm font-medium")
+        with ui.row().classes("w-full no-wrap gap-2 items-center"):
+            for name, text in (("start_arrow", "Start"), ("end_arrow", "End")):
+                box = ui.checkbox(text).props("dense").mark(f"prop-{name}")
+                self._field(
+                    box,
+                    self._attr(name),
+                    lambda v, name=name: self._set("Change arrowheads", **{name: v}),
+                )
+            self._number("Size", "arrow_size", step=0.5, minimum=0.1)
 
     def _parts(self, element: BarcodeElement) -> None:
         variables = {v.id: v.name for v in self.document().variables}
