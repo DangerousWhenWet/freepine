@@ -222,3 +222,43 @@ def test_added_element_is_selected_on_the_canvas(serve, example, run_steps):
     (state,) = results
     assert state["selected"] == [state["added"]]
     assert state["handles"] == [state["added"]]
+
+
+def test_resizing_a_group_resizes_its_children(serve, run_steps, tmp_path):
+    def text(id: str, x: float) -> TextElement:
+        return TextElement(id=id, x=x, width=10, height=5, runs=[LiteralRun(text=id)])
+
+    document = LabelDocument(
+        label=LabelSize(width=40, height=20),
+        elements=[GroupElement(id="g", x=5, y=5, children=[text("t1", 0), text("t2", 12)])],
+    )
+    path = tmp_path / "group.olabel"
+    container.save(container.DocumentPackage(document), path)
+    results = run_steps(
+        serve(path),
+        [
+            step(
+                "g",
+                """
+                const z = canvas.labelBox().zoom;
+                const p = canvas.stagePoint("t1", 5, 2.5);
+                await canvas.pointerDrag(p, p, 1);
+                const a = canvas.anchorPoint("middle-right");
+                await canvas.pointerDrag(a, {x: a.x + 11 * z, y: a.y});
+                const g = await until((g) => Math.abs(g.children[1].x - 12) > 0.01);
+                return {
+                  group: [g.x, g.y],
+                  children: g.children.map((c) => [c.x, c.w, c.h]),
+                  handles: canvas.tr.nodes().map((n) => [n.id(), n.scaleX()]),
+                };
+                """,
+            ),
+        ],
+    )
+    (state,) = results
+    assert state["group"] == [5, 5]
+    (x1, w1, h1), (x2, w2, h2) = state["children"]
+    scale = 33 / 22  # the group was 22 mm wide and got 11 mm wider
+    assert x1 == 0 and abs(w1 - 10 * scale) < 0.1 and h1 == 5
+    assert abs(x2 - 12 * scale) < 0.1 and abs(w2 - 10 * scale) < 0.1 and h2 == 5
+    assert state["handles"] == [["g", 1]]  # the group itself keeps scale 1
