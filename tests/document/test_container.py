@@ -1,0 +1,181 @@
+import io
+import os
+import zipfile
+
+import pytest
+
+from open_label.document import DocumentError, container, load, save
+from open_label.document.container import MIMETYPE, from_bytes, to_bytes
+
+
+def entries(data: bytes) -> list[zipfile.ZipInfo]:
+    return zipfile.ZipFile(io.BytesIO(data)).infolist()
+
+
+def rezip(data: bytes, change=None, add=(), first=None) -> bytes:
+    """Copy a container, optionally changing or adding entries."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as src, zipfile.ZipFile(out, "w") as dst:
+        if first is not None:
+            dst.writestr(*first)
+        for info in src.infolist():
+            content = src.read(info)
+            if change:
+                result = change(info.filename, content)
+                if result is None:
+                    continue
+                content = result
+            dst.writestr(info.filename, content)
+        for name, content in add:
+            dst.writestr(name, content)
+    return out.getvalue()
+
+
+def test_save_and_load_round_trip(tmp_path, package):
+    path = tmp_path / "label.olabel"
+    save(package, path)
+    loaded = load(path)
+    assert loaded.document == package.document
+    assert loaded.assets == package.assets
+
+
+def test_layout_of_the_zip(package):
+    infos = entries(to_bytes(package, thumbnail=b"png"))
+    names = [i.filename for i in infos]
+    asset = package.document.assets[0]
+    assert names == ["mimetype", "document.json", f"assets/{asset.sha256}.png", "thumbnail.png"]
+    assert infos[0].compress_type == zipfile.ZIP_STORED
+    assert zipfile.ZipFile(io.BytesIO(to_bytes(package))).read("mimetype") == MIMETYPE
+
+
+def test_same_document_gives_same_bytes(package):
+    first = to_bytes(package)
+    assert to_bytes(from_bytes(first)) == first
+
+
+def test_asset_is_stored_once(package):
+    data = package.assets[package.document.assets[0].sha256]
+    again = package.add_asset(data, "image/png", "copy.png")
+    assert again is package.document.assets[0]
+    assert len(package.document.assets) == 1
+
+
+def test_thumbnail_and_unknown_entries_are_ignored_and_dropped(package):
+    data = rezip(to_bytes(package, thumbnail=b"x"), add=[("extra/notes.txt", b"hi")])
+    loaded = from_bytes(data)
+    assert loaded.document == package.document
+    names = [i.filename for i in entries(to_bytes(loaded))]
+    assert "extra/notes.txt" not in names
+    assert "thumbnail.png" not in names
+
+
+def test_save_replaces_the_file_atomically(tmp_path, package, monkeypatch):
+    path = tmp_path / "label.olabel"
+    save(package, path)
+    os.chmod(path, 0o600)
+    before = path.read_bytes()
+
+    def fail(*args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(container.os, "replace", fail)
+    package.document.label.width = 99
+    with pytest.raises(OSError, match="disk full"):
+        save(package, path)
+    assert path.read_bytes() == before
+    assert os.listdir(tmp_path) == ["label.olabel"]  # no temporary file left
+
+    monkeypatch.undo()
+    save(package, path)
+    assert load(path).document.label.width == 99
+    assert os.stat(path).st_mode & 0o777 == 0o600  # permissions kept
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_new_file_gets_the_mode_for_the_umask(tmp_path, package):
+    umask = os.umask(0o022)
+    try:
+        save(package, tmp_path / "new.olabel")
+    finally:
+        os.umask(umask)
+    assert os.stat(tmp_path / "new.olabel").st_mode & 0o777 == 0o644
+
+
+def test_invalid_document_is_not_saved(tmp_path, package):
+    path = tmp_path / "label.olabel"
+    package.document.elements.append(package.document.elements[0])
+    with pytest.raises(ValueError, match="duplicate ID"):
+        save(package, path)
+    assert not path.exists()
+
+
+def test_missing_asset_data_is_not_saved(package):
+    package.assets.clear()
+    with pytest.raises(DocumentError, match="missing"):
+        to_bytes(package)
+
+
+def test_wrong_asset_data_is_not_saved(package):
+    package.assets[package.document.assets[0].sha256] = b"other"
+    with pytest.raises(DocumentError, match="does not match"):
+        to_bytes(package)
+
+
+def bad(package, **kwargs):
+    return rezip(to_bytes(package), **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("make", "message"),
+    [
+        (lambda p: b"not a zip", "not a ZIP"),
+        (lambda p: bad(p, change=lambda n, c: None if n == "mimetype" else c), "no mimetype"),
+        (
+            lambda p: bad(p, change=lambda n, c: b"text/plain" if n == "mimetype" else c),
+            "wrong mimetype",
+        ),
+        (lambda p: bad(p, change=lambda n, c: None if n == "document.json" else c), "no document"),
+        (lambda p: bad(p, add=[("../evil.txt", b"x")]), "unsafe entry name"),
+        (lambda p: bad(p, add=[("/etc/evil", b"x")]), "unsafe entry name"),
+        (lambda p: bad(p, add=[("C:/evil", b"x")]), "unsafe entry name"),
+        (lambda p: bad(p, add=[("a\\b", b"x")]), "unsafe entry name"),
+        (lambda p: bad(p, change=lambda n, c: b"x" if n.startswith("assets/") else c), "damaged"),
+        (
+            lambda p: bad(p, change=lambda n, c: None if n.startswith("assets/") else c),
+            "missing from the file",
+        ),
+        (lambda p: bad(p, change=lambda n, c: b"{" if n == "document.json" else c), "not valid"),
+    ],
+)
+def test_bad_files_are_refused(package, make, message):
+    with pytest.raises(DocumentError, match=message):
+        from_bytes(make(package))
+
+
+def test_duplicate_entries_are_refused(package):
+    with pytest.warns(UserWarning, match="Duplicate name"):
+        data = bad(package, add=[("document.json", b"{}")])
+    with pytest.raises(DocumentError, match="duplicate"):
+        from_bytes(data)
+
+
+def test_limits(package, monkeypatch):
+    data = to_bytes(package)
+    monkeypatch.setattr(container, "MAX_ENTRIES", 2)
+    with pytest.raises(DocumentError, match="too many entries"):
+        from_bytes(data)
+    monkeypatch.undo()
+    monkeypatch.setattr(container, "MAX_DOCUMENT_BYTES", 100)
+    with pytest.raises(DocumentError, match="too large"):
+        from_bytes(data)
+    monkeypatch.undo()
+    monkeypatch.setattr(container, "MAX_TOTAL_BYTES", 100)
+    with pytest.raises(DocumentError, match="too large"):
+        from_bytes(data)
+
+
+def test_compression_bomb_is_stopped_by_the_size_limit(package, monkeypatch):
+    big = bad(package, add=[(f"assets/{'0' * 64}.png", b"\0" * 10_000_000)])
+    monkeypatch.setattr(container, "MAX_ASSET_BYTES", 1_000_000)
+    with pytest.raises(DocumentError, match="too large"):
+        from_bytes(big)

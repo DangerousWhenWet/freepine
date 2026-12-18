@@ -13,6 +13,7 @@ authors = [{ name = "Jeremy Bechen" }]
 dynamic = ["version"]
 dependencies = [
     "nicegui>=4.2",
+    "pydantic>=2.10",
     "pywebview>=6.2",
     # Qt backend for pywebview on Linux. PySide6 (LGPL), not PyQt6 (GPL).
     "pywebview[pyside6]>=6.2; sys_platform == 'linux'",

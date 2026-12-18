@@ -1,0 +1,277 @@
+"""The label document model (ADR-0015, format version 1).
+
+Units: millimetres for lengths, degrees for angles, points for font sizes.
+Geometry is parent-relative. An element's transform maps its local coordinates to its
+parent: translate by (x, y), then rotate by `rotation` degrees clockwise about the local
+origin, which is the element's top-left corner. Groups have no size and no scale (ADR-0013).
+
+The model holds no canvas objects, OS handles or live connections.
+"""
+
+from __future__ import annotations
+
+import secrets
+from collections.abc import Iterator
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+FORMAT = "open-label"
+FORMAT_VERSION = 1
+
+Mm = Annotated[float, Field(allow_inf_nan=False)]
+PositiveMm = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+Degrees = Annotated[float, Field(allow_inf_nan=False)]
+Points = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+Color = Annotated[str, Field(pattern=r"^#[0-9a-f]{6}$")]
+Weight = Annotated[int, Field(ge=1, le=1000)]
+Id = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
+Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+ASSET_TYPES: dict[str, str] = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/svg+xml": "svg",
+    "font/ttf": "ttf",
+    "font/otf": "otf",
+}
+
+
+def new_id() -> str:
+    """Return a new random element, variable or source ID."""
+    return secrets.token_hex(6)
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# ---------------------------------------------------------------- data
+
+
+class CsvSource(Model):
+    """A CSV file. The path is relative to the document when possible."""
+
+    type: Literal["csv"] = "csv"
+    id: Id = Field(default_factory=new_id)
+    name: str
+    path: str
+    absolute_path: str | None = None
+    encoding: str = "utf-8"
+    delimiter: Annotated[str, Field(min_length=1, max_length=1)] = ","
+    has_header: bool = True
+
+
+Source = Annotated[CsvSource, Field(discriminator="type")]
+
+
+class Variable(Model):
+    """A named value. Bound to a source column, or a fixed value when it has no source."""
+
+    id: Id = Field(default_factory=new_id)
+    name: Annotated[str, Field(min_length=1)]
+    source: Id | None = None
+    column: str | None = None
+    provisional: str = ""
+
+    @model_validator(mode="after")
+    def _column_needs_source(self) -> Variable:
+        if (self.source is None) != (self.column is None):
+            raise ValueError("source and column must be set together")
+        return self
+
+
+# ---------------------------------------------------------------- text
+
+
+class TextStyle(Model):
+    """The base character style of a text element."""
+
+    family: Annotated[str, Field(min_length=1)] = "sans-serif"
+    size: Points = 10.0
+    weight: Weight = 400
+    italic: bool = False
+    color: Color = "#000000"
+
+
+class StyleOverride(Model):
+    """Per-run changes to the element style. A missing field inherits."""
+
+    family: Annotated[str, Field(min_length=1)] | None = None
+    size: Points | None = None
+    weight: Weight | None = None
+    italic: bool | None = None
+    color: Color | None = None
+
+
+class LiteralRun(Model):
+    type: Literal["literal"] = "literal"
+    text: str
+    style: StyleOverride | None = None
+
+
+class VariableRun(Model):
+    """A reference to a variable. It shows the variable's current value."""
+
+    type: Literal["variable"] = "variable"
+    variable: Id
+    style: StyleOverride | None = None
+
+
+Run = Annotated[LiteralRun | VariableRun, Field(discriminator="type")]
+
+
+class LiteralPart(Model):
+    type: Literal["literal"] = "literal"
+    text: str
+
+
+class VariablePart(Model):
+    type: Literal["variable"] = "variable"
+    variable: Id
+
+
+Part = Annotated[LiteralPart | VariablePart, Field(discriminator="type")]
+
+
+# ---------------------------------------------------------------- elements
+
+
+class ElementBase(Model):
+    type: str
+    id: Id = Field(default_factory=new_id)
+    name: str | None = None
+    x: Mm = 0.0
+    y: Mm = 0.0
+    rotation: Degrees = 0.0
+
+
+class TextElement(ElementBase):
+    """A text box. Runs share baselines and wrap together."""
+
+    type: Literal["text"] = "text"
+    width: PositiveMm
+    height: PositiveMm
+    style: TextStyle = Field(default_factory=TextStyle)
+    align: Literal["left", "center", "right"] = "left"
+    vertical_align: Literal["top", "middle", "bottom"] = "top"
+    wrap: bool = True
+    runs: list[Run] = Field(default_factory=list)
+
+
+class BarcodeElement(ElementBase):
+    """A barcode. Its size follows from the data, the module size and the quiet zone."""
+
+    type: Literal["barcode"] = "barcode"
+    symbology: Annotated[str, Field(pattern=r"^[a-z0-9_]+$")]
+    data: list[Part] = Field(default_factory=list)
+    module_size: PositiveMm = 0.5
+    quiet_zone: Annotated[int, Field(ge=0, le=100)] = 2
+
+
+class ImageElement(ElementBase):
+    """A raster or SVG image stored as an asset."""
+
+    type: Literal["image"] = "image"
+    width: PositiveMm
+    height: PositiveMm
+    asset: Sha256
+
+
+class GroupElement(ElementBase):
+    """Children in stacking order, back to front."""
+
+    type: Literal["group"] = "group"
+    children: list[Element] = Field(default_factory=list)
+
+
+Element = Annotated[
+    TextElement | BarcodeElement | ImageElement | GroupElement,
+    Field(discriminator="type"),
+]
+GroupElement.model_rebuild()
+
+
+# ---------------------------------------------------------------- document
+
+
+class LabelSize(Model):
+    width: PositiveMm
+    height: PositiveMm
+
+
+class Asset(Model):
+    """An asset stored in the document file as `assets/<sha256>.<ext>`."""
+
+    sha256: Sha256
+    media_type: Literal["image/png", "image/jpeg", "image/svg+xml", "font/ttf", "font/otf"]
+    name: str
+
+    @property
+    def entry_name(self) -> str:
+        return f"assets/{self.sha256}.{ASSET_TYPES[self.media_type]}"
+
+
+class LabelDocument(Model):
+    """One label design (ADR-0001)."""
+
+    format: Literal["open-label"] = FORMAT
+    format_version: Literal[1] = FORMAT_VERSION
+    label: LabelSize
+    sources: list[Source] = Field(default_factory=list)
+    variables: list[Variable] = Field(default_factory=list)
+    elements: list[Element] = Field(default_factory=list)
+    assets: list[Asset] = Field(default_factory=list)
+
+    def walk(self) -> Iterator[ElementBase]:
+        """Yield every element, depth first, in stacking order."""
+
+        def visit(elements: list) -> Iterator[ElementBase]:
+            for element in elements:
+                yield element
+                if isinstance(element, GroupElement):
+                    yield from visit(element.children)
+
+        return visit(self.elements)
+
+    def find(self, element_id: str) -> ElementBase | None:
+        return next((e for e in self.walk() if e.id == element_id), None)
+
+    def check(self) -> None:
+        """Check references and ID uniqueness. Raise ValueError on the first problem."""
+        seen: set[str] = set()
+        ids = [s.id for s in self.sources] + [v.id for v in self.variables]
+        ids += [e.id for e in self.walk()]
+        for item_id in ids:
+            if item_id in seen:
+                raise ValueError(f"duplicate ID {item_id!r}")
+            seen.add(item_id)
+
+        source_ids = {s.id for s in self.sources}
+        for variable in self.variables:
+            if variable.source is not None and variable.source not in source_ids:
+                raise ValueError(
+                    f"variable {variable.name!r} refers to unknown source {variable.source!r}"
+                )
+
+        hashes = [a.sha256 for a in self.assets]
+        if len(set(hashes)) != len(hashes):
+            raise ValueError("an asset is listed twice")
+
+        variable_ids = {v.id for v in self.variables}
+        for element in self.walk():
+            refs: list[str] = []
+            if isinstance(element, TextElement):
+                refs = [r.variable for r in element.runs if isinstance(r, VariableRun)]
+            elif isinstance(element, BarcodeElement):
+                refs = [p.variable for p in element.data if isinstance(p, VariablePart)]
+            elif isinstance(element, ImageElement) and element.asset not in hashes:
+                raise ValueError(f"element {element.id!r} refers to an unlisted asset")
+            for ref in refs:
+                if ref not in variable_ids:
+                    raise ValueError(f"element {element.id!r} refers to unknown variable {ref!r}")
+
+    @model_validator(mode="after")
+    def _check(self) -> LabelDocument:
+        self.check()
+        return self

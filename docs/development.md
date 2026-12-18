@@ -41,6 +41,19 @@ restart and gives access to the browser developer tools.
 UI tests use the NiceGUI simulated user (`nicegui.testing.user_simulation`). They
 do not open a window or a browser.
 
+## Change the file format
+
+The format is described in [`file-format.md`](file-format.md). To change the stored
+structure:
+
+1. Increment `FORMAT_VERSION` in `src/open_label/document/model.py`.
+2. Add a migration from the old version to `MIGRATIONS` in `serialize.py`.
+3. Keep the example files in `tests/data/format/`. Add examples of the new version in a
+   new `vN/` folder. Update the `.expected.json` files of all versions to the new output.
+4. Update `docs/file-format.md`.
+
+Never change or delete an old `.olabel` example: it shows that old files still open.
+
 ## Run the checks
 
 Run all checks before you open a pull request:
@@ -64,6 +77,8 @@ To fix lint and format problems automatically:
 | --- | --- |
 | `src/open_label/` | Application package |
 | `src/open_label/app.py` | NiceGUI page and window startup |
+| `src/open_label/document/` | Document model, canonical JSON, `.olabel` files, migrations |
 | `tests/` | pytest tests |
+| `tests/data/format/vN/` | Example files of each format version, for migration tests |
 | `docs/adr/` | Architecture decision records |
 | `docs/handoff/` | Frozen notes from the first design interview |
