@@ -48,6 +48,12 @@ are skipped on Windows, because PySide6 is installed on Linux only.
 The `open-label` command does the same after installation. To open a document, give
 its path, for example `open-label examples/part-label.olabel`.
 
+The examples, built by `examples/build_examples.py`:
+
+- `part-label.olabel`: the vertical-slice label on 12 mm tape.
+- `part-label-24mm.olabel`: the same label on 24 mm tape, inside the printable band of the
+  PT-D600 on Linux. Use it for test prints.
+
 Both modes listen on 127.0.0.1 only.
 
 The desktop window uses pywebview:

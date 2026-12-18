@@ -70,5 +70,58 @@ def part_label() -> None:
     session.save()
 
 
+def part_label_24mm() -> None:
+    """The vertical-slice label on 24 mm tape, 70 mm long, for test prints on the PT-D600.
+
+    Everything that prints is inside the measured printable band of the PT-D600 on Linux
+    (issue #83: 3.7 to 20.7 mm across the tape). The QR code's quiet zone may lie outside it.
+    """
+    session = DocumentSession.new(Media(kind="tape", width=70, height=24, name="24 mm tape"))
+    session.save(HERE / "part-label-24mm.olabel")
+    parts = session.link_csv(HERE / "parts.csv", name="Parts")
+    parts.id, parts.absolute_path = "parts", None
+    session.refresh()
+    part = session.bind("PartNumber", parts, "PartNumber")
+    part.id = "part-number"
+    description = session.bind("Description", parts, "Description")
+    description.id = "description"
+    module = 4 * 25.4 / 180  # 4 dots at 180 dpi
+    side = (21 + 2 * 4) * module  # QR version 1 with its quiet zone: 16.4 mm
+    session.document.elements += [
+        TextElement(
+            id="part-number-text",
+            x=3,
+            y=5,
+            width=47,
+            height=6.5,
+            style=TextStyle(size=12),
+            runs=[
+                LiteralRun(text="Part Number: ", style=StyleOverride(weight=700)),
+                VariableRun(variable=part.id),
+            ],
+        ),
+        TextElement(
+            id="description-text",
+            x=3,
+            y=12.5,
+            width=47,
+            height=6.5,
+            style=TextStyle(size=11),
+            runs=[VariableRun(variable=description.id)],
+        ),
+        BarcodeElement(
+            id="part-number-qr",
+            x=round(70 - 1.5 - side, 2),
+            y=round((24 - side) / 2, 2),
+            symbology="qr",
+            data=[VariablePart(variable=part.id)],
+            module_size=round(module, 4),
+            quiet_zone=4,
+        ),
+    ]
+    session.save()
+
+
 if __name__ == "__main__":
     part_label()
+    part_label_24mm()
