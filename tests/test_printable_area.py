@@ -59,11 +59,8 @@ async def test_show_the_printable_area_and_choose_the_printer(printing):
     printing._profile = dict(margin_left=0, margin_top=3.7, margin_right=0, margin_bottom=3.3)
     async with user_simulation(root=app.root) as user:
         await user.open("/")
-        assert printable(user) is None  # off by default
+        assert printable(user)["sides"] == [False, True, False, True]  # on by default
         user.find(marker="printable").click()
-        user.find(marker="printable-toggle").click()
-        assert printable(user)["sides"] == [False, True, False, True]
-        assert PrintSettings().show_printable
         await user.should_see(marker="printable-printer-PT-D600")  # the default is chosen
 
         printing._profile = None  # Office: the printable area is not known
@@ -82,8 +79,24 @@ async def test_show_the_printable_area_and_choose_the_printer(printing):
         assert not PrintSettings().show_printable
 
 
+async def test_turned_off_it_stays_off(printing):
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    printing._profile = dict(margin_left=0, margin_top=3.7, margin_right=0, margin_bottom=3.3)
+    PrintSettings().set_show_printable(False)
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        assert printable(user) is None
+        user.find(marker="printable-printer-PT-D600").click()  # choosing a printer turns it on
+        assert printable(user) is not None
+
+
+def test_a_settings_file_from_before_keeps_the_default(tmp_path):
+    path = tmp_path / "print-settings.json"
+    path.write_text('{"last_printer": {"tape 24 mm": "PT-D600"}}')
+    assert PrintSettings(path).show_printable
+
+
 async def test_without_printers_nothing_is_shown(printing):
-    PrintSettings().set_show_printable(True)
     async with user_simulation(root=app.root) as user:
         await user.open("/")
         assert printable(user) is None
