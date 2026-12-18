@@ -52,6 +52,19 @@ def include_refusal(flags: int) -> str | None:
     return "its licence does not permit embedding"
 
 
+def pdf_refusal(flags: int) -> str | None:
+    """Why a face with these fsType flags cannot be embedded as a subset in a PDF, or
+    None. Such text is drawn as outlines (ADR-0024)."""
+    if flags & BITMAP_ONLY:
+        return "its licence permits embedding bitmaps only"
+    if flags & NO_SUBSETTING:
+        return "its licence does not permit subsets"
+    usage = flags & 0x000F
+    if usage == 0 or usage & (EDITABLE | PREVIEW_PRINT):
+        return None
+    return "its licence does not permit embedding"
+
+
 def _tag(name: str) -> int:
     return int.from_bytes(name.encode("latin-1"), "big")
 
