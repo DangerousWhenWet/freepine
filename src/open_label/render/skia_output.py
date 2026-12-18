@@ -148,21 +148,39 @@ def draw(canvas: skia.Canvas, scene: Scene, fonts: FontLibrary, antialias: bool 
 def to_pdf(scenes: Scene | Sequence[Scene], fonts: FontLibrary) -> bytes:
     """A PDF with one page per scene, each exactly the size of its label.
 
-    Text stays text, with embedded font subsets. Skia rounds page sizes to whole points,
-    so each label is drawn at the bottom-left of a page rounded up, and the MediaBox is
-    then set to the exact label size, with its origin at (0, 0).
+    Text stays text, with embedded font subsets.
     """
     if isinstance(scenes, Scene):
         scenes = [scenes]
+    return pages_to_pdf([(s.width, s.height, s, IDENTITY) for s in scenes], fonts)
+
+
+IDENTITY = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+
+
+def pages_to_pdf(
+    pages: Sequence[tuple[float, float, Scene, Sequence[float]]], fonts: FontLibrary
+) -> bytes:
+    """A PDF with one page per entry: (page width, page height, scene, transform).
+
+    Sizes are in mm. The transform maps the scene's mm to the page's mm, both with the
+    origin at the top left (Skia matrix values: scale_x, skew_x, trans_x, skew_y, scale_y,
+    trans_y). The page clips what falls outside it.
+
+    Skia rounds page sizes to whole points, so each page is drawn at the bottom-left of a
+    page rounded up, and the MediaBox is then set to the exact size, origin (0, 0).
+    """
     stream = skia.DynamicMemoryWStream()
     document = skia.PDF.MakeDocument(stream, skia.PDF.Metadata({"Creator": "OpenLabel"}))
     boxes = []
-    for scene in scenes:
-        width, height = scene.width * MM_TO_PT, scene.height * MM_TO_PT
-        page_width, page_height = math.ceil(width), math.ceil(height)
-        canvas = document.beginPage(page_width, page_height)
-        canvas.translate(0, page_height - height)  # the label at the bottom-left corner
+    for page_w, page_h, scene, transform in pages:
+        width, height = page_w * MM_TO_PT, page_h * MM_TO_PT
+        rounded_w, rounded_h = math.ceil(width), math.ceil(height)
+        canvas = document.beginPage(rounded_w, rounded_h)
+        canvas.translate(0, rounded_h - height)  # the page at the bottom-left corner
         canvas.scale(MM_TO_PT, MM_TO_PT)
+        canvas.clipRect(skia.Rect.MakeWH(page_w, page_h))
+        canvas.concat(skia.Matrix.MakeAll(*transform, 0, 0, 1))
         draw(canvas, scene, fonts)
         document.endPage()
         boxes.append((0, 0, width, height))

@@ -5,15 +5,15 @@
       "platform": "linux",
       "model": "PT-D600",
       "driver": "ptouch",
-      "source": "Measured in issue #7, calibration prints 1 to 4, 2026-12-18",
+      "source": "Measured in issues #7 (calibration prints 1 to 4) and #83 (job PT-D600-6), 2026-12-18",
       "media": {
         "tape 24 mm": {
           "margin_left": 0.0,
-          "margin_top": 3.4,
+          "margin_top": 3.7,
           "margin_right": 0.0,
-          "margin_bottom": 3.4,
+          "margin_bottom": 3.3,
           "offset_x": 0.0,
-          "offset_y": -3.4
+          "offset_y": -3.7
         }
       }
     },
