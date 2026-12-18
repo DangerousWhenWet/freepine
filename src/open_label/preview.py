@@ -31,7 +31,7 @@ class PreviewDialog:
         record_count: Callable[[], int],
         current_record: Callable[[], int],
         fonts: FontLibrary,
-        file_stem: str,
+        file_stem: Callable[[], str],
     ) -> None:
         self.scene_for = scene_for
         self.record_count = record_count
@@ -107,7 +107,7 @@ class PreviewDialog:
 
     async def save_pdf(self) -> None:
         data = self.pdf()
-        filename = f"{self.file_stem}.pdf"
+        filename = f"{self.file_stem()}.pdf"
         window = app.native.main_window
         if window is None:  # browser mode
             ui.download.content(data, filename, "application/pdf")
