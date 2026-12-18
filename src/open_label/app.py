@@ -3,20 +3,25 @@
 from __future__ import annotations
 
 import asyncio
+import functools
+import hashlib
 import inspect
 import os
+import re
 import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
 
+from fastapi import Response
 from nicegui import Client, app, background_tasks, context, ui
 
 from open_label import __version__, files, recovery
 from open_label.canvas import LabelCanvas
-from open_label.document.model import GroupElement
+from open_label.document.model import Asset, GroupElement
 from open_label.editing import arrange, elements
 from open_label.editing.commands import (
+    AddAsset,
     Command,
     Compound,
     EditError,
@@ -27,7 +32,8 @@ from open_label.editing.commands import (
 from open_label.files import DocumentFiles, display_name
 from open_label.preview import PreviewDialog
 from open_label.properties import PropertiesPanel
-from open_label.render.scene import Scene, build_scene, canvas_data
+from open_label.render import images
+from open_label.render.scene import IMAGE_ROUTE, Scene, build_scene, canvas_data
 from open_label.session import DocumentSession
 from open_label.text.fonts import default_library
 from open_label.window_guard import UNSAVED_MARK, guard_window
@@ -118,6 +124,32 @@ def _final_recovery() -> None:
 app.on_shutdown(_final_recovery)
 
 
+IMMUTABLE = {"Cache-Control": "max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"}
+
+
+@functools.lru_cache(maxsize=64)
+def _svg_png(sha: str, width: float, height: float) -> bytes:
+    return images.canvas_png(sha, _current_session().package.assets[sha], width, height)
+
+
+@app.get(IMAGE_ROUTE + "/{name}")
+def _image_route(name: str, w: float = 0, h: float = 0) -> Response:
+    """Image bytes for the canvas, by SHA-256: PNG and JPEG as stored, SVG as a PNG drawn
+    by Skia (render/images.py). The browser never gets SVG markup."""
+    match = re.fullmatch(r"([0-9a-f]{64})(\.png)?", name)
+    data = _current_session().package.assets.get(match.group(1)) if match else None
+    if match is None or data is None:
+        return Response(status_code=404)
+    media_type = images.sniff(data)
+    if media_type == "image/svg+xml":
+        if not match.group(2) or not (0 < w <= 10_000 and 0 < h <= 10_000):
+            return Response(status_code=404)
+        return Response(_svg_png(match.group(1), w, h), media_type="image/png", headers=IMMUTABLE)
+    if media_type not in ("image/png", "image/jpeg") or match.group(2):
+        return Response(status_code=404)
+    return Response(data, media_type=media_type, headers=IMMUTABLE)
+
+
 def set_document(path: str | os.PathLike | None) -> None:
     """Choose the document that the page shows. It is opened on first use."""
     global _document_path, _session, _open_error
@@ -185,7 +217,9 @@ class LabelView:
     def scene(self, record: int, dpi: float | None = None) -> Scene:
         """The scene of one record. With `dpi`, barcode modules snap to printer dots."""
         values = self.session.data.values(record)
-        return build_scene(self.session.document, values, self.fonts, dpi)
+        return build_scene(
+            self.session.document, values, self.fonts, dpi, self.session.package.assets
+        )
 
     def problems(self) -> list[str]:
         messages = [self.open_error] if self.open_error else []
@@ -311,6 +345,31 @@ class LabelView:
         label = "Add line" if kind in ("line", "arrow") else "Add shape"
         self._run(lambda: (InsertElement(element, self._parent(), label=label), [element.id]))
 
+    async def add_image(self) -> None:
+        try:
+            picked = await self.files.pick_image()
+        except (OSError, images.ImageError) as error:
+            ui.notify(f"The image cannot be added: {error}", type="negative")
+            return
+        if picked is None:
+            return
+        name, data = picked
+        try:
+            info = images.inspect(data)
+        except images.ImageError as error:
+            ui.notify(f"{name} cannot be added: {error}", type="negative")
+            return
+        sha = hashlib.sha256(data).hexdigest()
+        self.session.package.assets.setdefault(sha, data)  # bytes are kept by hash
+        asset = Asset(sha256=sha, media_type=info.media_type, name=name)
+        element = elements.new_image(self.session.document, sha, info.aspect)
+        self._run(
+            lambda: (
+                Compound([AddAsset(asset), InsertElement(element, self._parent())], "Add image"),
+                [element.id],
+            )
+        )
+
     def delete_selection(self) -> None:
         self._run(lambda: (elements.delete(self.session.document, self.selection), []))
 
@@ -321,7 +380,9 @@ class LabelView:
         global _clip
         if not any(self.session.document.find(i) for i in self.selection):
             return
-        _clip = elements.copy(self.session.document, self.selection, self.session)
+        _clip = elements.copy(
+            self.session.document, self.selection, self.session, self.session.package.assets
+        )
         self.update_tools()
 
     def cut_selection(self) -> None:
@@ -444,6 +505,8 @@ class LabelView:
         if _clip is None:
             return
         clip = _clip
+        for sha, (_asset, data) in clip.assets.items():
+            self.session.package.assets.setdefault(sha, data)  # bytes are kept by hash
         self._run(lambda: elements.paste(self.session.document, clip, self._parent(), self.session))
 
     def canvas_edited(self, changes: list[dict], nudge: bool = False) -> None:
@@ -706,6 +769,7 @@ class LabelView:
             tool("text_fields", "Add text", self.add_text, "add-text")
             tool("qr_code_2", "Add QR Code", lambda: self.add_barcode("qr"), "add-qr")
             tool("grid_on", "Add Data Matrix", lambda: self.add_barcode("datamatrix"), "add-dm")
+            tool("image", "Add image (PNG, JPEG or SVG)", self.add_image, "add-image")
             with (
                 tool("category", "Add shape", lambda: None, "add-shape"),
                 ui.menu().props("auto-close"),
@@ -790,6 +854,7 @@ class LabelView:
                 lambda: self.session.history,
                 lambda: self.last_scene,
                 self.fonts.families,
+                lambda: self.session.package.assets,
             )
             self.properties.build()
 

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from nicegui import ui
@@ -28,6 +28,7 @@ from open_label.document.model import (
     VariableRun,
 )
 from open_label.editing.commands import Command, EditError, History, SetLabelSize, SetProperties
+from open_label.render import images
 from open_label.render.scene import Scene
 
 SYMBOLOGY_NAMES = {"qr": "QR Code", "datamatrix": "Data Matrix"}
@@ -52,8 +53,10 @@ class PropertiesPanel:
         history: Callable[[], History],
         scene: Callable[[], Scene | None],
         families: Callable[[], list[str]],
+        assets: Callable[[], Mapping[str, bytes]] = dict,
     ) -> None:
         self.document = document
+        self.assets = assets
         self.history = history
         self.scene = scene
         self.families = families
@@ -232,7 +235,9 @@ class PropertiesPanel:
         if not isinstance(element, LineElement):  # a line turns with its end points
             self._number("Rotation", "rotation", suffix="°", step=1, decimals=1)
 
-        if isinstance(element, ShapeElement):
+        if isinstance(element, ImageElement):
+            self._image_fields(element)
+        elif isinstance(element, ShapeElement):
             self._shape_fields(element)
         elif isinstance(element, LineElement):
             self._line_fields()
@@ -454,6 +459,46 @@ class PropertiesPanel:
                 self._attr("allow_rectangle"),
                 lambda v: self._set("Change symbol shape", allow_rectangle=v),
             )
+
+    # ---- images
+
+    def _image_info(self, element: ImageElement) -> images.ImageInfo | None:
+        data = self.assets().get(element.asset)
+        try:
+            return images.inspect(data) if data is not None else None
+        except images.ImageError:
+            return None
+
+    def _image_fields(self, element: ImageElement) -> None:
+        entry = next((a for a in self.document().assets if a.sha256 == element.asset), None)
+        info = self._image_info(element)
+        ui.separator()
+        ui.label(entry.name if entry else "Missing image").classes("text-sm font-medium").mark(
+            "prop-image-name"
+        )
+        if info is None:
+            ui.label("The image data is missing or cannot be read.").classes(
+                "text-xs text-negative"
+            )
+            return
+        size = (
+            "SVG"
+            if info.media_type == "image/svg+xml"
+            else f"{info.width:g} \u00d7 {info.height:g} pixels"
+        )
+        ui.label(size).classes("text-xs text-grey-7").mark("prop-image-size")
+
+        def restore() -> None:
+            current = self.element()
+            height = round(current.width / info.aspect, 4)
+            try:
+                self.history().execute(self._set("Restore aspect ratio", height=height))
+            except EditError as error:
+                ui.notify(str(error), type="negative")
+
+        ui.button("Restore aspect ratio", icon="aspect_ratio", on_click=restore).props(
+            "flat dense no-caps"
+        ).mark("prop-image-aspect")
 
     # ---- shapes and lines
 

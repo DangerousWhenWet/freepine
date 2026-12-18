@@ -73,6 +73,9 @@ width or dot diameter). A `stroke` has `width` (0: no outline), `color`, `opacit
 `height`. A line's stroke is centred on the line. An arrowhead is `arrow_size` long and as
 wide.
 
+An `image` fills its `width` and `height`. Its asset is a PNG, JPEG or SVG image. SVG is
+drawn without external resources (ADR-0020).
+
 ### Canonical form
 
 open-label writes the same text for the same document: keys in a fixed order, 2-space

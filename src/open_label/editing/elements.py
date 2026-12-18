@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from open_label.document.model import (
+    Asset,
     BarcodeElement,
     ElementBase,
     Fill,
@@ -23,6 +25,7 @@ from open_label.document.model import (
     new_id,
 )
 from open_label.editing.commands import (
+    AddAsset,
     AddVariable,
     Command,
     Compound,
@@ -97,6 +100,21 @@ def new_shape(document: LabelDocument, kind: str) -> ShapeElement | LineElement:
     )
 
 
+def new_image(document: LabelDocument, asset: str, aspect: float) -> ImageElement:
+    """An image in the middle of the label, as large as fits in 60 % of it."""
+    label = document.label
+    width = min(label.width * 0.6, label.height * 0.6 * aspect)
+    height = width / aspect
+    width, height = round(max(width, 0.1), 2), round(max(height, 0.1), 2)
+    return ImageElement(
+        x=round((label.width - width) / 2, 2),
+        y=round((label.height - height) / 2, 2),
+        width=width,
+        height=height,
+        asset=asset,
+    )
+
+
 def with_new_ids(element: ElementBase) -> ElementBase:
     """A deep copy of an element with new IDs for it and all its children."""
     copy = element.model_copy(deep=True)
@@ -149,22 +167,38 @@ def selected_roots(document: LabelDocument, ids: list[str]) -> list[ElementBase]
 
 @dataclass
 class Clip:
-    """Copied elements and the variables they use. `origin` identifies the document."""
+    """Copied elements, the variables they use, and their images' assets and bytes.
+    `origin` identifies the document."""
 
     elements: list[ElementBase]
     variables: list[Variable]
     origin: object
     pastes: int = field(default=0)
+    assets: dict[str, tuple[Asset, bytes]] = field(default_factory=dict)
 
 
-def copy(document: LabelDocument, ids: list[str], origin: object) -> Clip:
-    """Copy elements in stacking order, with the variables they refer to."""
+def copy(
+    document: LabelDocument,
+    ids: list[str],
+    origin: object,
+    asset_data: Mapping[str, bytes] | None = None,
+) -> Clip:
+    """Copy elements in stacking order, with the variables and image assets they use.
+
+    `asset_data` is the bytes of the document's assets (DocumentPackage.assets).
+    """
     elements = [e.model_copy(deep=True) for e in selected_roots(document, ids)]
     refs: set[str] = set()
     for element in elements:
         refs |= _variable_refs(element)
     variables = [v.model_copy() for v in document.variables if v.id in refs]
-    return Clip(elements, variables, origin)
+    used = {e.asset for root in elements for e in _walk(root) if isinstance(e, ImageElement)}
+    assets = {
+        a.sha256: (a.model_copy(), asset_data[a.sha256])
+        for a in document.assets
+        if a.sha256 in used and asset_data and a.sha256 in asset_data
+    }
+    return Clip(elements, variables, origin, assets=assets)
 
 
 def paste(
@@ -197,6 +231,10 @@ def paste(
             added.source = added.column = None
         mapping[variable.id] = added.id
         commands.append(AddVariable(added))
+    listed = {a.sha256 for a in document.assets}
+    for sha, (asset, _data) in clip.assets.items():
+        if sha not in listed:  # the caller puts the bytes in the package
+            commands.append(AddAsset(asset, label="Paste"))
     ids = []
     for element in clip.elements:
         pasted = with_new_ids(element)

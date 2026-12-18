@@ -14,6 +14,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from open_label.document.model import (
+    Asset,
     ElementBase,
     GroupElement,
     Guides,
@@ -238,6 +239,24 @@ class InsertElement(Command):
     def revert(self, document: LabelDocument) -> None:
         items, index, _ = container_of(document, self.element.id)
         del items[index]
+
+
+@dataclass
+class AddAsset(Command):
+    """List an asset in the document. Its bytes are in the DocumentPackage, by SHA-256."""
+
+    asset: Asset
+    label: str = "Add image"
+    _added: bool = False
+
+    def apply(self, document: LabelDocument) -> None:
+        self._added = all(a.sha256 != self.asset.sha256 for a in document.assets)
+        if self._added:
+            document.assets.append(self.asset.model_copy())
+
+    def revert(self, document: LabelDocument) -> None:
+        if self._added:
+            document.assets[:] = [a for a in document.assets if a.sha256 != self.asset.sha256]
 
 
 @dataclass
