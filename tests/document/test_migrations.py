@@ -39,7 +39,7 @@ def test_newer_version_is_refused_with_the_needed_version():
         from_json(text)
     assert caught.value.version == FORMAT_VERSION + 1
     assert f"format version {FORMAT_VERSION + 1}" in str(caught.value)
-    assert "newer open-label" in str(caught.value)
+    assert "newer OpenLabel" in str(caught.value)
 
 
 def test_migrations_run_in_order(monkeypatch):

@@ -29,8 +29,8 @@ class NewerFormatError(DocumentError):
         self.version = version
         self.supported = supported
         super().__init__(
-            f"This document uses file format version {version}. This version of open-label "
-            f"reads format versions up to {supported}. Install a newer open-label to open it."
+            f"This document uses file format version {version}. This version of OpenLabel "
+            f"reads format versions up to {supported}. Install a newer OpenLabel to open it."
         )
 
 
@@ -58,7 +58,7 @@ def to_json(document: LabelDocument) -> str:
 def migrate(data: dict[str, Any]) -> dict[str, Any]:
     """Bring raw document data of any known older version to the current version."""
     if not isinstance(data, dict) or data.get("format") != FORMAT:
-        raise DocumentError("This is not an open-label document.")
+        raise DocumentError("This is not an OpenLabel document.")
     version = data.get("format_version")
     if type(version) is not int or version < 1:
         raise DocumentError("The document has no valid format version.")

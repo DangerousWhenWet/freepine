@@ -53,8 +53,8 @@ def test_to_json_checks_the_document(package):
     ("text", "message"),
     [
         ("not json", "not valid JSON"),
-        ('{"format": "other", "format_version": 1}', "not an open-label document"),
-        ("[]", "not an open-label document"),
+        ('{"format": "other", "format_version": 1}', "not an OpenLabel document"),
+        ("[]", "not an OpenLabel document"),
         ('{"format": "open-label"}', "no valid format version"),
         ('{"format": "open-label", "format_version": "1"}', "no valid format version"),
         ('{"format": "open-label", "format_version": 1}', "not valid"),
