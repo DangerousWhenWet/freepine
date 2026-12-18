@@ -30,6 +30,7 @@ from open_label.document.model import (
 from open_label.render.geometry import GeometryError, Op, line_ops, shape_ops
 from open_label.text.fonts import OUTLINE_EM, FontLibrary
 from open_label.text.layout import PT_TO_MM, Span, Style, TextLayout, layout
+from open_label.text.missing import missing_in
 
 
 @dataclass
@@ -51,6 +52,8 @@ class Node:
     quiet_zone: int = 0  # modules
     data: str = ""
     error: str | None = None  # why the element cannot be drawn; the editor shows it
+    # Text: (family, family used instead) for each family that is not available (#103)
+    missing: list[tuple[str, str]] = field(default_factory=list)
     ops: list[Op] = field(default_factory=list)  # shapes and lines (geometry.py)
     end: tuple[float, float] | None = None  # a line's end point, local
     image: ImageSource | None = None
@@ -204,7 +207,9 @@ def _node(
             vertical_align=element.vertical_align,
             base=_style(element.style, None),
         )
-        return Node(kind="text", width=element.width, height=element.height, text=result, **common)
+        node = Node(kind="text", width=element.width, height=element.height, text=result, **common)
+        node.missing = missing_in(element, fonts)
+        return node
     if isinstance(element, ShapeElement):
         node = Node(kind="shape", width=element.width, height=element.height, **common)
         try:
@@ -315,6 +320,8 @@ def canvas_data(scene: Scene, fonts: FontLibrary) -> tuple[dict, dict[str, str]]
                     scale = g.size * PT_TO_MM / OUTLINE_EM
                     glyphs.append([key, round(g.x, 5), round(g.y, 5), scale, g.color])
             data.update(w=node.width, h=node.height, glyphs=glyphs)
+            if node.missing:
+                data["missing"] = [family for family, _ in node.missing]
         return data
 
     data = {

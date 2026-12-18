@@ -268,12 +268,24 @@ export default {
         node.on("dragmove", () => this.placeLineHandles());
       } else {
         const glyphs = n.glyphs.map(([key, x, y, scale, color]) => [this.path(key), x, y, scale, color]);
+        const missing = Boolean(n.missing); // a font is not installed (#103): editor only
         node = new Konva.Shape({
           ...common,
           width: n.w,
           height: n.h,
           sceneFunc(ctx) {
             const c = ctx._context;
+            if (missing) {
+              const px = 1 / Math.abs(this.getAbsoluteScale().x); // one screen pixel
+              c.save();
+              c.fillStyle = "#ffebee";
+              c.fillRect(0, 0, n.w, n.h);
+              c.strokeStyle = "#c62828";
+              c.lineWidth = px;
+              c.setLineDash([4 * px, 3 * px]);
+              c.strokeRect(0, 0, n.w, n.h);
+              c.restore();
+            }
             for (const [p, x, y, scale, color] of glyphs) {
               c.save();
               c.translate(x, y);
