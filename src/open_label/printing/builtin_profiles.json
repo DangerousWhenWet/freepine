@@ -1,0 +1,38 @@
+{
+  "profiles": [
+    {
+      "name": "Brother PT-D600 with the CUPS ptouch driver (PT-P700 PPD)",
+      "platform": "linux",
+      "model": "PT-D600",
+      "driver": "ptouch",
+      "source": "Measured in issue #7, calibration prints 1 to 4, 2026-12-18",
+      "media": {
+        "tape 24 mm": {
+          "margin_left": 0.0,
+          "margin_top": 3.4,
+          "margin_right": 0.0,
+          "margin_bottom": 3.4,
+          "offset_x": 0.0,
+          "offset_y": -3.4
+        }
+      }
+    },
+    {
+      "name": "Brother PT-D600 with the Brother Windows driver",
+      "platform": "windows",
+      "model": "PT-D600",
+      "driver": "^Brother PT-D600",
+      "source": "Measured in issue #7, calibration print 5, 2026-12-18",
+      "media": {
+        "tape 24 mm": {
+          "margin_left": 1.98,
+          "margin_top": 2.96,
+          "margin_right": 1.98,
+          "margin_bottom": 2.96,
+          "offset_x": 0.0,
+          "offset_y": 0.0
+        }
+      }
+    }
+  ]
+}
