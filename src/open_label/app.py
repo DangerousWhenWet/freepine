@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import inspect
 import os
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
-from nicegui import Client, app, context, ui
+from nicegui import Client, app, background_tasks, context, ui
 
 from open_label import __version__, files
 from open_label.canvas import LabelCanvas
@@ -31,6 +33,7 @@ from open_label.text.fonts import default_library
 TITLE = "OpenLabel"
 WINDOW_SIZE = (1280, 800)
 NEW_LABEL_SIZE = (62.0, 29.0)  # mm
+NUDGE_MERGE_SECONDS = 1.5  # arrow-key moves closer together than this are one undo step
 
 ALIGN_ITEMS = (
     ("left", "align_horizontal_left", "Align left"),
@@ -108,6 +111,7 @@ class LabelView:
         self.fit_button: ui.button | None = None
         self.zoom_label: ui.label | None = None
         self.snap = True
+        self._last_nudge = 0.0
         self.last_scene: Scene | None = None
 
     # ------------------------------------------------------------ state
@@ -270,6 +274,34 @@ class LabelView:
         if self.fit_button is not None:
             self.fit_button.props["color"] = "primary" if fit else "grey-9"
 
+    def shortcut(self, action: str) -> None:
+        """Carry out a keyboard shortcut from the canvas."""
+        actions = {
+            "undo": self.session_undo,
+            "redo": self.session_redo,
+            "save": self.save,
+            "save-as": lambda: self.save(save_as=True),
+            "new": self.new,
+            "open": self.open,
+            "copy": self.copy_selection,
+            "cut": self.cut_selection,
+            "paste": self.paste,
+            "duplicate": self.duplicate_selection,
+            "delete": self.delete_selection,
+            "group": self.group_selection,
+            "ungroup": self.ungroup_selection,
+            "preview": lambda: self.preview.open() if self.preview else None,
+        }
+        handler = actions.get(action)
+        if handler is None:
+            return
+        selection_needed = action in {"copy", "cut", "duplicate", "delete", "group", "ungroup"}
+        if selection_needed and not self.selection:
+            return
+        result = handler()
+        if inspect.isawaitable(result):  # save, new, open: they may show a dialog
+            background_tasks.create(result, name=f"shortcut {action}")
+
     def zoom_in(self) -> None:
         if self.canvas is not None:
             self.canvas.zoom_in()
@@ -319,19 +351,25 @@ class LabelView:
         clip = _clip
         self._run(lambda: elements.paste(self.session.document, clip, self._parent(), self.session))
 
-    def canvas_edited(self, changes: list[dict]) -> None:
+    def canvas_edited(self, changes: list[dict], nudge: bool = False) -> None:
         """Apply one canvas gesture as one undo step. A gesture that changed nothing
-        (a click, or a drag back to the start) leaves no history entry."""
+        (a click, or a drag back to the start) leaves no history entry. Arrow-key nudges in
+        quick succession merge into one step."""
         try:
-            command = self._gesture_command(changes)
+            command = self._gesture_command(changes, nudge)
             if command is not None:
-                self.session.history.execute(command)
+                now = time.monotonic()
+                if nudge:
+                    command.label = "Nudge"
+                merge = nudge and now - self._last_nudge < NUDGE_MERGE_SECONDS
+                self.session.history.execute(command, merge=merge)
+                self._last_nudge = now if nudge else 0.0
                 return
         except EditError as error:
             ui.notify(str(error), type="negative")
         self.redraw()  # put the canvas back where the model is
 
-    def _gesture_command(self, changes: list[dict]) -> Command | None:
+    def _gesture_command(self, changes: list[dict], nudge: bool = False) -> Command | None:
         document = self.session.document
         commands: list[Command] = []
         kinds: set[str] = set()
@@ -349,6 +387,9 @@ class LabelView:
                         difference = (difference + 180) % 360 - 180
                     if abs(difference) > 1e-4:
                         updates[name] = value
+            if updates and nudge:
+                # Same fields every time, so nudges in any direction merge into one step.
+                updates = {"x": round(float(change["x"]), 4), "y": round(float(change["y"]), 4)}
             if updates:
                 kinds |= {CANVAS_FIELDS[name] for name in updates}
                 commands.append(SetProperties.build(document, element.id, **updates))
@@ -443,15 +484,19 @@ class LabelView:
             tool("grid_on", "Add Data Matrix", lambda: self.add_barcode("datamatrix"), "add-dm")
             ui.separator().props("vertical")
             self.selection_tools = [
-                tool("library_add", "Duplicate", self.duplicate_selection, "duplicate"),
-                tool("content_cut", "Cut", self.cut_selection, "cut"),
-                tool("content_copy", "Copy", self.copy_selection, "copy"),
+                tool("library_add", "Duplicate (Ctrl+D)", self.duplicate_selection, "duplicate"),
+                tool("content_cut", "Cut (Ctrl+X)", self.cut_selection, "cut"),
+                tool("content_copy", "Copy (Ctrl+C)", self.copy_selection, "copy"),
             ]
-            self.paste_button = tool("content_paste", "Paste", self.paste, "paste")
+            self.paste_button = tool("content_paste", "Paste (Ctrl+V)", self.paste, "paste")
             ui.separator().props("vertical")
-            self.group_button = tool("group_work", "Group", self.group_selection, "group")
-            self.ungroup_button = tool("layers_clear", "Ungroup", self.ungroup_selection, "ungroup")
-            self.selection_tools.append(tool("delete", "Delete", self.delete_selection, "delete"))
+            self.group_button = tool("group_work", "Group (Ctrl+G)", self.group_selection, "group")
+            self.ungroup_button = tool(
+                "layers_clear", "Ungroup (Ctrl+Shift+G)", self.ungroup_selection, "ungroup"
+            )
+            self.selection_tools.append(
+                tool("delete", "Delete (Del)", self.delete_selection, "delete")
+            )
             ui.separator().props("vertical")
             self.align_button = tool("align_horizontal_left", "Align", lambda: None, "align")
             with self.align_button, ui.menu().props("auto-close"):
@@ -476,14 +521,14 @@ class LabelView:
             )
             self.snap_button.props["color"] = "primary"
             ui.separator().props("vertical")
-            tool("zoom_out", "Zoom out", self.zoom_out, "zoom-out")
+            tool("zoom_out", "Zoom out (Ctrl+-)", self.zoom_out, "zoom-out")
             self.zoom_label = ui.label("100 %").classes("text-sm w-12 text-center").mark("zoom")
-            tool("zoom_in", "Zoom in", self.zoom_in, "zoom-in")
-            self.fit_button = tool("fit_screen", "Fit", self.zoom_fit, "zoom-fit")
+            tool("zoom_in", "Zoom in (Ctrl+=)", self.zoom_in, "zoom-in")
+            self.fit_button = tool("fit_screen", "Fit (Ctrl+0)", self.zoom_fit, "zoom-fit")
             self.fit_button.props["color"] = "primary"
             ui.button("1:1", on_click=self.zoom_actual).props(
                 "flat dense no-caps color=grey-9"
-            ).tooltip("Actual size (100 %)").mark("zoom-100")
+            ).tooltip("Actual size, 100 % (Ctrl+1)").mark("zoom-100")
         self.update_tools()
 
     def build(self) -> None:
@@ -494,16 +539,22 @@ class LabelView:
             self.title = ui.label().classes("text-sm opacity-80").mark("document-title")
             ui.space()
             self.record_selector()
-            ui.button("New", icon="note_add", on_click=self.new).props(flat).mark("new")
-            ui.button("Open", icon="folder_open", on_click=self.open).props(flat).mark("open")
-            ui.button("Save", icon="save", on_click=self.save).props(flat).mark("save")
+            ui.button("New", icon="note_add", on_click=self.new).props(flat).tooltip("Ctrl+N").mark(
+                "new"
+            )
+            ui.button("Open", icon="folder_open", on_click=self.open).props(flat).tooltip(
+                "Ctrl+O"
+            ).mark("open")
+            ui.button("Save", icon="save", on_click=self.save).props(flat).tooltip("Ctrl+S").mark(
+                "save"
+            )
             ui.button(icon="save_as", on_click=lambda: self.save(save_as=True)).props(flat).tooltip(
-                "Save as"
+                "Save as (Ctrl+Shift+S)"
             ).mark("save-as")
             self.undo_button = ui.button(icon="undo", on_click=self.session_undo).props(flat)
-            self.undo_button.tooltip("Undo").mark("undo")
+            self.undo_button.tooltip("Undo (Ctrl+Z)").mark("undo")
             self.redo_button = ui.button(icon="redo", on_click=self.session_redo).props(flat)
-            self.redo_button.tooltip("Redo").mark("redo")
+            self.redo_button.tooltip("Redo (Ctrl+Shift+Z)").mark("redo")
             self.preview = PreviewDialog(
                 self.scene,
                 lambda: self.record_count,
@@ -511,9 +562,9 @@ class LabelView:
                 self.fonts,
                 lambda: self.session.path.stem if self.session.path else "label",
             )
-            ui.button("Preview", icon="preview", on_click=self.preview.open).props(flat).mark(
-                "open-preview"
-            )
+            ui.button("Preview", icon="preview", on_click=self.preview.open).props(flat).tooltip(
+                "Ctrl+P"
+            ).mark("open-preview")
             ui.button("Print", icon="print").props(flat).disable()
 
         with ui.right_drawer(fixed=True, bordered=True).props("width=300").mark("properties-panel"):
@@ -532,7 +583,11 @@ class LabelView:
             self.toolbar()
             with ui.element("div").classes("w-full").style("flex: 1; min-height: 0"):
                 self.canvas = LabelCanvas(
-                    self.canvas_selected, self.canvas_edited, self.canvas_guides, self.canvas_zoomed
+                    self.canvas_selected,
+                    self.canvas_edited,
+                    self.canvas_guides,
+                    self.canvas_zoomed,
+                    self.shortcut,
                 )
                 self.canvas.classes("w-full h-full").mark("label-canvas")
 

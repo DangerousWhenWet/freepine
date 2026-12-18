@@ -313,6 +313,19 @@ class Compound(Command):
         for command in reversed(self.commands):
             command.revert(document)
 
+    def merge(self, other: Command) -> Command | None:
+        """Merge with a compound of the same label whose parts merge pairwise."""
+        if (
+            not isinstance(other, Compound)
+            or other.label != self.label
+            or len(other.commands) != len(self.commands)
+        ):
+            return None
+        merged = [a.merge(b) for a, b in zip(self.commands, other.commands, strict=True)]
+        if any(m is None for m in merged):
+            return None
+        return Compound(merged, self.label)
+
 
 def _walk(elements: list):
     for element in elements:

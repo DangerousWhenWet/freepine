@@ -20,6 +20,19 @@ const SNAP = 6; // CSS px, snap distance
 const PX_PER_MM = 96 / 25.4; // CSS px per mm at 100 %
 const ZOOM_STEPS = [10, 25, 50, 75, 100, 150, 200, 300, 400, 600, 800, 1200, 1600, 2400, 3200];
 const GUIDE = "#00acc1";
+const NUDGE = 0.1; // mm per arrow key press; 1 mm with Shift
+
+// Shortcuts that Python carries out: [ctrl, shift, key] -> action. Ctrl is Cmd on macOS.
+const SHORTCUTS = [
+  [true, false, "z", "undo"], [true, true, "z", "redo"], [true, false, "y", "redo"],
+  [true, false, "s", "save"], [true, true, "s", "save-as"],
+  [true, false, "n", "new"], [true, false, "o", "open"],
+  [true, false, "c", "copy"], [true, false, "x", "cut"], [true, false, "v", "paste"],
+  [true, false, "d", "duplicate"],
+  [true, false, "g", "group"], [true, true, "g", "ungroup"],
+  [false, false, "delete", "delete"], [false, false, "backspace", "delete"],
+  [true, false, "p", "preview"],
+];
 const SNAP_LINE = "#e91e63";
 const ANCHORS = ["top-left", "top-center", "top-right", "middle-right", "middle-left",
   "bottom-left", "bottom-center", "bottom-right"];
@@ -75,6 +88,8 @@ export default {
     this.trackAlt = (ev) => {
       this.altKey = ev.altKey;
     };
+    this.onKey = (ev) => this.handleKey(ev);
+    window.addEventListener("keydown", this.onKey);
     window.addEventListener("pointermove", this.trackAlt, true);
     window.addEventListener("keydown", this.trackAlt, true);
     window.addEventListener("keyup", this.trackAlt, true);
@@ -83,6 +98,7 @@ export default {
     this.draw();
   },
   unmounted() {
+    window.removeEventListener("keydown", this.onKey);
     for (const type of ["pointermove", "keydown", "keyup"]) {
       window.removeEventListener(type, this.trackAlt, true);
     }
@@ -597,6 +613,82 @@ export default {
         });
         if (changes.length) this.$emit("edit", { changes });
       }, 0);
+    },
+
+    // ---- keyboard
+    editing(target) {
+      // Keys typed into a field belong to the field.
+      if (!target || !target.closest) return false;
+      return Boolean(target.closest("input, textarea, select, [contenteditable=''], [contenteditable=true]"));
+    },
+    handleKey(ev) {
+      if (ev.defaultPrevented || ev.isComposing) return;
+      if (document.querySelector(".q-dialog")) return; // a dialog has the keyboard
+      const ctrl = ev.ctrlKey || ev.metaKey;
+      const key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key.toLowerCase();
+      const inField = this.editing(ev.target);
+      const found = SHORTCUTS.find(([c, sh, k]) => c === ctrl && sh === ev.shiftKey && k === key);
+      if (found && (!inField || found[3] === "save" || found[3] === "save-as")) {
+        ev.preventDefault();
+        this.$emit("shortcut", { action: found[3] });
+        return;
+      }
+      if (inField) return;
+      if (ctrl && key === "a") {
+        ev.preventDefault();
+        const ids = this.scopeNode().getChildren().filter((n) => n.id() && this.nodes[n.id()]).map((n) => n.id());
+        this.select(ids);
+      } else if (ctrl && (key === "=" || key === "+")) {
+        ev.preventDefault();
+        this.zoomStep(1);
+      } else if (ctrl && key === "-") {
+        ev.preventDefault();
+        this.zoomStep(-1);
+      } else if (ctrl && key === "0") {
+        ev.preventDefault();
+        this.fitView();
+      } else if (ctrl && key === "1") {
+        ev.preventDefault();
+        this.setZoomPercent(100);
+      } else if (!ctrl && key === "escape") {
+        if (this.selected.length) this.select([]);
+        else if (this.scopeId) this.leaveScope();
+      } else if (!ctrl && key === "enter" && this.selected.length === 1) {
+        const n = this.nodes[this.selected[0]];
+        if (n && n.getAttr("kind") === "group") {
+          ev.preventDefault();
+          this.scopeId = n.id();
+          this.applyScope();
+          this.select([]);
+        }
+      } else if (!ctrl && key.startsWith("arrow") && this.selected.length) {
+        ev.preventDefault();
+        const step = (ev.shiftKey ? 10 : 1) * NUDGE;
+        const dir = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
+        if (dir) this.nudge(dir[0] * step, dir[1] * step);
+      }
+    },
+    leaveScope() {
+      this.scopeId = null;
+      this.applyScope();
+      this.select([]);
+    },
+    nudge(dx, dy) {
+      // Move by dx, dy mm on the screen's axes, also inside rotated groups.
+      if (!this.view) return;
+      const changes = [];
+      for (const id of this.selected) {
+        const node = this.nodes[id];
+        if (!node) continue;
+        const inverse = node.getParent().getAbsoluteTransform().copy().invert();
+        const o = inverse.point({ x: 0, y: 0 });
+        const p = inverse.point({ x: dx * this.view.zoom, y: dy * this.view.zoom });
+        node.position({ x: node.x() + p.x - o.x, y: node.y() + p.y - o.y });
+        changes.push({ id, x: node.x(), y: node.y(), rotation: node.rotation() });
+      }
+      this.tr.forceUpdate();
+      this.layer.batchDraw();
+      if (changes.length) this.$emit("edit", { changes, nudge: true });
     },
 
     // ---- for checks from Python and tests

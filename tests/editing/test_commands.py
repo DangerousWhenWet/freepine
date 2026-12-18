@@ -233,3 +233,25 @@ def test_label_size_merges_and_reverts(document):
 def test_label_size_must_be_positive(document):
     with pytest.raises(EditError, match="greater than 0"):
         SetLabelSize.build(document, 0, 30)
+
+
+def test_compounds_merge_part_by_part(document):
+    history = History(document)
+
+    def nudge(x):
+        return Compound(
+            [
+                SetProperties.build(document, "a", x=x),
+                SetProperties.build(document, "g", x=x + 20),
+            ],
+            "Nudge",
+        )
+
+    history.execute(nudge(1))
+    history.execute(nudge(2), merge=True)
+    assert (document.find("a").x, document.find("g").x) == (2, 22)
+    history.undo()
+    assert (document.find("a").x, document.find("g").x) == (0, 20)
+    assert not history.can_undo
+    other = Compound([SetProperties.build(document, "a", x=5)], "Nudge")
+    assert nudge(3).merge(other) is None  # different parts
