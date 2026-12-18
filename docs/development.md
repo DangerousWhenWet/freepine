@@ -17,6 +17,26 @@ python3.13 -m venv .venv
 
 On Windows, use `.venv\Scripts\pip` and `.venv\Scripts\python` instead of the `.venv/bin/` paths.
 
+### Windows
+
+Tested on Windows 11 with Python 3.13 from winget.
+
+1. Install Python 3.13, Git and the Microsoft Visual C++ runtime:
+
+   ```powershell
+   winget install --id Python.Python.3.13 -e
+   winget install --id Git.Git -e
+   winget install --id Microsoft.VCRedist.2015+.x64 -e
+   ```
+
+   Skia needs the Visual C++ runtime. Without it, `import skia` fails with
+   "DLL load failed".
+2. Create the virtual environment with the launcher: `py -3.13 -m venv .venv`.
+3. Install as above, with `.venv\Scripts\pip`.
+
+The desktop window uses Edge WebView2, which Windows 11 includes. The browser tests
+are skipped on Windows, because PySide6 is installed on Linux only.
+
 ## Run the app
 
 ```sh
