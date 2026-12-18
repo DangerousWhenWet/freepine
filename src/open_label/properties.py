@@ -27,11 +27,20 @@ from open_label.document.model import (
     VariablePart,
     VariableRun,
 )
-from open_label.editing.commands import Command, EditError, History, SetMedia, SetProperties
+from open_label.editing.commands import (
+    Command,
+    EditError,
+    History,
+    SetIncludeFonts,
+    SetMedia,
+    SetProperties,
+)
 from open_label.media.library import LibraryError, MediaLibrary, describe, use_entry
 from open_label.media_dialog import ask_media_name, entry_options
 from open_label.render import images
 from open_label.render.scene import Scene
+from open_label.text.embedding import candidates
+from open_label.text.fonts import default_library
 
 SYMBOLOGY_NAMES = {"qr": "QR Code", "datamatrix": "Data Matrix"}
 ERROR_CORRECTION_NAMES = {
@@ -424,7 +433,36 @@ class PropertiesPanel:
                 self._media_value("slot_order"),
                 lambda v: self._set_media(slot_order=v),
             )
+        self._include_fonts_fields()
         ui.label("Select an element to edit it.").classes("text-xs text-grey-7")
+
+    def _include_fonts_fields(self) -> None:
+        """The option to save the label's fonts in the file, and what it leaves out."""
+        include = ui.checkbox("Include fonts in this file").props("dense").mark("include-fonts")
+        self._field(
+            include,
+            lambda: self.document().include_fonts,
+            lambda v: SetIncludeFonts(bool(v), self.document().include_fonts),
+        )
+        note = ui.label().classes("text-xs text-grey-8").mark("include-fonts-note")
+
+        def show() -> None:
+            document = self.document()
+            lines = []
+            if document.include_fonts:
+                found = candidates(document, default_library())
+                kept = [c.name for c in found if c.refusal is None]
+                if kept:
+                    lines.append(f"Saved in the file: {', '.join(kept)}.")
+                lines += [f"Not saved: {c.name}, because {c.refusal}." for c in found if c.refusal]
+                if not found:
+                    lines.append(
+                        "There are no fonts to save: the label uses only shipped or generic fonts."
+                    )
+            note.text = " ".join(lines)
+            note.set_visibility(bool(lines))
+
+        self._watchers.append(show)
 
     # ---- text
 

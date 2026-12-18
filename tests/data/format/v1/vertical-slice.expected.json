@@ -1,6 +1,6 @@
 {
   "format": "open-label",
-  "format_version": 1,
+  "format_version": 2,
   "media": {
     "name": "",
     "kind": "roll",
@@ -120,5 +120,7 @@
   "guides": {
     "vertical": [],
     "horizontal": []
-  }
+  },
+  "include_fonts": false,
+  "fonts": []
 }

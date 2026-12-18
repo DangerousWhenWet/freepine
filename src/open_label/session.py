@@ -11,6 +11,8 @@ from open_label.document import container
 from open_label.document.container import DocumentPackage
 from open_label.document.model import CsvSource, LabelDocument, Media, Variable
 from open_label.editing.commands import History
+from open_label.text import embedding
+from open_label.text.fonts import default_library
 
 
 class DocumentSession:
@@ -22,6 +24,8 @@ class DocumentSession:
         self.data = DataSet(package.document, document_dir(self.path))
         self.data.refresh()
         self.history = History(package.document)
+        self.left_out: list[embedding.Candidate] = []  # fonts not included at the last save
+        embedding.register(package, default_library())
 
     @classmethod
     def new(cls, media: Media) -> DocumentSession:
@@ -44,6 +48,7 @@ class DocumentSession:
         if target.parent != old_dir:
             for source in self.document.sources:
                 paths.rebase(source, old_dir, target.parent)
+        self.left_out = embedding.update_package(self.package, default_library())
         container.save(self.package, target)
         self.history.mark_saved()
         self.path = target
