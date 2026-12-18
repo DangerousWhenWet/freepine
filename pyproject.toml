@@ -14,6 +14,9 @@ dynamic = ["version"]
 dependencies = [
     "nicegui>=4.2",
     "pydantic>=2.10",
+    "skia-python>=144",
+    "uharfbuzz>=0.57",
+    "uniseg>=0.10",
     "pywebview>=6.2",
     # Qt backend for pywebview on Linux. PySide6 (LGPL), not PyQt6 (GPL).
     "pywebview[pyside6]>=6.2; sys_platform == 'linux'",
@@ -21,6 +24,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "pypdfium2>=5",
     "pytest>=9",
     "pytest-asyncio>=1",
     "ruff>=0.17",
@@ -34,6 +38,9 @@ version = { attr = "open_label.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+open_label = ["canvas/*.js", "canvas/vendor/**/*", "canvas/vendor/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

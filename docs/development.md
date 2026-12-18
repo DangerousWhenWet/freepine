@@ -24,7 +24,8 @@ On Windows, use `.venv\Scripts\pip` and `.venv\Scripts\python` instead of the `.
 .venv/bin/python -m open_label --browser  # serve in the web browser, port 8080
 ```
 
-The `open-label` command does the same after installation.
+The `open-label` command does the same after installation. To open a document, give
+its path, for example `open-label examples/part-label.olabel`.
 
 Both modes listen on 127.0.0.1 only.
 
@@ -86,6 +87,10 @@ To fix lint and format problems automatically:
 | `src/open_label/document/` | Document model, canonical JSON, `.olabel` files, migrations |
 | `src/open_label/data/` | Data sources (CSV), source paths, live variable values |
 | `src/open_label/session.py` | An open document: file path, save, data refresh |
+| `src/open_label/text/` | Fonts (Skia) and text layout (HarfBuzz, UAX #14), in mm |
+| `src/open_label/render/` | The vector scene, canvas data, PDF and PNG output (Skia) |
+| `src/open_label/canvas/` | The Konva canvas element; vendored Konva in `vendor/` |
+| `examples/` | Example documents. `build_examples.py` writes them again. |
 | `tests/` | pytest tests |
 | `tests/data/format/vN/` | Example files of each format version, for migration tests |
 | `docs/adr/` | Architecture decision records |
