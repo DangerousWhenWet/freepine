@@ -89,7 +89,7 @@ class Variable(Model):
 class TextStyle(Model):
     """The base character style of a text element."""
 
-    family: Annotated[str, Field(min_length=1)] = "sans-serif"
+    family: Annotated[str, Field(min_length=1)] = "Noto Sans"  # shipped (ADR-0024)
     size: Points = 10.0
     weight: Weight = 400
     italic: bool = False
