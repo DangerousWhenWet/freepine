@@ -84,11 +84,13 @@ class DataPanel(BoundFields):
         session: Callable[[], DocumentSession],
         pick_csv: Callable[[], Awaitable[Path | None]],
         source_read: Callable[[], None],
+        review: Callable[[str], None] = lambda source_id: None,
     ) -> None:
         super().__init__(lambda: session().history)
         self.session = session
         self.pick_csv = pick_csv
         self.source_read = source_read
+        self.review = review  # ask whether a query that has not run may run (ADR-0028)
         self.container: ui.column | None = None
         self._shape: tuple | None = None
 
@@ -408,6 +410,10 @@ class DataPanel(BoundFields):
         self._run(AddSource(source, f'Link "{source.name}"'))
 
     def read_again(self, source_id: str) -> None:
+        state = self.session().data.sources.get(source_id)
+        if state is not None and state.untrusted:
+            self.review(source_id)
+            return
         self.session().data.refresh_source(source_id)
         self.source_read()
         self.refresh()

@@ -5,11 +5,12 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from open_label.data import csv_source, paths
+from open_label.data import csv_source, paths, trust
 from open_label.data.dataset import DataSet, document_dir
+from open_label.data.trust import TrustStore
 from open_label.document import container
 from open_label.document.container import DocumentPackage
-from open_label.document.model import CsvSource, LabelDocument, Media, Variable
+from open_label.document.model import CsvSource, LabelDocument, Media, SqlSource, Variable
 from open_label.editing.commands import History
 from open_label.text import embedding
 from open_label.text.fonts import default_library
@@ -21,7 +22,9 @@ class DocumentSession:
     def __init__(self, package: DocumentPackage, path: str | os.PathLike | None = None) -> None:
         self.package = package
         self.path = Path(os.path.abspath(path)) if path is not None else None
-        self.data = DataSet(package.document, document_dir(self.path))
+        self.trust = TrustStore()
+        self.run_once: set[str] = set()  # queries the user let run once in this session
+        self.data = DataSet(package.document, document_dir(self.path), trust=self.trusted)
         self.data.refresh()
         self.history = History(package.document)
         self.left_out: list[embedding.Candidate] = []  # fonts not included at the last save
@@ -35,6 +38,29 @@ class DocumentSession:
     @classmethod
     def open(cls, path: str | os.PathLike) -> DocumentSession:
         return cls(container.load(path), path)
+
+    def trusted(self, source: SqlSource) -> bool:
+        return source in self.trust or trust.key(source) in self.run_once
+
+    def allow_query(self, source_id: str, always: bool) -> None:
+        """The user agreed that a query may run: once in this session, or always on this
+        computer (ADR-0028). Read the source."""
+        source = next(s for s in self.document.sources if s.id == source_id)
+        assert isinstance(source, SqlSource)
+        if always:
+            self.trust.add(source)
+        else:
+            self.run_once.add(trust.key(source))
+        self.data.refresh_source(source_id)
+
+    def untrusted_sources(self) -> list[SqlSource]:
+        """SQL sources whose query has not run, because the user did not agree yet."""
+        states = self.data.sources
+        return [
+            s
+            for s in self.document.sources
+            if isinstance(s, SqlSource) and s.id in states and states[s.id].untrusted
+        ]
 
     @property
     def document(self) -> LabelDocument:

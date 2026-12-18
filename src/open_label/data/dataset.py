@@ -6,6 +6,7 @@ Nothing here is saved. The document keeps only the source definitions and bindin
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -24,6 +25,10 @@ class SourceState:
     file: Path | None = None
     problem: str | None = None
     warnings: tuple[str, ...] = ()  # the table can be used, but the user should know
+    untrusted: bool = False  # a SQL query that has not run: the user did not agree yet
+
+
+UNTRUSTED = "The query has not run yet. Choose Refresh to check it."
 
 
 @dataclass(frozen=True)
@@ -44,6 +49,8 @@ class DataSet:
     document: LabelDocument
     document_dir: Path | None = None
     sources: dict[str, SourceState] = field(default_factory=dict)
+    # whether a SQL query may run (ADR-0028); nothing runs unless the caller says so
+    trust: Callable[[SqlSource], bool] = lambda source: False
 
     def refresh(self) -> None:
         """Read every source again. A source that fails gets a problem, not an exception."""
@@ -72,6 +79,8 @@ class DataSet:
             return SourceState(file=file, problem=str(error))
 
     def _read_sql(self, source: SqlSource) -> SourceState:
+        if not self.trust(source):
+            return SourceState(problem=UNTRUSTED, untrusted=True)
         if source.driver != "sqlite":
             return SourceState(
                 problem=f"{sql_source.DRIVER_NAMES[source.driver]} is not supported yet."

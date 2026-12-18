@@ -18,9 +18,10 @@ from nicegui import Client, app, background_tasks, context, ui
 
 from open_label import __version__, files, recovery
 from open_label.canvas import LabelCanvas
+from open_label.data import sql_source, trust
 from open_label.data.dataset import Value
 from open_label.data_panel import DataPanel
-from open_label.document.model import Asset, GroupElement, Media
+from open_label.document.model import Asset, GroupElement, Media, SqlSource
 from open_label.editing import arrange, elements
 from open_label.editing.commands import (
     AddAsset,
@@ -214,6 +215,7 @@ class LabelView:
         self.scope: str | None = None
         self.properties: PropertiesPanel | None = None
         self.data_panel: DataPanel | None = None
+        self._not_now: set[str] = set()  # queries the user did not let run yet (ADR-0028)
         self.selection_tools: list[ui.button] = []
         self.paste_button: ui.button | None = None
         self.group_button: ui.button | None = None
@@ -272,6 +274,55 @@ class LabelView:
         self.record_selector.refresh()
         self.footer_messages.refresh()
         self.history_changed()
+        self._not_now = set()
+        self.review_queries()
+
+    def review_queries(self) -> None:
+        """Ask about the SQL queries that have not run, one after the other (ADR-0028)."""
+        for source in self.session.untrusted_sources():
+            if trust.key(source) not in self._not_now:
+                self.ask_trust(source.id)
+                return
+
+    def ask_trust(self, source_id: str) -> None:
+        """Show a query and ask whether it may run."""
+        source = next(s for s in self.session.document.sources if s.id == source_id)
+        assert isinstance(source, SqlSource)
+
+        def answer(always: bool | None) -> None:
+            _close_dialog(dialog)
+            if always is None:
+                self._not_now.add(trust.key(source))
+            else:
+                self.session.allow_query(source_id, always)
+                self.source_read()
+                if self.data_panel is not None:
+                    self.data_panel.refresh()
+            self.review_queries()
+
+        with ui.dialog().props("persistent") as dialog, ui.card().classes("w-[36rem] max-w-full"):
+            dialog.mark("trust-dialog")
+            ui.label("This label reads a database").classes("text-lg")
+            ui.label(
+                f'Check the query of "{source.name}" before it runs. OpenLabel only reads '
+                "data: it does not change the database."
+            ).classes("text-grey-8")
+            ui.label(sql_source.place(source)).classes("text-sm font-medium").mark("trust-place")
+            ui.code(source.query, language="sql").classes("w-full").mark("trust-query")
+            if source.parameters:
+                values = ", ".join(f"{p.name} = {p.value!r}" for p in source.parameters)
+                ui.label(f"Parameters: {values}").classes("text-sm")
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Not now", on_click=lambda: answer(None)).props("flat").mark(
+                    "trust-not-now"
+                )
+                ui.button("Run once", on_click=lambda: answer(False)).props("outline").mark(
+                    "trust-once"
+                )
+                ui.button("Always for this query", on_click=lambda: answer(True)).props(
+                    "color=primary"
+                ).mark("trust-always")
+        dialog.open()
 
     def source_read(self) -> None:
         """A source was read again: its values and record count may have changed."""
@@ -1053,6 +1104,7 @@ class LabelView:
                         lambda: self.session,
                         self.files.pick_csv,
                         self.source_read,
+                        self.ask_trust,
                     )
                     self.data_panel.build()
 
