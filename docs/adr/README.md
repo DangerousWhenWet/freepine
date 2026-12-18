@@ -1,6 +1,7 @@
 # Architecture decision records
 
-Each file records one decision. A decision can change. To change one, add a new ADR
+ADR means Architecture Decision Record. Each file records one decision: its context, the
+decision, its consequences and the alternatives. A decision can change. To change one, add a new ADR
 that supersedes the old one, and set the old status to `Superseded by ADR-NNNN`.
 Do not rewrite the text of an accepted ADR, except to fix typos or links.
 
@@ -23,4 +24,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0011](0011-python-is-the-text-layout-engine.md) | Python is the text layout engine | Accepted |
 | [0012](0012-konva-for-the-editor-canvas.md) | Konva for the editor canvas | Accepted |
 | [0013](0013-group-scaling-resizes-children.md) | Scaling a group resizes its children | Accepted |
-| [0014](0014-zint-encodes-barcodes.md) | zint encodes barcodes | Proposed |
+| [0014](0014-zint-encodes-barcodes.md) | zint encodes barcodes | Accepted |

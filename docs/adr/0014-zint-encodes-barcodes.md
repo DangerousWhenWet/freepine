@@ -1,6 +1,6 @@
 # ADR-0014: zint encodes barcodes
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-17
 - Source: spike #8, [`spikes/08-barcodes/`](../../spikes/08-barcodes/README.md)
 - Refines: [ADR-0007](0007-barcode-breadth-precision-and-gs1.md)
