@@ -337,19 +337,50 @@ def _walk(elements: list):
 # ---------------------------------------------------------------- history
 
 
+HISTORY_BYTES = 200 * 1024 * 1024  # ADR-0018
+
+
+def estimate_size(value: Any, _seen: set[int] | None = None) -> int:
+    """A rough size in bytes of a command and what it holds. Objects count once."""
+    seen = set() if _seen is None else _seen
+    if isinstance(value, str | bytes | bytearray):
+        return 40 + len(value)
+    if value is None or isinstance(value, bool | int | float):
+        return 16
+    if id(value) in seen:
+        return 0
+    seen.add(id(value))
+    if isinstance(value, dict):
+        return 64 + sum(estimate_size(k, seen) + estimate_size(v, seen) for k, v in value.items())
+    if isinstance(value, list | tuple | set):
+        return 56 + sum(estimate_size(v, seen) for v in value)
+    if hasattr(value, "__dict__"):
+        return 64 + sum(estimate_size(v, seen) for v in vars(value).values())
+    return 64
+
+
 class History:
     """Undo and redo stacks for one document.
 
-    `limit` keeps the newest steps only (None: no limit; decision #17 sets the policy).
-    `merge=True` on execute combines a command with the previous one when they merge,
-    for example repeated arrow-key nudges.
+    The undo and redo steps together stay under `max_bytes` (estimated): a new step that
+    goes over drops the oldest undo steps first, but never the newest one (ADR-0018).
+    `limit` also caps the number of steps (None: no cap). `merge=True` on execute combines
+    a command with the previous one when they merge, for example repeated arrow-key nudges.
     """
 
-    def __init__(self, document: LabelDocument, limit: int | None = None) -> None:
+    def __init__(
+        self,
+        document: LabelDocument,
+        limit: int | None = None,
+        max_bytes: int | None = HISTORY_BYTES,
+    ) -> None:
         self.document = document
         self.limit = limit
+        self.max_bytes = max_bytes
         self._undo: list[Command] = []
         self._redo: list[Command] = []
+        self._sizes: dict[int, int] = {}  # by id() of the command
+        self._bytes = 0
         self._saved: int | None = 0  # undo depth at the last save; None: not reachable
         self._listeners: list[Callable[[], None]] = []
 
@@ -363,22 +394,52 @@ class History:
     def execute(self, command: Command, merge: bool = False) -> None:
         """Apply a command and record it. A failing command changes nothing."""
         command.apply(self.document)
+        self._forget(self._redo)
+        self._redo.clear()
         if merge and self._undo and len(self._undo) != self._saved:
             merged = self._undo[-1].merge(command)
             if merged is not None:
+                self._forget([self._undo[-1]])
                 self._undo[-1] = merged
-                self._redo.clear()
+                self._remember(merged)
+                self._trim()
                 self._changed()
                 return
         self._undo.append(command)
+        self._remember(command)
         if self._saved is not None and self._saved >= len(self._undo):
             self._saved = None  # the saved state was on the redo stack
-        self._redo.clear()
-        if self.limit is not None and len(self._undo) > self.limit:
-            del self._undo[0]
+        self._trim()
+        self._changed()
+
+    @property
+    def size(self) -> int:
+        """The estimated bytes held by the undo and redo steps."""
+        return self._bytes
+
+    def _remember(self, command: Command) -> None:
+        size = estimate_size(command)
+        self._sizes[id(command)] = size
+        self._bytes += size
+
+    def _forget(self, commands: list[Command]) -> None:
+        for command in commands:
+            self._bytes -= self._sizes.pop(id(command), 0)
+
+    def _trim(self) -> None:
+        """Drop the oldest undo steps over the count limit or the memory ceiling."""
+
+        def over() -> bool:
+            if len(self._undo) <= 1:
+                return False
+            if self.limit is not None and len(self._undo) > self.limit:
+                return True
+            return self.max_bytes is not None and self.size > self.max_bytes
+
+        while over():
+            self._forget([self._undo.pop(0)])
             if self._saved is not None:
                 self._saved = self._saved - 1 if self._saved > 0 else None
-        self._changed()
 
     @property
     def can_undo(self) -> bool:
