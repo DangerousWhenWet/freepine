@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import functools
+import io
+import math
+from collections.abc import Sequence
 from itertools import groupby
 
+import pypdf
 import skia
 
 from open_label.render.scene import Node, Scene
@@ -70,18 +74,36 @@ def draw(canvas: skia.Canvas, scene: Scene, fonts: FontLibrary, antialias: bool 
         _draw_node(canvas, node, fonts, antialias)
 
 
-def to_pdf(scene: Scene, fonts: FontLibrary) -> bytes:
-    """One PDF page with the size of the label. Text stays text, with embedded font subsets."""
+def to_pdf(scenes: Scene | Sequence[Scene], fonts: FontLibrary) -> bytes:
+    """A PDF with one page per scene, each exactly the size of its label.
+
+    Text stays text, with embedded font subsets. Skia rounds page sizes to whole points,
+    so each label is drawn at the bottom-left of a page rounded up, and the MediaBox is
+    then set to the exact label size, with its origin at (0, 0).
+    """
+    if isinstance(scenes, Scene):
+        scenes = [scenes]
     stream = skia.DynamicMemoryWStream()
-    document = skia.PDF.MakeDocument(
-        stream, skia.PDF.Metadata({"Creator": "open-label", "Producer": "open-label"})
-    )
-    canvas = document.beginPage(scene.width * MM_TO_PT, scene.height * MM_TO_PT)
-    canvas.scale(MM_TO_PT, MM_TO_PT)
-    draw(canvas, scene, fonts)
-    document.endPage()
+    document = skia.PDF.MakeDocument(stream, skia.PDF.Metadata({"Creator": "open-label"}))
+    boxes = []
+    for scene in scenes:
+        width, height = scene.width * MM_TO_PT, scene.height * MM_TO_PT
+        page_width, page_height = math.ceil(width), math.ceil(height)
+        canvas = document.beginPage(page_width, page_height)
+        canvas.translate(0, page_height - height)  # the label at the bottom-left corner
+        canvas.scale(MM_TO_PT, MM_TO_PT)
+        draw(canvas, scene, fonts)
+        document.endPage()
+        boxes.append((0, 0, width, height))
     document.close()
-    return stream.detachAsData().bytes()
+
+    reader = pypdf.PdfReader(io.BytesIO(stream.detachAsData().bytes()))
+    writer = pypdf.PdfWriter(clone_from=reader)
+    for page, box in zip(writer.pages, boxes, strict=True):
+        page.mediabox = pypdf.generic.RectangleObject([round(v, 4) for v in box])
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
 
 
 def to_png(scene: Scene, fonts: FontLibrary, dpi: float, antialias: bool = True) -> bytes:
