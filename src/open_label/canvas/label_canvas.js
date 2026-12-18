@@ -24,6 +24,7 @@ const SNAP = 6; // CSS px, snap distance
 const PX_PER_MM = 96 / 25.4; // CSS px per mm at 100 %
 const ZOOM_STEPS = [10, 25, 50, 75, 100, 150, 200, 300, 400, 600, 800, 1200, 1600, 2400, 3200];
 const GUIDE = "#00acc1";
+const PRINTABLE = "#ef6c00"; // edge of the area that prints (ADR-0021)
 const NUDGE = 0.1; // mm per arrow key press; 1 mm with Shift
 
 // Shortcuts that Python carries out: [ctrl, shift, key] -> action. Ctrl is Cmd on macOS.
@@ -516,6 +517,26 @@ export default {
       };
       g.vertical.forEach((mm, i) => line("vertical", i, mm));
       g.horizontal.forEach((mm, i) => line("horizontal", i, mm));
+      this.drawPrintable();
+    },
+    // The edge of the printable area: a dashed line on each side that has a margin.
+    drawPrintable() {
+      const p = this.scene && this.scene.printable;
+      if (!p || !this.view) return;
+      const { zoom, x, y } = this.view;
+      const left = x + p.x * zoom, top = y + p.y * zoom;
+      const right = left + p.w * zoom, bottom = top + p.h * zoom;
+      const edges = [
+        [p.sides[0], [left, top, left, bottom]],
+        [p.sides[1], [left, top, right, top]],
+        [p.sides[2], [right, top, right, bottom]],
+        [p.sides[3], [left, bottom, right, bottom]],
+      ];
+      for (const [shown, points] of edges) {
+        if (!shown) continue;
+        this.guideGroup.add(new Konva.Line({ points, stroke: PRINTABLE, strokeWidth: 1, dash: [5, 4],
+          listening: false, name: "printable" }));
+      }
     },
     startGuide(axis, index) {
       // Drag a new guide out of a ruler (index null) or move an existing one.
@@ -562,8 +583,8 @@ export default {
       this.snapOn = on;
     },
     collectTargets() {
-      // Snap lines in stage coordinates: the label, the guides, and the other elements of
-      // the current scope.
+      // Snap lines in stage coordinates: the label, the guides, the printable area, and the
+      // other elements of the current scope.
       const xs = [], ys = [];
       if (this.view && this.scene) {
         const { zoom, x, y } = this.view;
@@ -572,6 +593,11 @@ export default {
         const g = this.guides();
         for (const mm of g.vertical) xs.push(x + mm * zoom);
         for (const mm of g.horizontal) ys.push(y + mm * zoom);
+        const p = this.scene.printable;
+        if (p) {
+          xs.push(x + p.x * zoom, x + (p.x + p.w) * zoom);
+          ys.push(y + p.y * zoom, y + (p.y + p.h) * zoom);
+        }
       }
       const scope = this.scopeNode();
       for (const node of scope.getChildren()) {

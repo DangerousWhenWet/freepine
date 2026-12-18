@@ -35,6 +35,9 @@ from open_label.media_dialog import NEW_MEDIA_ID, NewDialog
 from open_label.preview import PreviewDialog
 from open_label.print_dialog import PrintDialog
 from open_label.printing import jobs
+from open_label.printing.compose import safe_area
+from open_label.printing.profiles import Profile, ProfileError, ProfileStore, media_key
+from open_label.printing.settings import PrintSettings
 from open_label.properties import PropertiesPanel
 from open_label.render import images
 from open_label.render.scene import IMAGE_ROUTE, Scene, build_scene, canvas_data
@@ -198,6 +201,11 @@ class LabelView:
         self.new_dialog: NewDialog | None = None
         self.library = MediaLibrary()
         self.print_backend = jobs.make_backend()
+        self.print_settings = PrintSettings()
+        self.printable_button: ui.button | None = None
+        self.printable_menu: ui.menu | None = None
+        self._queues: list[str] | None = None  # the installed printers, read when needed
+        self._default_queue: str | None = None
         self.client: Client | None = None
         self.selection: list[str] = []
         self.scope: str | None = None
@@ -478,6 +486,102 @@ class LabelView:
         if self.canvas is not None:
             self.canvas.zoom_to(100)
 
+    # ------------------------------------------------------------ printable area
+
+    def printer_queues(self) -> list[str]:
+        if self._queues is None:
+            self._queues = [s.queue for s in self.print_backend.printers()]
+            self._default_queue = self.print_backend.default()
+        return self._queues
+
+    def area_printer(self) -> str | None:
+        """The printer whose printable area the editor shows: the one used last for this
+        media, else the system default, else the first."""
+        queues = self.printer_queues()
+        last = self.print_settings.last_printer.get(media_key(self.session.document.media))
+        for queue in (last, self._default_queue):
+            if queue in queues:
+                return queue
+        return queues[0] if queues else None
+
+    def area_profile(self) -> Profile | None:
+        queue = self.area_printer()
+        if queue is None or self.print_backend.unavailable:
+            return None
+        try:
+            store = ProfileStore()
+        except ProfileError:
+            store = None
+        return self.print_backend.profile(queue, self.session.document.media, store)
+
+    def printable_area(self) -> dict | None:
+        """The edge of the printable area for the canvas, when it is shown."""
+        if not self.print_settings.show_printable:
+            return None
+        profile = self.area_profile()
+        return safe_area(self.session.document.media, profile) if profile else None
+
+    def toggle_printable(self) -> None:
+        self.print_settings.set_show_printable(not self.print_settings.show_printable)
+        self.after_printable_change()
+
+    def choose_area_printer(self, queue: str) -> None:
+        self.print_settings.remember(media_key(self.session.document.media), queue)
+        if not self.print_settings.show_printable:
+            self.print_settings.set_show_printable(True)
+        self.after_printable_change()
+
+    def after_printable_change(self) -> None:
+        if self.printable_button is not None:
+            on = self.print_settings.show_printable
+            self.printable_button.props["color"] = "primary" if on else "grey-9"
+            self.printable_button.update()
+        self.fill_printable_menu()
+        self.redraw()
+
+    def open_printable_menu(self) -> None:
+        self._queues = None  # read the printers again
+        self.fill_printable_menu()
+
+    def fill_printable_menu(self) -> None:
+        """Show the printable area or not, and the printer it is for."""
+        if self.printable_menu is None:
+            return
+        self.printable_menu.clear()
+        on = self.print_settings.show_printable
+        with self.printable_menu:
+            self.menu_entry(
+                "Show printable area",
+                "check_box" if on else "check_box_outline_blank",
+                self.toggle_printable,
+                "printable-toggle",
+            )
+            ui.separator()
+            if self.print_backend.unavailable:
+                ui.label(self.print_backend.unavailable).classes(
+                    "text-xs text-grey-7 px-4 py-2 max-w-xs"
+                ).mark("printable-note")
+                return
+            queues = self.printer_queues()
+            if not queues:
+                ui.label("No printers are installed.").classes("text-xs text-grey-7 px-4 py-2")
+                return
+            ui.label("Printer").classes("text-xs text-grey-7 px-4 pt-1")
+            chosen = self.area_printer()
+            for queue in queues:
+                self.menu_entry(
+                    queue,
+                    "radio_button_checked" if queue == chosen else "radio_button_unchecked",
+                    lambda queue=queue: self.choose_area_printer(queue),
+                    f"printable-printer-{queue}",
+                )
+            profile = self.area_profile()
+            if profile is not None and not profile.known:
+                ui.label(
+                    f"The printable area of {profile.printer.queue} for {profile.media} is "
+                    "not known."
+                ).classes("text-xs text-grey-7 px-4 py-2 max-w-xs").mark("printable-note")
+
     def toggle_snap(self) -> None:
         self.snap = not self.snap
         if self.canvas is not None:
@@ -575,6 +679,7 @@ class LabelView:
         self.last_scene = self.scene(self.record)
         data, outlines = canvas_data(self.last_scene, self.fonts)
         data["guides"] = self.session.document.guides.model_dump()
+        data["printable"] = self.printable_area()
         if self.canvas is not None:
             self.canvas.show(data, outlines)
         if self.properties is not None:
@@ -814,6 +919,15 @@ class LabelView:
                 "border_inner", "Snap (hold Alt to pause)", self.toggle_snap, "snap"
             )
             self.snap_button.props["color"] = "primary"
+            self.printable_button = tool(
+                "margin", "Printable area", self.open_printable_menu, "printable"
+            )
+            self.printable_button.props["color"] = (
+                "primary" if self.print_settings.show_printable else "grey-9"
+            )
+            with self.printable_button:
+                self.printable_menu = ui.menu().props("auto-close").mark("printable-menu")
+            self.fill_printable_menu()
             ui.separator().props("vertical")
             tool("zoom_out", "Zoom out (Ctrl+-)", self.zoom_out, "zoom-out")
             self.zoom_label = ui.label("100 %").classes("text-sm w-12 text-center").mark("zoom")
@@ -868,6 +982,7 @@ class LabelView:
                 lambda: self.session.path.stem if self.session.path else "label",
                 self.fonts,
                 self.print_backend,
+                self.print_settings,
             )
             ui.button("Print", icon="print", on_click=self.print_dialog.open).props(flat).tooltip(
                 "Ctrl+P"
