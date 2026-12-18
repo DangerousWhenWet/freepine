@@ -29,7 +29,7 @@ from open_label.properties import PropertiesPanel
 from open_label.render.scene import Scene, build_scene, canvas_data
 from open_label.session import DocumentSession
 from open_label.text.fonts import default_library
-from open_label.window_guard import UNSAVED_MARK, guard_close
+from open_label.window_guard import UNSAVED_MARK, guard_window
 
 TITLE = "OpenLabel"
 WINDOW_SIZE = (1280, 800)
@@ -722,7 +722,7 @@ def configure_native_backend() -> None:
     if sys.platform.startswith("linux"):
         os.environ.setdefault("QT_API", "pyside6")
         app.native.start_args["gui"] = "qt"
-    app.native.start_args["func"] = guard_close  # runs in the window process
+    app.native.start_args["func"] = guard_window  # runs in the window process
 
 
 def run(
