@@ -63,8 +63,8 @@ def test_built_in_profiles_load_and_match_by_platform_model_and_driver():
     assert {p.platform for p in profiles} == {"linux", "windows"}
     linux = resolve(LINUX_D600, TAPE_24)
     assert linux.builtin and linux.builtin.platform == "linux"
-    assert (linux.offset_y, linux.margin_top, linux.margin_bottom) == (-3.4, 3.4, 3.4)
-    assert linux.printable(TAPE_24) == pytest.approx((0, 3.4, 70, 17.2))
+    assert (linux.offset_y, linux.margin_top, linux.margin_bottom) == (-3.7, 3.7, 3.3)
+    assert linux.printable(TAPE_24) == pytest.approx((0, 3.7, 70, 17.0))
     windows_profile = resolve(WINDOWS_D600, TAPE_24)
     assert windows_profile.builtin and windows_profile.builtin.platform == "windows"
     assert windows_profile.offset_y == 0
@@ -85,7 +85,7 @@ def test_layers_override_value_by_value(tmp_path):
     driver = ProfileValues(margin_left=0, margin_top=0, margin_right=0, margin_bottom=0)
     profile = resolve(LINUX_D600, TAPE_24, driver, store)
     assert profile.offset_y == -3.0 and profile.sources["offset_y"] == "user"
-    assert profile.margin_top == 3.4 and profile.sources["margin_top"] == "built-in"
+    assert profile.margin_top == 3.7 and profile.sources["margin_top"] == "built-in"
     assert profile.known
 
     builtins = [
@@ -169,8 +169,8 @@ def test_tape_page_margins_become_design_margins():
     assert cups.tape_margins(page) == {
         "margin_top": 1,
         "margin_bottom": 3,
-        "margin_left": 2,
-        "margin_right": 4,
+        "margin_left": 4,
+        "margin_right": 2,
     }
 
 

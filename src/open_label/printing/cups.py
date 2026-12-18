@@ -3,8 +3,10 @@
 The local CUPS server publishes each queue's PPD at /printers/<queue>.ppd, readable without
 privileges. PPD sizes are in PostScript points with the origin at the bottom left.
 
-Tape pages run across the tape: page x is the design's y (across), and page y is the
-design's x (along). `tape_margins` is the one place that maps between them.
+Tape pages run across the tape: the design is turned a quarter turn counter-clockwise
+(`compose.tape_across`). The design's top edge is the page's left edge, and the design's
+left end is the page's bottom. `tape_margins` maps page margins to design margins with
+the same turn.
 """
 
 from __future__ import annotations
@@ -87,8 +89,8 @@ def tape_margins(page_margins: dict[str, float]) -> dict[str, float]:
     return {
         "margin_top": page_margins["left"],
         "margin_bottom": page_margins["right"],
-        "margin_left": page_margins["top"],
-        "margin_right": page_margins["bottom"],
+        "margin_left": page_margins["bottom"],
+        "margin_right": page_margins["top"],
     }
 
 
@@ -175,3 +177,84 @@ def identity(queue: str, ppd: PpdInfo | None = None) -> PrinterIdentity:
             uri = line.split(":", 1)[1].strip()
     model = model_from_uri(uri) or ppd.model_name
     return PrinterIdentity(queue, model, ppd.nick_name, "linux")
+
+
+# ---------------------------------------------------------------- printers and jobs
+
+
+class PrintError(RuntimeError):
+    """CUPS did not take the job. The message is for the user."""
+
+
+@dataclass
+class PrinterState:
+    queue: str
+    state: str  # "idle", "printing" or "stopped"
+    accepting: bool
+    message: str = ""
+
+
+_PRINTER_LINE = re.compile(r"^printer (\S+) (?:is (idle)|(now printing)|(disabled))")
+
+
+def parse_printer_states(text: str) -> list[PrinterState]:
+    """`LC_ALL=C lpstat -p` output as states. Indented lines are status messages."""
+    states: list[PrinterState] = []
+    for line in text.splitlines():
+        match = _PRINTER_LINE.match(line)
+        if match:
+            state = "idle" if match.group(2) else "printing" if match.group(3) else "stopped"
+            states.append(PrinterState(match.group(1), state, state != "stopped"))
+        elif states and line.startswith(("\t", " ")) and line.strip():
+            states[-1].message = (states[-1].message + " " + line.strip()).strip()
+    return states
+
+
+def printers() -> list[PrinterState]:
+    return parse_printer_states(_lpstat("-p"))
+
+
+def default_printer() -> str | None:
+    match = re.match(r"system default destination: (\S+)", _lpstat("-d"))
+    return match.group(1) if match else None
+
+
+def lp_command(queue: str, page_width: float, page_height: float, title: str) -> list[str]:
+    """The `lp` command for a PDF on stdin, at its exact size, without scaling."""
+    return [
+        "lp",
+        "-d",
+        queue,
+        "-o",
+        f"PageSize=Custom.{page_width:.2f}x{page_height:.2f}mm",
+        "-o",
+        "print-scaling=none",
+        "-t",
+        title,
+    ]
+
+
+_REQUEST = re.compile(r"request id is (\S+)")
+
+
+def submit(
+    queue: str,
+    pdf: bytes,
+    page_width: float,
+    page_height: float,
+    title: str,
+    run=subprocess.run,
+) -> str:
+    """Send a PDF whose pages are all the same size. Returns the CUPS job ID."""
+    environment = {**os.environ, "LC_ALL": "C"}
+    command = lp_command(queue, page_width, page_height, title)
+    try:
+        result = run(command, input=pdf, capture_output=True, env=environment, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise PrintError(f"The print system did not respond: {error}") from error
+    output = result.stdout.decode("utf-8", "replace")
+    match = _REQUEST.search(output)
+    if result.returncode != 0 or match is None:
+        detail = result.stderr.decode("utf-8", "replace").strip() or output.strip()
+        raise PrintError(f"The printer {queue} did not take the job: {detail}")
+    return match.group(1)
