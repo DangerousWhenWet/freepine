@@ -96,12 +96,6 @@ def test_rolls_print_straight_with_the_offset():
     assert pages[0].place(10, 5) == (11, 7)
 
 
-def test_sheets_and_labels_side_by_side_are_not_ready():
-    sheet = Media(kind="sheet", width=60, height=30, rows=2, page={"width": 210, "height": 297})
-    with pytest.raises(compose.ComposeError, match="not ready"):
-        compose.pages([], sheet, profile(), tape_page_across=True)
-
-
 def test_print_cups_sends_one_page_per_label():
     document = LabelDocument(media=TAPE, elements=[box(10, 2, 10, 4)])
     scenes = [build_scene(document, None, FONTS)] * 3

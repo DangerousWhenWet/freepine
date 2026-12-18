@@ -152,18 +152,19 @@ def to_pdf(scenes: Scene | Sequence[Scene], fonts: FontLibrary) -> bytes:
     """
     if isinstance(scenes, Scene):
         scenes = [scenes]
-    return pages_to_pdf([(s.width, s.height, s, IDENTITY) for s in scenes], fonts)
+    return pages_to_pdf([(s.width, s.height, [(s, IDENTITY)]) for s in scenes], fonts)
 
 
 IDENTITY = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
 
 
 def pages_to_pdf(
-    pages: Sequence[tuple[float, float, Scene, Sequence[float]]], fonts: FontLibrary
+    pages: Sequence[tuple[float, float, Sequence[tuple[Scene, Sequence[float]]]]],
+    fonts: FontLibrary,
 ) -> bytes:
-    """A PDF with one page per entry: (page width, page height, scene, transform).
+    """A PDF with one page per entry: (page width, page height, [(scene, transform)]).
 
-    Sizes are in mm. The transform maps the scene's mm to the page's mm, both with the
+    Sizes are in mm. A transform maps a scene's mm to the page's mm, both with the
     origin at the top left (Skia matrix values: scale_x, skew_x, trans_x, skew_y, scale_y,
     trans_y). The page clips what falls outside it.
 
@@ -173,15 +174,18 @@ def pages_to_pdf(
     stream = skia.DynamicMemoryWStream()
     document = skia.PDF.MakeDocument(stream, skia.PDF.Metadata({"Creator": "OpenLabel"}))
     boxes = []
-    for page_w, page_h, scene, transform in pages:
+    for page_w, page_h, placed in pages:
         width, height = page_w * MM_TO_PT, page_h * MM_TO_PT
         rounded_w, rounded_h = math.ceil(width), math.ceil(height)
         canvas = document.beginPage(rounded_w, rounded_h)
         canvas.translate(0, rounded_h - height)  # the page at the bottom-left corner
         canvas.scale(MM_TO_PT, MM_TO_PT)
         canvas.clipRect(skia.Rect.MakeWH(page_w, page_h))
-        canvas.concat(skia.Matrix.MakeAll(*transform, 0, 0, 1))
-        draw(canvas, scene, fonts)
+        for scene, transform in placed:
+            canvas.save()
+            canvas.concat(skia.Matrix.MakeAll(*transform, 0, 0, 1))
+            draw(canvas, scene, fonts)
+            canvas.restore()
         document.endPage()
         boxes.append((0, 0, width, height))
     document.close()

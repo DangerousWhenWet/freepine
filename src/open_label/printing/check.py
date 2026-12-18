@@ -5,10 +5,12 @@ The user can print anyway. Each problem has a message for the user.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from open_label.document.model import ElementBase, LabelDocument
 from open_label.editing.arrange import Box, box
+from open_label.printing.compose import printable_areas
 from open_label.printing.profiles import Profile
 from open_label.render.scene import Node, Scene
 
@@ -53,8 +55,36 @@ def _mm(value: float) -> str:
     return f"{value:.1f} mm"
 
 
-def preflight(document: LabelDocument, scene: Scene, profile: Profile) -> list[Problem]:
-    """Problems for printing this label with this printer profile."""
+SIDES = ("left", "top", "right", "bottom")
+
+
+def _overs(marks: Box, area: tuple[float, float, float, float]) -> dict[str, float] | None:
+    """How far the marks reach past each side of the area. None when wholly outside."""
+    left, top, width, height = area
+    right, bottom = left + width, top + height
+    if marks.right <= left or marks.left >= right or marks.bottom <= top or marks.top >= bottom:
+        return None
+    amounts = (left - marks.left, top - marks.top, marks.right - right, marks.bottom - bottom)
+    return {side: amount for side, amount in zip(SIDES, amounts, strict=True) if amount > TOLERANCE}
+
+
+def _slot_text(slots: list[int | None]) -> str:
+    """ " in slots 1, 4 and 7", or nothing for a label that has no slots."""
+    if slots[0] is None:
+        return ""
+    if len(slots) == 1:
+        return f" in slot {slots[0]}"
+    return f" in slots {', '.join(map(str, slots[:-1]))} and {slots[-1]}"
+
+
+def preflight(
+    document: LabelDocument,
+    scene: Scene,
+    profile: Profile,
+    slots: Sequence[int] | None = None,
+) -> list[Problem]:
+    """Problems for printing this label with this printer profile. On sheets and rolls with
+    labels side by side, each slot in `slots` (all when None) is checked."""
     media = document.media
     problems: list[Problem] = []
     if not profile.known:
@@ -64,27 +94,34 @@ def preflight(document: LabelDocument, scene: Scene, profile: Profile) -> list[P
                 "known. The whole label is assumed to print."
             )
         )
-    left, top, width, height = profile.printable(media)
-    right, bottom = left + width, top + height
-    edges = (
-        ("left", lambda b: left - b.left),
-        ("top", lambda b: top - b.top),
-        ("right", lambda b: b.right - right),
-        ("bottom", lambda b: b.bottom - bottom),
-    )
+    areas = printable_areas(media, profile, slots)
     for element in document.elements:
         node = scene.find(element.id)
         marks = _marks(node) if node is not None else None
         if marks is None:
             continue
+        outside: list[int | None] = []
+        over: dict[str, float] = {}
+        reaching: list[int | None] = []
+        for slot, area in areas:
+            found = _overs(marks, area)
+            if found is None:
+                outside.append(slot)
+            elif found:
+                reaching.append(slot)
+                for side, amount in found.items():
+                    over[side] = max(over.get(side, 0.0), amount)
         name = element_name(element)
-        if marks.right <= left or marks.left >= right or marks.bottom <= top or marks.top >= bottom:
-            problems.append(Problem(f"{name} is outside the printable area.", element.id))
-            continue
-        over = [(side, amount) for side, measure in edges if (amount := measure(marks)) > TOLERANCE]
-        if over:
-            parts = ", ".join(f"{_mm(amount)} {side}" for side, amount in over)
+        if outside:
             problems.append(
-                Problem(f"{name} reaches past the printable area ({parts}).", element.id)
+                Problem(f"{name} is outside the printable area{_slot_text(outside)}.", element.id)
+            )
+        if reaching:
+            parts = ", ".join(f"{_mm(over[side])} {side}" for side in SIDES if side in over)
+            problems.append(
+                Problem(
+                    f"{name} reaches past the printable area{_slot_text(reaching)} ({parts}).",
+                    element.id,
+                )
             )
     return problems

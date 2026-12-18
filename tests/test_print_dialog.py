@@ -119,3 +119,70 @@ async def test_preview_moved_to_ctrl_shift_p():
         await user.open("/")
         user.find(marker="label-canvas").trigger("shortcut", {"action": "preview"})
         await user.should_see(marker="preview")
+
+
+def use_media(**values) -> None:
+    from open_label.document.model import Media
+
+    app._current_session().document.media = Media(**values)
+
+
+AVERY_5160 = dict(
+    kind="sheet",
+    width=66.675,
+    height=25.4,
+    columns=3,
+    rows=10,
+    page={"width": 215.9, "height": 279.4},
+    margin_left=4.763,
+    margin_top=12.7,
+    pitch_x=69.85,
+    pitch_y=25.4,
+)
+
+
+async def test_sheets_print_from_a_start_slot(printing):
+    printing.states = type(printing)(printers=["Office"]).states
+    use_media(**AVERY_5160)
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        await user.should_see(marker="print-start")
+        assert widget(user, "print-summary").text == "1 label on 1 sheet"
+        widget(user, "print-copies").value = 30
+        widget(user, "print-start").value = 5
+        assert widget(user, "print-summary").text == "30 labels on 2 sheets"
+        user.find(marker="print-send").click()
+        await user.should_see("Sent 30 labels on 2 sheets to Office (job Office-1).")
+    (job,) = printing.jobs
+    assert job["slots"].start == 5
+    assert [len(p.placements) for p in job["pages"]] == [26, 4]
+
+
+async def test_a_start_slot_past_the_sheet_blocks_printing(printing):
+    printing.states = type(printing)(printers=["Office"]).states
+    use_media(**AVERY_5160)
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        widget(user, "print-start").value = 31
+        assert texts(user, "print-blocked") == ["The start slot must be from 1 to 30."]
+        assert not widget(user, "print-send").enabled
+
+
+async def test_rolls_with_labels_side_by_side_print_in_rows(printing):
+    printing.states = type(printing)(printers=["QL"]).states
+    use_media(kind="roll", width=30, height=20, columns=3, margin_left=1, pitch_x=32)
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        await user.should_not_see(marker="print-start")
+        widget(user, "print-copies").value = 4
+        assert widget(user, "print-summary").text == "4 labels in 2 rows"
+        user.find(marker="print-send").click()
+        await user.should_see("Sent 4 labels in 2 rows to QL")
+
+
+async def test_tape_has_no_start_slot(printing):
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        await user.should_not_see(marker="print-start")
+        assert widget(user, "print-summary").text == "1 label"

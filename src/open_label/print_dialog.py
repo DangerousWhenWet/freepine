@@ -4,54 +4,94 @@ check (ADR-0021). Printing goes through the OS driver (printing.jobs)."""
 from __future__ import annotations
 
 import base64
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from functools import partial
 from typing import Any
 
 import skia
 from nicegui import run, ui
 
-from open_label.document.model import LabelDocument
+from open_label.document.model import LabelDocument, Media
 from open_label.media.library import describe
 from open_label.printing.check import Problem, preflight
-from open_label.printing.compose import ComposeError
+from open_label.printing.compose import (
+    IDENTITY,
+    ComposeError,
+    JobSlots,
+    imposed,
+    page_size,
+    pages,
+    slot_origins,
+    used_slots,
+)
 from open_label.printing.cups import PrintError
-from open_label.printing.profiles import Profile, ProfileError, ProfileStore, media_key
+from open_label.printing.profiles import (
+    PrinterIdentity,
+    Profile,
+    ProfileError,
+    ProfileStore,
+    media_key,
+)
 from open_label.printing.settings import PrintSettings
 from open_label.render.scene import Scene
 from open_label.render.skia_output import draw
 from open_label.text.fonts import FontLibrary
 
 MAX_PREVIEW_WIDTH = 560  # CSS px
+MAX_SHEET_HEIGHT = 420  # CSS px: a whole sheet fits without scrolling
 MAX_COPIES = 999
 NO_PRINT = skia.Color4f(0.62, 0.62, 0.62, 0.55)  # shading of the zones that do not print
+SLOT = skia.ColorSetRGB(0xBD, 0xBD, 0xBD)  # outline of an empty slot
 
 
-def preview_png(scene: Scene, fonts: FontLibrary, dpi: float, profile: Profile | None) -> bytes:
-    """The label at printer dots, without smoothing, with the zones that do not print shaded."""
+def preview_png(
+    width: float,
+    height: float,
+    placed: Sequence[tuple[Scene, Sequence[float]]],
+    fonts: FontLibrary,
+    dpi: float,
+    profile: Profile | None,
+    *,
+    smooth: bool = False,
+    slots: Sequence[tuple[float, float, float, float]] = (),
+) -> bytes:
+    """A label or a page at `dpi`, with the zones that do not print shaded. `slots`: the
+    outlines of empty slots (x, y, width, height), drawn in light grey."""
     scale = dpi / 25.4
-    surface = skia.Surface(max(1, round(scene.width * scale)), max(1, round(scene.height * scale)))
+    surface = skia.Surface(max(1, round(width * scale)), max(1, round(height * scale)))
     with surface as canvas:
         canvas.clear(skia.ColorWHITE)
         canvas.scale(scale, scale)
-        draw(canvas, scene, fonts, antialias=False)
+        outline = skia.Paint(Color=SLOT, Style=skia.Paint.kStroke_Style, AntiAlias=smooth)
+        for x, y, w, h in slots:
+            canvas.drawRect(skia.Rect.MakeXYWH(x, y, w, h), outline)
+        for scene, transform in placed:
+            canvas.save()
+            canvas.concat(skia.Matrix.MakeAll(*transform, 0, 0, 1))
+            draw(canvas, scene, fonts, antialias=smooth)
+            canvas.restore()
         if profile is not None and profile.known:
             paint = skia.Paint(Color4f=NO_PRINT)
-            w, h = scene.width, scene.height
-            left, top, right, bottom = (
-                profile.margin_left,
-                profile.margin_top,
-                profile.margin_right,
-                profile.margin_bottom,
-            )
+            left, top = profile.margin_left, profile.margin_top
+            right, bottom = profile.margin_right, profile.margin_bottom
             for rect in (
-                skia.Rect.MakeXYWH(0, 0, w, top),
-                skia.Rect.MakeXYWH(0, h - bottom, w, bottom),
-                skia.Rect.MakeXYWH(0, top, left, h - top - bottom),
-                skia.Rect.MakeXYWH(w - right, top, right, h - top - bottom),
+                skia.Rect.MakeXYWH(0, 0, width, top),
+                skia.Rect.MakeXYWH(0, height - bottom, width, bottom),
+                skia.Rect.MakeXYWH(0, top, left, height - top - bottom),
+                skia.Rect.MakeXYWH(width - right, top, right, height - top - bottom),
             ):
                 if rect.width() > 0 and rect.height() > 0:
                     canvas.drawRect(rect, paint)
     return surface.makeImageSnapshot().encodeToData().bytes()
+
+
+def count_text(labels: int, pages: int, media: Media) -> str:
+    text = f"{labels} label{'s' if labels != 1 else ''}"
+    if media.kind == "sheet":
+        text += f" on {pages} sheet{'s' if pages != 1 else ''}"
+    elif imposed(media):
+        text += f" in {pages} row{'s' if pages != 1 else ''}"
+    return text
 
 
 class PrintDialog:
@@ -101,24 +141,36 @@ class PrintDialog:
             self.media = ui.label().classes("text-sm").mark("print-media")
             with ui.row().classes("w-full items-center gap-4"):
                 self.records = (
-                    ui.radio({False: "This record", True: "All records"}, value=False)
+                    ui.radio(
+                        {False: "This record", True: "All records"},
+                        value=False,
+                        on_change=self._changed,
+                    )
                     .props("inline")
                     .mark("print-records")
                 )
                 ui.space()
+                self.start = (
+                    ui.number("Start at slot", value=1, min=1, step=1, format="%d")
+                    .props("dense")
+                    .classes("w-28")
+                    .mark("print-start")
+                )
+                self.start.on("blur", self._changed)
+                self.start.on_value_change(self._changed)
                 self.copies = (
                     ui.number("Copies", value=1, min=1, max=MAX_COPIES, step=1, format="%d")
                     .props("dense")
                     .classes("w-24")
                     .mark("print-copies")
                 )
+                self.copies.on_value_change(self._changed)
             with ui.element("div").classes("w-full bg-grey-3 p-4 flex justify-center"):
-                self.image = (
-                    ui.element("img")
-                    .style("image-rendering: pixelated; background: white")
-                    .mark("print-image")
-                )
-            self.caption = ui.label().classes("text-xs text-grey-8").mark("print-caption")
+                self.image = ui.element("img").style("background: white").mark("print-image")
+            with ui.row().classes("w-full items-center"):
+                self.caption = ui.label().classes("text-xs text-grey-8").mark("print-caption")
+                ui.space()
+                self.summary = ui.label().classes("text-sm").mark("print-summary")
             self.problem_list = ui.column().classes("w-full gap-1").mark("print-problems")
             with ui.row().classes("w-full items-center"):
                 ui.space()
@@ -151,6 +203,23 @@ class PrintDialog:
         self.queue = queue
         self.refresh()
 
+    def _changed(self, _event: object = None) -> None:
+        if self.dialog.value:  # only while open: open() refreshes anyway
+            self.refresh()
+
+    def label_records(self) -> list[int]:
+        """The record of each printed label: each record in turn, as many times as copies."""
+        count = self.record_count()
+        records = range(count) if self.records.value and count > 1 else [self.current_record()]
+        copies = max(1, min(MAX_COPIES, int(self.copies.value or 1)))
+        return [r for r in records for _ in range(copies)]
+
+    def job_slots(self) -> JobSlots:
+        media = self.document().media
+        if media.kind != "sheet":
+            return JobSlots()
+        return JobSlots(start=int(self.start.value or 1))
+
     def _profile(self) -> Profile | None:
         try:
             store = ProfileStore()
@@ -180,22 +249,70 @@ class PrintDialog:
                 self.problems.append(Problem(f"{self.queue} is stopped{message}."))
             if (problem := self.backend.media_problem(self.queue, media)) is not None:
                 self.problems.append(Problem(problem))
-            if media.kind == "sheet" or media.columns > 1:
-                self.blocked = (
-                    "Printing sheets and rolls with labels side by side is not ready yet."
-                )
         dpi = self.backend.resolution(self.queue) if self.profile is not None else 300
+        self.start.set_visibility(media.kind == "sheet")
+        if media.kind == "sheet":
+            self.start.max = len(slot_origins(media))
+            self.start.update()
+        labels = self.label_records()
+        used: list[list[int]] = [[]]
+        if imposed(media):
+            try:
+                used = used_slots(media, len(labels), self.job_slots())
+            except ComposeError as error:
+                self.blocked = self.blocked or str(error)
         scene = self.scene_for(self.current_record(), dpi)
         if self.profile is not None:
-            self.problems += preflight(document, scene, self.profile)
-        png = preview_png(scene, self.fonts, dpi, self.profile)
-        dots_w = round(scene.width * dpi / 25.4)
-        zoom = max(1, MAX_PREVIEW_WIDTH // max(dots_w, 1))
-        self.image.props(f'src="data:image/png;base64,{base64.b64encode(png).decode()}"')
-        self.image.style(f"width: {min(dots_w * zoom, MAX_PREVIEW_WIDTH)}px")
+            checked = sorted({n for page in used for n in page}) if imposed(media) else None
+            self.problems += preflight(document, scene, self.profile, checked)
+        if imposed(media):
+            self._preview_page(media, labels, used[0], dpi)
+        else:
+            png = preview_png(
+                scene.width, scene.height, [(scene, IDENTITY)], self.fonts, dpi, self.profile
+            )
+            self._show_image(png, round(scene.width * dpi / 25.4), pixelated=True)
+        pages_count = len(used) if imposed(media) else len(labels)
+        self.summary.text = count_text(len(labels), pages_count, media)
         shaded = self.profile is not None and self.profile.known
         self.caption.text = f"{dpi} dpi. " + ("Grey: does not print." if shaded else "")
         self._show_problems()
+
+    def _preview_page(self, media: Media, labels: list[int], first: list[int], dpi: int) -> None:
+        """The first page of an imposed job: its labels, the empty slots and the margins."""
+        width, height = page_size(media)
+        profile = self.profile or Profile(PrinterIdentity("", "", "", ""), "")
+        scenes = [self.scene_for(r, dpi) for r in labels[: len(first)]]
+        slots = JobSlots(start=first[0]) if first and media.kind == "sheet" else JobSlots()
+        placed = []
+        if scenes:
+            page = pages(scenes, media, profile, tape_page_across=False, slots=slots)[0]
+            placed = [(c.scene, c.transform) for c in page.placements]
+        empty = [
+            (x, y, media.width, media.height)
+            for n, (x, y) in enumerate(slot_origins(media), start=1)
+            if n not in first
+        ]
+        if media.kind == "sheet":  # a page much larger than the preview: smooth, scaled down
+            view = min(dpi, 2 * MAX_PREVIEW_WIDTH * 25.4 / width)
+            png = preview_png(
+                width, height, placed, self.fonts, view, self.profile, smooth=True, slots=empty
+            )
+            shown = min(MAX_PREVIEW_WIDTH, round(MAX_SHEET_HEIGHT * width / height))
+            self._show_image(png, shown, pixelated=False, fixed=True)
+        else:
+            png = preview_png(width, height, placed, self.fonts, dpi, self.profile, slots=empty)
+            self._show_image(png, round(width * dpi / 25.4), pixelated=True)
+
+    def _show_image(self, png: bytes, dots_w: int, *, pixelated: bool, fixed: bool = False) -> None:
+        if fixed:
+            shown = min(dots_w, MAX_PREVIEW_WIDTH)
+        else:
+            zoom = max(1, MAX_PREVIEW_WIDTH // max(dots_w, 1))
+            shown = min(dots_w * zoom, MAX_PREVIEW_WIDTH)
+        rendering = "pixelated" if pixelated else "auto"
+        self.image.props(f'src="data:image/png;base64,{base64.b64encode(png).decode()}"')
+        self.image.style(f"width: {shown}px; image-rendering: {rendering}")
 
     def _show_problems(self) -> None:
         self.problem_list.clear()
@@ -214,11 +331,8 @@ class PrintDialog:
     # ------------------------------------------------------------ printing
 
     def labels(self, dpi: float) -> list[Scene]:
-        """One scene per printed label: each record in turn, each as many times as copies."""
-        count = self.record_count()
-        records = range(count) if self.records.value and count > 1 else [self.current_record()]
-        copies = max(1, min(MAX_COPIES, int(self.copies.value or 1)))
-        return [self.scene_for(r, dpi) for r in records for _ in range(copies)]
+        """One scene per printed label, in order."""
+        return [self.scene_for(r, dpi) for r in self.label_records()]
 
     async def print(self) -> None:
         if self.blocked or self.queue is None or self.profile is None or self.busy:
@@ -228,9 +342,17 @@ class PrintDialog:
         self.busy = True
         self.send.set_enabled(False)
         try:
-            result = await run.io_bound(
-                self.backend.print, queue, scenes, media, self.fonts, self.title(), profile
+            job = partial(
+                self.backend.print,
+                queue,
+                scenes,
+                media,
+                self.fonts,
+                self.title(),
+                profile,
+                slots=self.job_slots(),
             )
+            result = await run.io_bound(job)
         except (PrintError, ComposeError) as error:
             ui.notify(str(error), type="negative", multi_line=True)
             return
@@ -238,6 +360,6 @@ class PrintDialog:
             self.busy = False
             self.send.set_enabled(self.blocked is None)
         self.settings.remember(media_key(media), queue)
-        count = f"{result.pages} label{'s' if result.pages != 1 else ''}"
+        count = count_text(result.labels or len(scenes), result.pages, media)
         ui.notify(f"Sent {count} to {queue} (job {result.job_id}).", type="positive")
         self.dialog.close()
