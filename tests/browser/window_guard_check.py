@@ -12,7 +12,7 @@ os.environ.setdefault("QT_API", "pyside6")
 
 import webview
 
-from open_label.window_guard import guard_close
+from open_label.window_guard import guard_window
 
 PAGE = """<html><head><title>label.olabel • - OpenLabel</title></head><body>
 <script>window.asked = 0; window.addEventListener('openlabel-close', () => window.asked++);</script>
@@ -22,7 +22,7 @@ result: dict = {}
 
 
 def scenario(window) -> None:
-    guard_close()
+    guard_window()
     time.sleep(1.0)
     window.destroy()  # unsaved: the guard cancels this close
     time.sleep(1.0)
