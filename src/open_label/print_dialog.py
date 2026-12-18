@@ -19,6 +19,7 @@ from open_label.printing.compose import (
     IDENTITY,
     ComposeError,
     JobSlots,
+    PrinterPage,
     imposed,
     page_size,
     pages,
@@ -34,6 +35,7 @@ from open_label.printing.profiles import (
     media_key,
 )
 from open_label.printing.settings import PrintSettings
+from open_label.render.dots import dots_image, page_dots
 from open_label.render.scene import Scene
 from open_label.render.skia_output import draw
 from open_label.text.fonts import FontLibrary
@@ -55,9 +57,14 @@ def preview_png(
     *,
     smooth: bool = False,
     slots: Sequence[tuple[float, float, float, float]] = (),
+    dots: tuple[PrinterPage, float, bool] | None = None,
 ) -> bytes:
     """A label or a page at `dpi`, with the zones that do not print shaded. `slots`: the
-    outlines of empty slots (x, y, width, height), drawn in light grey."""
+    outlines of empty slots (x, y, width, height), drawn in light grey.
+
+    `dots`: (printer page, printer dpi, back): for a black-only printer, show the dots
+    that printer page gets (ADR-0023) instead of `placed`. With `back`, the page is
+    turned back into the label's own coordinates."""
     scale = dpi / 25.4
     surface = skia.Surface(max(1, round(width * scale)), max(1, round(height * scale)))
     with surface as canvas:
@@ -66,7 +73,9 @@ def preview_png(
         outline = skia.Paint(Color=SLOT, Style=skia.Paint.kStroke_Style, AntiAlias=smooth)
         for x, y, w, h in slots:
             canvas.drawRect(skia.Rect.MakeXYWH(x, y, w, h), outline)
-        for scene, transform in placed:
+        if dots is not None:
+            _draw_dots(canvas, *dots, fonts, smooth)
+        for scene, transform in placed if dots is None else ():
             canvas.save()
             canvas.concat(skia.Matrix.MakeAll(*transform, 0, 0, 1))
             draw(canvas, scene, fonts, antialias=smooth)
@@ -84,6 +93,29 @@ def preview_png(
                 if rect.width() > 0 and rect.height() > 0:
                     canvas.drawRect(rect, paint)
     return surface.makeImageSnapshot().encodeToData().bytes()
+
+
+def _draw_dots(
+    canvas: skia.Canvas,
+    page: PrinterPage,
+    dpi: float,
+    back: bool,
+    fonts: FontLibrary,
+    smooth: bool,
+) -> None:
+    placed = [(c.scene, c.transform) for c in page.placements]
+    image = dots_image(page_dots(page.width, page.height, placed, fonts, dpi))
+    canvas.save()
+    if back and page.placements:
+        matrix, inverse = skia.Matrix.MakeAll(*page.placements[0].transform, 0, 0, 1), skia.Matrix()
+        if matrix.invert(inverse):
+            canvas.concat(inverse)
+    size = 25.4 / dpi
+    sampling = skia.SamplingOptions(skia.FilterMode.kLinear if smooth else skia.FilterMode.kNearest)
+    canvas.drawImageRect(
+        image, skia.Rect.MakeWH(image.width() * size, image.height() * size), sampling
+    )
+    canvas.restore()
 
 
 def count_text(labels: int, pages: int, media: Media) -> str:
@@ -286,14 +318,28 @@ class PrintDialog:
         if imposed(media):
             self._preview_page(media, labels, used[0], dpi)
         else:
+            dots = None
+            if self.profile is not None and self.profile.black_only:
+                across = getattr(self.backend, "tape_page_across", True)
+                page = pages([scene], media, self.profile, tape_page_across=across)[0]
+                dots = (page, dpi, True)
             png = preview_png(
-                scene.width, scene.height, [(scene, IDENTITY)], self.fonts, dpi, self.profile
+                scene.width,
+                scene.height,
+                [(scene, IDENTITY)],
+                self.fonts,
+                dpi,
+                self.profile,
+                dots=dots,
             )
             self._show_image(png, round(scene.width * dpi / 25.4), pixelated=True)
         pages_count = len(used) if imposed(media) else len(labels)
         self.summary.text = count_text(len(labels), pages_count, media)
         shaded = self.profile is not None and self.profile.known
-        self.caption.text = f"{dpi} dpi. " + ("Grey: does not print." if shaded else "")
+        dots_note = (
+            "Black dots only. " if self.profile is not None and self.profile.black_only else ""
+        )
+        self.caption.text = f"{dpi} dpi. {dots_note}" + ("Grey: does not print." if shaded else "")
         self._show_problems()
 
     def _preview_page(self, media: Media, labels: list[int], first: list[int], dpi: int) -> None:
@@ -302,10 +348,12 @@ class PrintDialog:
         profile = self.profile or Profile(PrinterIdentity("", "", "", ""), "")
         scenes = [self.scene_for(r, dpi) for r in labels[: len(first)]]
         slots = JobSlots(start=first[0]) if first and media.kind == "sheet" else JobSlots()
-        placed = []
+        placed, dots = [], None
         if scenes:
             page = pages(scenes, media, profile, tape_page_across=False, slots=slots)[0]
             placed = [(c.scene, c.transform) for c in page.placements]
+            if profile.black_only:
+                dots = (page, dpi, False)
         empty = [
             (x, y, media.width, media.height)
             for n, (x, y) in enumerate(slot_origins(media), start=1)
@@ -314,12 +362,22 @@ class PrintDialog:
         if media.kind == "sheet":  # a page much larger than the preview: smooth, scaled down
             view = min(dpi, 2 * MAX_PREVIEW_WIDTH * 25.4 / width)
             png = preview_png(
-                width, height, placed, self.fonts, view, self.profile, smooth=True, slots=empty
+                width,
+                height,
+                placed,
+                self.fonts,
+                view,
+                self.profile,
+                smooth=True,
+                slots=empty,
+                dots=dots,
             )
             shown = min(MAX_PREVIEW_WIDTH, round(MAX_SHEET_HEIGHT * width / height))
             self._show_image(png, shown, pixelated=False, fixed=True)
         else:
-            png = preview_png(width, height, placed, self.fonts, dpi, self.profile, slots=empty)
+            png = preview_png(
+                width, height, placed, self.fonts, dpi, self.profile, slots=empty, dots=dots
+            )
             self._show_image(png, round(width * dpi / 25.4), pixelated=True)
 
     def _show_image(self, png: bytes, dots_w: int, *, pixelated: bool, fixed: bool = False) -> None:

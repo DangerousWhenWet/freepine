@@ -13,6 +13,8 @@ from open_label.render.scene import Scene
 from open_label.render.skia_output import pages_to_pdf
 from open_label.text.fonts import FontLibrary
 
+DEFAULT_DPI = 180
+
 
 @dataclass
 class JobResult:
@@ -29,10 +31,13 @@ def cups_profile(queue: str, media: Media, store: ProfileStore | None = None) ->
     return resolve(cups.identity(queue, info), media, cups.driver_report(info, media), store)
 
 
-def to_pdf(pages: Sequence[compose.PrinterPage], fonts: FontLibrary) -> bytes:
+def to_pdf(
+    pages: Sequence[compose.PrinterPage], fonts: FontLibrary, dots_dpi: float | None = None
+) -> bytes:
     return pages_to_pdf(
         [(p.width, p.height, [(c.scene, c.transform) for c in p.placements]) for p in pages],
         fonts,
+        dots_dpi,
     )
 
 
@@ -42,9 +47,11 @@ def cups_pdf(
     profile: Profile,
     fonts: FontLibrary,
     slots: compose.JobSlots = compose.FIRST_SLOT,
+    dpi: float = DEFAULT_DPI,
 ) -> tuple[bytes, list[compose.PrinterPage]]:
+    """The PDF for CUPS. A black-only printer gets dots at `dpi` (ADR-0023)."""
     pages = compose.pages(scenes, media, profile, tape_page_across=True, slots=slots)
-    return to_pdf(pages, fonts), pages
+    return to_pdf(pages, fonts, dpi if profile.black_only else None), pages
 
 
 def print_cups(
@@ -58,13 +65,14 @@ def print_cups(
     submit=cups.submit,
     slots: compose.JobSlots = compose.FIRST_SLOT,
     page_name: str | None = None,
+    dpi: float = DEFAULT_DPI,
 ) -> JobResult:
     """Print the labels on a CUPS queue: one per scene, placed in slots on imposed media."""
     if not scenes:
         raise cups.PrintError("There is nothing to print.")
     if profile is None:
         profile = cups_profile(queue, media, store)
-    pdf, pages = cups_pdf(scenes, media, profile, fonts, slots)
+    pdf, pages = cups_pdf(scenes, media, profile, fonts, slots, dpi)
     if page_name:
         job_id = submit(queue, pdf, pages[0].width, pages[0].height, title, page_name=page_name)
     else:
@@ -72,13 +80,11 @@ def print_cups(
     return JobResult(job_id, profile, len(pages), len(scenes))
 
 
-DEFAULT_DPI = 180
-
-
 class CupsBackend:
     """Printers through CUPS, for the print dialog. Reads each queue's PPD once."""
 
     name = "cups"
+    tape_page_across = True  # the driver's page for tape runs across the tape
     unavailable: str | None = None  # a reason for the user when printing is not possible
 
     def __init__(self) -> None:
@@ -134,7 +140,15 @@ class CupsBackend:
     ) -> JobResult:
         page_name = cups.sheet_page_name(self._ppd(queue), media)
         return print_cups(
-            queue, scenes, media, fonts, title, profile=profile, slots=slots, page_name=page_name
+            queue,
+            scenes,
+            media,
+            fonts,
+            title,
+            profile=profile,
+            slots=slots,
+            page_name=page_name,
+            dpi=self.resolution(queue),
         )
 
 
