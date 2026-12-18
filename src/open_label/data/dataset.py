@@ -10,10 +10,10 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from open_label.data import csv_source, paths
+from open_label.data import csv_source, paths, sql_source
 from open_label.data.csv_source import SourceUnavailable, Table
 from open_label.data.formats import apply, clock_text
-from open_label.document.model import CsvSource, LabelDocument
+from open_label.document.model import LabelDocument, Source, SqlSource
 
 
 @dataclass(frozen=True)
@@ -23,6 +23,7 @@ class SourceState:
     table: Table | None = None
     file: Path | None = None
     problem: str | None = None
+    warnings: tuple[str, ...] = ()  # the table can be used, but the user should know
 
 
 @dataclass(frozen=True)
@@ -56,10 +57,12 @@ class DataSet:
     def refresh_source(self, source_id: str) -> None:
         self.sources[source_id] = self._read(self._source(source_id))
 
-    def _source(self, source_id: str) -> CsvSource:
+    def _source(self, source_id: str) -> Source:
         return next(s for s in self.document.sources if s.id == source_id)
 
-    def _read(self, source: CsvSource) -> SourceState:
+    def _read(self, source: Source) -> SourceState:
+        if isinstance(source, SqlSource):
+            return self._read_sql(source)
         file = paths.resolve(source, self.document_dir)
         if file is None:
             return SourceState(problem=f"{Path(source.path).name} was not found.")
@@ -67,6 +70,20 @@ class DataSet:
             return SourceState(table=csv_source.read(source, file), file=file)
         except SourceUnavailable as error:
             return SourceState(file=file, problem=str(error))
+
+    def _read_sql(self, source: SqlSource) -> SourceState:
+        if source.driver != "sqlite":
+            return SourceState(
+                problem=f"{sql_source.DRIVER_NAMES[source.driver]} is not supported yet."
+            )
+        file = paths.resolve(source, self.document_dir)
+        if file is None:
+            return SourceState(problem=f"{Path(source.path or '').name} was not found.")
+        try:
+            result = sql_source.read_sqlite(source, file)
+        except SourceUnavailable as error:
+            return SourceState(file=file, problem=str(error))
+        return SourceState(table=result.table, file=file, warnings=tuple(result.warnings))
 
     def columns(self, source_id: str) -> tuple[str, ...]:
         state = self.sources.get(source_id)

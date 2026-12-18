@@ -250,6 +250,8 @@ class LabelView:
             state = self.session.data.sources.get(source.id)
             if state is not None and state.problem:
                 messages.append(f"{source.name}: {state.problem} Showing provisional values.")
+            elif state is not None:
+                messages.extend(f"{source.name}: {w}" for w in state.warnings)
         missing = missing_fonts(self.session.document, default_library())
         if missing:
             messages.append(missing_message(missing))

@@ -8,6 +8,7 @@ from typing import Any
 
 from nicegui import ui
 
+from open_label.data import sql_source
 from open_label.data.csv_source import SourceUnavailable
 from open_label.document.model import (
     Counter,
@@ -15,6 +16,8 @@ from open_label.document.model import (
     ElementBase,
     LabelDocument,
     NumberFormat,
+    Source,
+    SqlSource,
     TextFormat,
     Variable,
 )
@@ -46,6 +49,10 @@ FORMAT_CHOICES = {
 CLOCK_NAMES = {"date": "Print date", "time": "Print time"}
 THOUSANDS_CHOICES = {"": "None", ",": "1,234", ".": "1.234", " ": "1 234"}
 DATE_CHOICES = {"yyyy-mm-dd": "2026-12-18", "dd.mm.yyyy": "18.12.2026", "mm/dd/yyyy": "12/18/2026"}
+
+
+def source_place(source: Source) -> str:
+    return sql_source.place(source) if isinstance(source, SqlSource) else source.path
 
 
 def free_name(document: LabelDocument, wanted: str) -> str:
@@ -99,9 +106,10 @@ class DataPanel(BoundFields):
             (
                 s.id,
                 s.name,
-                s.path,
+                source_place(s),
                 session.data.record_count(s.id),
                 states[s.id].problem if s.id in states else None,
+                states[s.id].warnings if s.id in states else (),
             )
             for s in document.sources
         )
@@ -145,7 +153,7 @@ class DataPanel(BoundFields):
             ui.label("No data source. Link a CSV file to print one label for each row.").classes(
                 "text-xs text-grey-7"
             )
-        for index, (source_id, name, path, count, problem) in enumerate(sources):
+        for index, (source_id, name, path, count, problem, warnings) in enumerate(sources):
             with (
                 ui.card().props("flat bordered").classes("w-full p-2 gap-0").mark(f"source-{index}")
             ):
@@ -165,6 +173,10 @@ class DataPanel(BoundFields):
                 else:
                     records = f"{count} record{'' if count == 1 else 's'}"
                     ui.label(records).classes("text-xs").mark(f"source-{index}-records")
+                for warning in warnings:
+                    ui.label(warning).classes("text-xs text-orange-10").mark(
+                        f"source-{index}-warning"
+                    )
 
     def _variables(self) -> None:
         """All fields: column fields and counters (ADR-0026, ADR-0027)."""
