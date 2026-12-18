@@ -18,6 +18,10 @@ OUTLINE_EM = 1000  # glyph outlines are given for a 1000-unit em
 
 SHIPPED_FONTS = Path(__file__).resolve().parent.parent / "fonts"
 DEFAULT_FAMILY = "Noto Sans"  # shipped with the application (ADR-0024)
+# Generic names stand for a font chosen by the system; they are never missing.
+GENERIC_FAMILIES = frozenset(
+    {"sans-serif", "serif", "monospace", "cursive", "fantasy", "system-ui"}
+)
 
 
 @dataclass(eq=False)
@@ -153,10 +157,20 @@ class FontLibrary:
                 typeface = self._shipped_match(family, weight, italic)
                 if typeface is None:
                     typeface = self._manager.matchFamilyStyle(family, style)
+                if typeface is None:  # not installed: the shipped default (ADR-0024)
+                    typeface = self._shipped_match(DEFAULT_FAMILY, weight, italic)
                 if typeface is None:
                     typeface = self._manager.legacyMakeTypeface("", style)
                 found = self._matches[cache_key] = self._load(typeface)
             return found
+
+    def substitute(self, family: str) -> str | None:
+        """None when the family is available. Otherwise the family used in its place: a
+        similar font that the system offers, or the default family (ADR-0024)."""
+        if family.casefold() in GENERIC_FAMILIES:
+            return None
+        used = self.face(family).family
+        return None if used.casefold() == family.casefold() else used
 
     def families(self) -> list[str]:
         """The installed font family names, sorted, without duplicates."""

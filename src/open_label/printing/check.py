@@ -77,6 +77,20 @@ def _slot_text(slots: list[int | None]) -> str:
     return f" in slots {', '.join(map(str, slots[:-1]))} and {slots[-1]}"
 
 
+def missing_font_problems(document: LabelDocument, scene: Scene) -> list[Problem]:
+    """One problem for each family that is not available: printing needs "Print anyway"
+    (ADR-0009, ADR-0024)."""
+    first: dict[str, tuple[str, str]] = {}  # family: (family used, first element)
+    for element in document.walk():
+        node = scene.find(element.id)
+        for family, used in node.missing if node is not None else []:
+            first.setdefault(family, (used, element.id))
+    return [
+        Problem(f'The font "{family}" is not installed. {used} prints in its place.', element_id)
+        for family, (used, element_id) in sorted(first.items())
+    ]
+
+
 def preflight(
     document: LabelDocument,
     scene: Scene,
@@ -94,6 +108,7 @@ def preflight(
                 "known. The whole label is assumed to print. Use Calibrate to measure it."
             )
         )
+    problems += missing_font_problems(document, scene)
     areas = printable_areas(media, profile, slots)
     for element in document.elements:
         node = scene.find(element.id)

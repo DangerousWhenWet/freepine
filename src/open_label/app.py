@@ -43,6 +43,7 @@ from open_label.render import images
 from open_label.render.scene import IMAGE_ROUTE, Scene, build_scene, canvas_data
 from open_label.session import DocumentSession
 from open_label.text.fonts import default_library
+from open_label.text.missing import missing_fonts, missing_message
 from open_label.window_guard import UNSAVED_MARK, guard_window
 
 TITLE = "OpenLabel"
@@ -243,6 +244,9 @@ class LabelView:
             state = self.session.data.sources.get(source.id)
             if state is not None and state.problem:
                 messages.append(f"{source.name}: {state.problem} Showing provisional values.")
+        missing = missing_fonts(self.session.document, default_library())
+        if missing:
+            messages.append(missing_message(missing))
         return messages
 
     def load(self, session: DocumentSession, open_error: str | None = None) -> None:
@@ -269,6 +273,7 @@ class LabelView:
                 self.properties.show(present)
         self.update_tools()
         self.update_title()
+        self.footer_messages.refresh()
         if self.undo_button is not None and self.redo_button is not None:
             history = self.session.history
             self.undo_button.set_enabled(history.can_undo)

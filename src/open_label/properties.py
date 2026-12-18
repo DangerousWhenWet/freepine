@@ -73,6 +73,7 @@ class PropertiesPanel:
         self.container: ui.column | None = None
         self._shape: tuple | None = None
         self._fields: list[tuple[Any, Callable[[], Any]]] = []
+        self._watchers: list[Callable[[], None]] = []  # run after each sync
         self._syncing = False
         self._merge_key: int | None = None
         self._typing = TypingBurst()
@@ -130,6 +131,7 @@ class PropertiesPanel:
             self._shape = shape
             self._merge_key = None
             self._fields = []
+            self._watchers = []
             self.container.clear()
             with self.container:
                 self._build_fields()
@@ -142,6 +144,8 @@ class PropertiesPanel:
                 value = get()
                 if widget.value != value:
                     widget.value = value
+            for watcher in self._watchers:
+                watcher()
         finally:
             self._syncing = False
 
@@ -442,7 +446,27 @@ class PropertiesPanel:
             self._family_options, label="Font", with_input=True, new_value_mode="add-unique"
         )
         family.props("dense").classes("w-full").mark("prop-family")
-        self._field(family, self._style("family"), lambda v: self._set_style(family=v))
+
+        def current_family() -> str:
+            # A family that is not installed is not in the list: add it, so it shows.
+            value = self.element().style.family
+            if value not in family.options:
+                family.set_options([*family.options, value])
+            return value
+
+        self._field(family, current_family, lambda v: self._set_style(family=v))
+        note = ui.label().classes("text-xs text-red-9").mark("prop-family-missing")
+
+        def show_missing() -> None:
+            scene = self.scene()
+            node = scene.find(element.id) if scene is not None else None
+            missing = node.missing if node is not None else []
+            note.text = " ".join(
+                f'"{family}" is not installed. {used} is used instead.' for family, used in missing
+            )
+            note.set_visibility(bool(missing))
+
+        self._watchers.append(show_missing)
         with ui.row().classes("w-full no-wrap gap-2 items-center"):
             size = ui.number("Size", step=0.5, min=0.5, format="%.1f")
             size.props('dense suffix="pt"').classes("flex-1 min-w-0").mark("prop-font-size")
