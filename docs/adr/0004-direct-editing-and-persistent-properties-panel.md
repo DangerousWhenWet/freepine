@@ -1,6 +1,6 @@
 # ADR-0004: Direct editing and persistent Properties panel
 
-- Status: Accepted
+- Status: Accepted (refined by [ADR-0019](0019-shapes-and-stacking-controls.md))
 - Date: 2026-12-17
 - Source: design interview, [handoff decision log](../handoff/00-decisions.md)
 

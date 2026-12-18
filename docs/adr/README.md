@@ -13,10 +13,10 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | --- | --- | --- |
 | [0001](0001-one-template-per-document.md) | One template per document | Accepted |
 | [0002](0002-composite-elements.md) | Composite elements | Accepted |
-| [0003](0003-basic-shapes-and-imported-svg.md) | Basic shapes and imported SVG | Accepted |
-| [0004](0004-direct-editing-and-persistent-properties-panel.md) | Direct editing and persistent Properties panel | Accepted |
+| [0003](0003-basic-shapes-and-imported-svg.md) | Basic shapes and imported SVG | Accepted (refined) |
+| [0004](0004-direct-editing-and-persistent-properties-panel.md) | Direct editing and persistent Properties panel | Accepted (refined) |
 | [0005](0005-central-variables-and-live-sources.md) | Central variables and live sources | Accepted |
-| [0006](0006-deep-undo-and-redo.md) | Deep undo and redo | Accepted |
+| [0006](0006-deep-undo-and-redo.md) | Deep undo and redo | Accepted (refined) |
 | [0007](0007-barcode-breadth-precision-and-gs1.md) | Barcode breadth, precision and GS1 | Accepted |
 | [0008](0008-shared-physical-layout.md) | Shared physical layout | Accepted |
 | [0009](0009-hybrid-fonts.md) | Hybrid fonts | Accepted |
@@ -28,3 +28,5 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0015](0015-document-file-format.md) | Document file format | Accepted |
 | [0016](0016-format-version-1-until-first-release.md) | Format version 1 until the first release | Accepted |
 | [0017](0017-media-model.md) | Media model for tape, rolls and sheets | Accepted |
+| [0018](0018-undo-history-and-recovery.md) | Undo history limits, typing steps and crash recovery | Accepted |
+| [0019](0019-shapes-and-stacking-controls.md) | Shape options and stacking controls | Accepted |

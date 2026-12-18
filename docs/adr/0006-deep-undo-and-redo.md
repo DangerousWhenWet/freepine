@@ -1,6 +1,6 @@
 # ADR-0006: Deep undo and redo
 
-- Status: Accepted
+- Status: Accepted (refined by [ADR-0018](0018-undo-history-and-recovery.md))
 - Date: 2026-12-17
 - Source: design interview, [handoff decision log](../handoff/00-decisions.md)
 
