@@ -17,14 +17,14 @@ from typing import Literal
 import uharfbuzz as hb
 from uniseg.linebreak import line_break_boundaries
 
-from open_label.text.fonts import Face, FontLibrary
+from open_label.text.fonts import DEFAULT_FAMILY, Face, FontLibrary
 
 PT_TO_MM = 25.4 / 72
 
 
 @dataclass(frozen=True)
 class Style:
-    family: str = "sans-serif"
+    family: str = DEFAULT_FAMILY
     size: float = 10.0  # pt
     weight: int = 400
     italic: bool = False

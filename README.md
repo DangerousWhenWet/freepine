@@ -25,3 +25,6 @@ The planned stack is Python with NiceGUI, a canvas in the browser layer, and a d
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
+
+The shipped Noto Sans font is under the SIL Open Font License 1.1. See
+[src/open_label/fonts/](src/open_label/fonts/README.md).

@@ -9,11 +9,15 @@ from __future__ import annotations
 import threading
 import unicodedata
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import skia
 import uharfbuzz as hb
 
 OUTLINE_EM = 1000  # glyph outlines are given for a 1000-unit em
+
+SHIPPED_FONTS = Path(__file__).resolve().parent.parent / "fonts"
+DEFAULT_FAMILY = "Noto Sans"  # shipped with the application (ADR-0024)
 
 
 @dataclass(eq=False)
@@ -112,15 +116,43 @@ class FontLibrary:
         self._fallbacks: dict[tuple[str, str], Face | None] = {}
         self._by_key: dict[str, Face] = {}
         self._lock = threading.RLock()
+        self._shipped: dict[str, list[skia.Typeface]] | None = None
+
+    def _shipped_faces(self) -> dict[str, list[skia.Typeface]]:
+        """The shipped typefaces by family name, case folded (ADR-0024)."""
+        if self._shipped is None:
+            shipped: dict[str, list[skia.Typeface]] = {}
+            for path in sorted(SHIPPED_FONTS.glob("*/*.ttf")):
+                typeface = skia.Typeface.MakeFromFile(str(path))
+                if typeface is not None:
+                    shipped.setdefault(typeface.getFamilyName().casefold(), []).append(typeface)
+            self._shipped = shipped
+        return self._shipped
+
+    def _shipped_match(self, family: str, weight: int, italic: bool) -> skia.Typeface | None:
+        """The shipped face closest to the style: same slant first, then nearest weight."""
+        faces = self._shipped_faces().get(family.casefold())
+        if not faces:
+            return None
+
+        def distance(typeface: skia.Typeface) -> tuple[bool, int]:
+            style = typeface.fontStyle()
+            slanted = style.slant() != skia.FontStyle.kUpright_Slant
+            return (slanted != italic, abs(style.weight() - weight))
+
+        return min(faces, key=distance)
 
     def face(self, family: str, weight: int = 400, italic: bool = False) -> Face:
-        """The best face for a family and style. An unknown family gives the default face."""
+        """The best face for a family and style. A shipped family has priority over an
+        installed one. An unknown family gives the default face."""
         cache_key = (family, weight, italic)
         with self._lock:
             found = self._matches.get(cache_key)
             if found is None:
                 style = _style(weight, italic)
-                typeface = self._manager.matchFamilyStyle(family, style)
+                typeface = self._shipped_match(family, weight, italic)
+                if typeface is None:
+                    typeface = self._manager.matchFamilyStyle(family, style)
                 if typeface is None:
                     typeface = self._manager.legacyMakeTypeface("", style)
                 found = self._matches[cache_key] = self._load(typeface)
@@ -130,6 +162,7 @@ class FontLibrary:
         """The installed font family names, sorted, without duplicates."""
         with self._lock:
             names = {self._manager.getFamilyName(i) for i in range(self._manager.countFamilies())}
+            names |= {faces[0].getFamilyName() for faces in self._shipped_faces().values()}
         return sorted((n for n in names if n and not n.startswith(".")), key=str.casefold)
 
     def fallback(self, face: Face, char: str) -> Face | None:
