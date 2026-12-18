@@ -91,7 +91,7 @@ def preflight(
         problems.append(
             Problem(
                 f"The printable area of {profile.printer.queue} for {profile.media} is not "
-                "known. The whole label is assumed to print."
+                "known. The whole label is assumed to print. Use Calibrate to measure it."
             )
         )
     areas = printable_areas(media, profile, slots)

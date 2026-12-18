@@ -87,7 +87,7 @@ async def test_an_unknown_printable_area_is_a_problem(printing):
         await open_dialog(user)
         assert texts(user, "print-problem") == [
             "The printable area of PT-D600 for tape 12 mm is not known. "
-            "The whole label is assumed to print."
+            "The whole label is assumed to print. Use Calibrate to measure it."
         ]
 
 
@@ -186,3 +186,37 @@ async def test_tape_has_no_start_slot(printing):
         await open_dialog(user)
         await user.should_not_see(marker="print-start")
         assert widget(user, "print-summary").text == "1 label"
+
+
+async def test_calibrate_prints_the_label_and_saves_your_values(printing):
+    from open_label.printing.profiles import ProfileStore
+
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    printing._profile = dict(margin_left=0, margin_top=3.4, margin_right=0, margin_bottom=3.6)
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        user.find(marker="print-calibrate").click()
+        await user.should_see(marker="calibrate")
+        assert widget(user, "cal-heading").text == "Calibrate PT-D600, tape 12 mm"
+        assert widget(user, "cal-value-margin_top").text == "3.40 mm"
+        await user.should_not_see(marker="cal-reset")
+
+        user.find(marker="cal-print").click()
+        await user.should_see("Sent the calibration label to PT-D600")
+        job = printing.jobs[-1]
+        assert (job["title"], job["pages"][0].height) == ("OpenLabel calibration", 100)
+
+        assert not widget(user, "cal-save").enabled
+        widget(user, "cal-start-top").value = 3.5
+        widget(user, "cal-start-left").value = 0.5
+        assert "margins 0.50 / 3.50" in widget(user, "cal-result").text
+        user.find(marker="cal-save").click()
+        await user.should_see("Saved the values for PT-D600, tape 12 mm.")
+        saved = ProfileStore().get("PT-D600", "tape 12 mm")
+        assert (saved.margin_top, saved.margin_left) == (3.5, 0.5)
+
+        user.find(marker="print-calibrate").click()
+        assert widget(user, "cal-value-margin_top").text == "3.50 mm"
+        user.find(marker="cal-reset").click()
+        await user.should_see("Your values are removed.")
+        assert ProfileStore().get("PT-D600", "tape 12 mm") is None

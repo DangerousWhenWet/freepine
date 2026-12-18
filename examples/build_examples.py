@@ -74,7 +74,7 @@ def part_label_24mm() -> None:
     """The vertical-slice label on 24 mm tape, 70 mm long, for test prints on the PT-D600.
 
     Everything that prints is inside the measured printable band of the PT-D600 on Linux
-    (issue #83: 3.7 to 20.7 mm across the tape). The QR code's quiet zone may lie outside it.
+    (issue #85: 4.0 to 20.5 mm across the tape). The QR code's quiet zone may lie outside it.
     """
     session = DocumentSession.new(Media(kind="tape", width=70, height=24, name="24 mm tape"))
     session.save(HERE / "part-label-24mm.olabel")

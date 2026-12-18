@@ -145,6 +145,7 @@ To fix lint and format problems automatically:
 | `src/open_label/preview.py` | Preview dialog (raster at printer dots) and PDF saving |
 | `src/open_label/media/library.py` | Media library: built-in media (`builtin_media.json`) and the user's media (`media-library.json` in the app data folder) |
 | `src/open_label/media_dialog.py` | New label dialog (choose the media) and the name dialog for saving media to the library |
+| `src/open_label/calibration_dialog.py` | Calibrate dialog: print the calibration label (`printing/calibration.py`), enter its readings, save or reset your printer values |
 | `src/open_label/print_dialog.py` | Print dialog: printer, records, copies, start slot on sheets, preview (the first page for sheets) with the zones that do not print, the pre-print check (`printing/check.py`) |
 | `src/open_label/canvas/` | The Konva canvas element; vendored Konva in `vendor/` |
 | `examples/` | Example documents. `build_examples.py` writes them again. |
