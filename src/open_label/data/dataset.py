@@ -11,6 +11,7 @@ from pathlib import Path
 
 from open_label.data import csv_source, paths
 from open_label.data.csv_source import SourceUnavailable, Table
+from open_label.data.formats import apply
 from open_label.document.model import CsvSource, LabelDocument
 
 
@@ -82,8 +83,9 @@ class DataSet:
                 counter = variable.counter
                 result[variable.id] = Value(counter.text(counter.next + record * counter.step))
                 continue
+            shown = variable.format  # applied to live, fixed and stand-in values
             if variable.source is None:
-                result[variable.id] = Value(variable.provisional)
+                result[variable.id] = Value(apply(shown, variable.provisional))
                 continue
             state = self.sources.get(variable.source)
             problem: str | None
@@ -96,9 +98,13 @@ class DataSet:
             elif not 0 <= record < len(state.table.rows):
                 problem = "There is no such record."
             else:
-                result[variable.id] = Value(state.table.value(record, variable.column))
+                result[variable.id] = Value(
+                    apply(shown, state.table.value(record, variable.column))
+                )
                 continue
-            result[variable.id] = Value(variable.provisional, provisional=True, problem=problem)
+            result[variable.id] = Value(
+                apply(shown, variable.provisional), provisional=True, problem=problem
+            )
         return result
 
 
