@@ -32,7 +32,11 @@ const SHORTCUTS = [
   [true, false, "g", "group"], [true, true, "g", "ungroup"],
   [false, false, "delete", "delete"], [false, false, "backspace", "delete"],
   [true, false, "p", "preview"],
+  [true, false, "]", "forward"], [true, false, "[", "backward"],
+  [true, true, "]", "front"], [true, true, "[", "back"],
 ];
+// Brackets by position, so Shift (which turns "]" into "}") and other layouts work.
+const KEY_CODES = { BracketRight: "]", BracketLeft: "[" };
 const SNAP_LINE = "#e91e63";
 const ANCHORS = ["top-left", "top-center", "top-right", "middle-right", "middle-left",
   "bottom-left", "bottom-center", "bottom-right"];
@@ -623,9 +627,9 @@ export default {
     },
     handleKey(ev) {
       if (ev.defaultPrevented || ev.isComposing) return;
-      if (document.querySelector(".q-dialog")) return; // a dialog has the keyboard
+      if (document.querySelector(".q-dialog, .q-menu")) return; // a dialog or menu has the keyboard
       const ctrl = ev.ctrlKey || ev.metaKey;
-      const key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key.toLowerCase();
+      const key = KEY_CODES[ev.code] || ev.key.toLowerCase();
       const inField = this.editing(ev.target);
       const found = SHORTCUTS.find(([c, sh, k]) => c === ctrl && sh === ev.shiftKey && k === key);
       if (found && (!inField || found[3] === "save" || found[3] === "save-as")) {

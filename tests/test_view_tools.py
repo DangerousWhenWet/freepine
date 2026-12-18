@@ -68,3 +68,44 @@ async def test_align_menu():
         qr = session().document.find("part-number-qr")
         assert qr.y == pytest.approx(12 - 8.7)
         assert session().history.undo_label == "Align"
+
+
+def ids():
+    return [e.id for e in session().document.elements]
+
+
+async def test_arrange_menu_and_shortcuts_restack():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        user.find(marker="label-canvas").trigger(
+            "select", {"ids": ["part-number-text"], "scope": None}
+        )
+        user.find(marker="stack-front").click()
+        assert ids() == ["description-text", "part-number-qr", "part-number-text"]
+        assert session().history.undo_label == "Bring to front"
+        user.find(marker="label-canvas").trigger("shortcut", {"action": "backward"})
+        assert ids() == ["description-text", "part-number-text", "part-number-qr"]
+        user.find(marker="label-canvas").trigger("shortcut", {"action": "back"})
+        assert ids()[0] == "part-number-text"
+        user.find(marker="stack-back").click()  # already at the back
+        await user.should_see("already there")
+
+
+async def test_context_menu_follows_the_selection():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+
+        def disabled(marker):
+            (item,) = user.find(marker=marker).elements
+            return bool(item.props.get("disable"))
+
+        assert disabled("ctx-delete") and disabled("ctx-paste") and disabled("ctx-group")
+        user.find(marker="label-canvas").trigger(
+            "select", {"ids": ["part-number-text", "part-number-qr"], "scope": None}
+        )
+        assert not disabled("ctx-delete") and not disabled("ctx-group")
+        assert disabled("ctx-ungroup")
+        user.find(marker="ctx-copy").click()
+        assert not disabled("ctx-paste")
+        user.find(marker="ctx-stack-back").click()
+        assert ids() == ["part-number-text", "part-number-qr", "description-text"]

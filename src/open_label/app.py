@@ -43,6 +43,12 @@ ALIGN_ITEMS = (
     ("middle", "align_vertical_center", "Align middles"),
     ("bottom", "align_vertical_bottom", "Align bottom"),
 )
+STACK_ITEMS = (
+    ("front", "flip_to_front", "Bring to front", "Ctrl+Shift+]"),
+    ("forward", "arrow_upward", "Bring forward", "Ctrl+]"),
+    ("backward", "arrow_downward", "Send backward", "Ctrl+["),
+    ("back", "flip_to_back", "Send to back", "Ctrl+Shift+["),
+)
 DISTRIBUTE_ITEMS = (
     ("horizontal", "horizontal_distribute", "Distribute horizontally"),
     ("vertical", "vertical_distribute", "Distribute vertically"),
@@ -107,6 +113,7 @@ class LabelView:
         self.group_button: ui.button | None = None
         self.ungroup_button: ui.button | None = None
         self.align_button: ui.button | None = None
+        self.context_needs: list[tuple[ui.menu_item, str]] = []
         self.snap_button: ui.button | None = None
         self.fit_button: ui.button | None = None
         self.zoom_label: ui.label | None = None
@@ -209,6 +216,14 @@ class LabelView:
             self.ungroup_button.set_enabled(any(isinstance(e, GroupElement) for e in roots))
         if self.align_button is not None:
             self.align_button.set_enabled(bool(roots))
+        state = {
+            "any": bool(roots),
+            "clip": _clip is not None,
+            "two": len(roots) >= 2,
+            "group": any(isinstance(e, GroupElement) for e in roots),
+        }
+        for item, need in self.context_needs:
+            item.props["disable"] = not state[need]
 
     # ------------------------------------------------------------ element commands
 
@@ -290,12 +305,27 @@ class LabelView:
             "delete": self.delete_selection,
             "group": self.group_selection,
             "ungroup": self.ungroup_selection,
+            "front": lambda: self.restack("front"),
+            "forward": lambda: self.restack("forward"),
+            "backward": lambda: self.restack("backward"),
+            "back": lambda: self.restack("back"),
             "preview": lambda: self.preview.open() if self.preview else None,
         }
         handler = actions.get(action)
         if handler is None:
             return
-        selection_needed = action in {"copy", "cut", "duplicate", "delete", "group", "ungroup"}
+        selection_needed = action in {
+            "copy",
+            "cut",
+            "duplicate",
+            "delete",
+            "group",
+            "ungroup",
+            "front",
+            "forward",
+            "backward",
+            "back",
+        }
         if selection_needed and not self.selection:
             return
         result = handler()
@@ -338,6 +368,11 @@ class LabelView:
             self._run(
                 lambda: (arrange.distribute(document, scene, self.selection, axis), self.selection)
             )
+
+    def restack(self, how: str) -> None:
+        self._run(
+            lambda: (arrange.restack(self.session.document, self.selection, how), self.selection)
+        )
 
     def group_selection(self) -> None:
         self._run(lambda: elements.group(self.session.document, self.selection))
@@ -473,6 +508,76 @@ class LabelView:
         for message in self.problems():
             ui.label(message).classes("text-orange-9").mark("problem")
 
+    def menu_entry(
+        self, text: str, icon: str, action: Callable, marker: str, keys: str = ""
+    ) -> ui.menu_item:
+        item = ui.menu_item(on_click=action).props("dense").mark(marker)
+        with item, ui.row().classes("items-center gap-2 no-wrap w-full"):
+            ui.icon(icon, size="xs")
+            ui.label(text)
+            if keys:
+                ui.space()
+                ui.label(keys).classes("text-xs text-grey-6 ml-4")
+        return item
+
+    def arrange_entries(self) -> None:
+        for how, icon, text, keys in STACK_ITEMS:
+            self.menu_entry(text, icon, lambda how=how: self.restack(how), f"stack-{how}", keys)
+        ui.separator()
+        for how, icon, text in ALIGN_ITEMS:
+            self.menu_entry(text, icon, lambda how=how: self.align(how), f"align-{how}")
+        ui.separator()
+        for axis, icon, text in DISTRIBUTE_ITEMS:
+            self.menu_entry(text, icon, lambda a=axis: self.distribute(a), f"distribute-{axis}")
+
+    def context_menu(self) -> None:
+        """Right-click menu on the canvas. The click itself selects (label_canvas.js)."""
+        needs = self.context_needs = []
+        with ui.context_menu().props("auto-close").mark("context-menu"):
+            for text, icon, action, marker, keys, need in (
+                ("Cut", "content_cut", self.cut_selection, "ctx-cut", "Ctrl+X", "any"),
+                ("Copy", "content_copy", self.copy_selection, "ctx-copy", "Ctrl+C", "any"),
+                ("Paste", "content_paste", self.paste, "ctx-paste", "Ctrl+V", "clip"),
+                (
+                    "Duplicate",
+                    "library_add",
+                    self.duplicate_selection,
+                    "ctx-duplicate",
+                    "Ctrl+D",
+                    "any",
+                ),
+                ("Delete", "delete", self.delete_selection, "ctx-delete", "Del", "any"),
+            ):
+                needs.append((self.menu_entry(text, icon, action, marker, keys), need))
+            ui.separator()
+            for how, icon, text, keys in STACK_ITEMS:
+                item = self.menu_entry(
+                    text, icon, lambda how=how: self.restack(how), f"ctx-stack-{how}", keys
+                )
+                needs.append((item, "any"))
+            ui.separator()
+            needs.append(
+                (
+                    self.menu_entry(
+                        "Group", "group_work", self.group_selection, "ctx-group", "Ctrl+G"
+                    ),
+                    "two",
+                )
+            )
+            needs.append(
+                (
+                    self.menu_entry(
+                        "Ungroup",
+                        "layers_clear",
+                        self.ungroup_selection,
+                        "ctx-ungroup",
+                        "Ctrl+Shift+G",
+                    ),
+                    "group",
+                )
+            )
+        self.update_tools()
+
     def toolbar(self) -> None:
         def tool(icon: str, tip: str, action: Callable, marker: str) -> ui.button:
             button = ui.button(icon=icon, on_click=action).props("flat dense color=grey-9")
@@ -498,23 +603,9 @@ class LabelView:
                 tool("delete", "Delete (Del)", self.delete_selection, "delete")
             )
             ui.separator().props("vertical")
-            self.align_button = tool("align_horizontal_left", "Align", lambda: None, "align")
+            self.align_button = tool("layers", "Arrange", lambda: None, "arrange")
             with self.align_button, ui.menu().props("auto-close"):
-                for how, icon, text in ALIGN_ITEMS:
-                    item = ui.menu_item(on_click=lambda how=how: self.align(how)).props("dense")
-                    with item.mark(f"align-{how}"), ui.row().classes("items-center gap-2 no-wrap"):
-                        ui.icon(icon)
-                        ui.label(text)
-                ui.separator()
-                for axis, icon, text in DISTRIBUTE_ITEMS:
-                    item = ui.menu_item(on_click=lambda axis=axis: self.distribute(axis))
-                    item.props("dense")
-                    with (
-                        item.mark(f"distribute-{axis}"),
-                        ui.row().classes("items-center gap-2 no-wrap"),
-                    ):
-                        ui.icon(icon)
-                        ui.label(text)
+                self.arrange_entries()
             ui.space()
             self.snap_button = tool(
                 "border_inner", "Snap (hold Alt to pause)", self.toggle_snap, "snap"
@@ -590,6 +681,7 @@ class LabelView:
                     self.shortcut,
                 )
                 self.canvas.classes("w-full h-full").mark("label-canvas")
+                self.context_menu()
 
         with ui.footer().classes("py-0 px-2 bg-grey-2 text-grey-8 text-xs gap-4"):
             ui.label(f"{TITLE} {__version__}")

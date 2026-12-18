@@ -403,3 +403,46 @@ def test_keyboard_shortcuts(serve, example, run_steps):
     assert rest["cleared"] == 0
     assert rest["zoomed"] is True and rest["percent"] > 0
     assert rest["fit"] == "fit"
+
+
+def test_right_click_selects_and_brackets_restack(serve, example, run_steps):
+    results = run_steps(
+        serve(example),
+        [
+            KEYS
+            + """
+            const p = canvas.stagePoint("part-number-qr", 4, 4);
+            const el = canvas.stage.content.querySelector("canvas");
+            const r = canvas.stage.content.getBoundingClientRect();
+            const at = {clientX: r.left + p.x, clientY: r.top + p.y, bubbles: true,
+                        cancelable: true, button: 2, buttons: 2};
+            const pointer = {...at, pointerId: 1, isPrimary: true};
+            el.dispatchEvent(new PointerEvent("pointerdown", pointer));
+            el.dispatchEvent(new MouseEvent("mousedown", at));
+            el.dispatchEvent(new PointerEvent("pointerup", {...at, buttons: 0, pointerId: 1}));
+            el.dispatchEvent(new MouseEvent("mouseup", {...at, buttons: 0}));
+            const menuEvent = new MouseEvent("contextmenu", at);
+            el.dispatchEvent(menuEvent);
+            await pause(500);
+            const menu = [...document.querySelectorAll(".q-menu .q-item")].map((i) => i.innerText);
+            const selected = [...canvas.selectedIds()];
+            for (const type of ["keydown", "keyup"]) {
+              document.dispatchEvent(new KeyboardEvent(type, {key: "Escape", keyCode: 27,
+                bubbles: true}));
+            }
+            for (let i = 0; i < 60 && document.querySelector(".q-menu"); i++) await pause(50);
+            const menuClosed = !document.querySelector(".q-menu");
+            const keptSelection = [...canvas.selectedIds()];
+            const prevented = press("{", {ctrlKey: true, shiftKey: true, code: "BracketLeft"});
+            await pause(600);
+            const order = canvas.scene.nodes.map((n) => n.id);
+            return {menu, selected, menuClosed, keptSelection, prevented, order};
+            """,
+        ],
+    )
+    (state,) = results
+    assert state["selected"] == ["part-number-qr"]
+    assert any("Bring to front" in text for text in state["menu"])
+    assert state["menuClosed"] and state["keptSelection"] == ["part-number-qr"]
+    assert state["prevented"] is True
+    assert state["order"][0] == "part-number-qr"  # Ctrl+Shift+[ sent it to the back
