@@ -1,6 +1,6 @@
 # ADR-0012: Konva for the editor canvas
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-17
 - Source: spike #5, [`spikes/05-canvas/`](../../spikes/05-canvas/README.md)
 
@@ -28,7 +28,7 @@ Use Konva for the editor canvas.
 - The editor caches static elements as bitmaps (`node.cache()`) and redraws only what
   changes, for large sheets.
 - Konva rotates in screen space. A child of a non-uniformly scaled group gets skew. We
-  need a rule for non-uniform group scaling before M3 (decision issue #30).
+  need a rule for non-uniform group scaling: see ADR-0013.
 - Konva's handles use mouse events on the window. Automated UI tests must send the
   compatibility mouse events as well as pointer events.
 

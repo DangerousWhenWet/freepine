@@ -21,4 +21,5 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0009](0009-hybrid-fonts.md) | Hybrid fonts | Accepted |
 | [0010](0010-broad-printer-support-in-phases.md) | Broad printer support in phases | Accepted |
 | [0011](0011-python-is-the-text-layout-engine.md) | Python is the text layout engine | Accepted |
-| [0012](0012-konva-for-the-editor-canvas.md) | Konva for the editor canvas | Proposed |
+| [0012](0012-konva-for-the-editor-canvas.md) | Konva for the editor canvas | Accepted |
+| [0013](0013-group-scaling-resizes-children.md) | Scaling a group resizes its children | Accepted |
