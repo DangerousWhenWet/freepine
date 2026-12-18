@@ -40,7 +40,15 @@ def test_relative_path_wins_when_folder_moves(tmp_path):
 
 def test_absolute_fallback_when_only_the_document_moves(tmp_path):
     source = make(tmp_path, tmp_path / "labels", tmp_path / "shared" / "parts.csv")
-    assert resolve(source, tmp_path / "elsewhere") == tmp_path / "shared" / "parts.csv"
+    moved = tmp_path / "elsewhere" / "deeper"  # ../shared/parts.csv is not there
+    assert resolve(source, moved) == tmp_path / "shared" / "parts.csv"
+
+
+def test_relative_path_is_normalized(tmp_path):
+    source = make(tmp_path, tmp_path / "labels", tmp_path / "shared" / "parts.csv")
+    source.absolute_path = None
+    # The folder "gone" does not exist; "gone/.." still means the parent, on every OS.
+    assert resolve(source, tmp_path / "gone") == tmp_path / "shared" / "parts.csv"
 
 
 def test_not_found(tmp_path):

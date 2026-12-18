@@ -27,7 +27,9 @@ def rezip(data: bytes, change=None, add=(), first=None) -> bytes:
                 content = result
             dst.writestr(info.filename, content)
         for name, content in add:
-            dst.writestr(name, content)
+            info = zipfile.ZipInfo("x")
+            info.filename = name  # as given: on Windows, ZipInfo(name) turns \\ into /
+            dst.writestr(info, content)
     return out.getvalue()
 
 
@@ -72,7 +74,8 @@ def test_thumbnail_and_unknown_entries_are_ignored_and_dropped(package):
 def test_save_replaces_the_file_atomically(tmp_path, package, monkeypatch):
     path = tmp_path / "label.olabel"
     save(package, path)
-    os.chmod(path, 0o600)
+    if os.name == "posix":
+        os.chmod(path, 0o600)
     before = path.read_bytes()
 
     def fail(*args):
@@ -88,7 +91,8 @@ def test_save_replaces_the_file_atomically(tmp_path, package, monkeypatch):
     monkeypatch.undo()
     save(package, path)
     assert load(path).document.label.width == 99
-    assert os.stat(path).st_mode & 0o777 == 0o600  # permissions kept
+    if os.name == "posix":
+        assert os.stat(path).st_mode & 0o777 == 0o600  # permissions kept
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
@@ -138,7 +142,13 @@ def bad(package, **kwargs):
         (lambda p: bad(p, add=[("../evil.txt", b"x")]), "unsafe entry name"),
         (lambda p: bad(p, add=[("/etc/evil", b"x")]), "unsafe entry name"),
         (lambda p: bad(p, add=[("C:/evil", b"x")]), "unsafe entry name"),
-        (lambda p: bad(p, add=[("a\\b", b"x")]), "unsafe entry name"),
+        (lambda p: bad(p, add=[("..\\evil.txt", b"x")]), "unsafe entry name"),
+        pytest.param(
+            lambda p: bad(p, add=[("a\\b", b"x")]),
+            "unsafe entry name",
+            # On Windows, zipfile reads "a\\b" as "a/b", which is safe.
+            marks=pytest.mark.skipif(os.name == "nt", reason="zipfile turns \\ into /"),
+        ),
         (lambda p: bad(p, change=lambda n, c: b"x" if n.startswith("assets/") else c), "damaged"),
         (
             lambda p: bad(p, change=lambda n, c: None if n.startswith("assets/") else c),

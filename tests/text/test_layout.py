@@ -1,4 +1,5 @@
 import pytest
+import uharfbuzz as hb
 
 from open_label.text.fonts import FontLibrary
 from open_label.text.layout import Span, Style, layout
@@ -97,9 +98,16 @@ def test_kerning_is_applied(fonts):
     assert pair < apart
 
 
-def test_ligature_is_one_glyph(fonts):
+def test_ligatures_are_kept(fonts):
+    face = fonts.face("sans-serif")
+    buffer = hb.Buffer()
+    buffer.add_str("ffi")
+    buffer.guess_segment_properties()
+    hb.shape(face.hb_font, buffer, {})
+    if len(buffer.glyph_infos) == 3:
+        pytest.skip(f"{face.typeface.getFamilyName()} has no ffi ligature")
     result = layout([Span("ffi", REGULAR)], fonts, 100)
-    assert len(result.glyphs) < 3
+    assert len(result.glyphs) == len(buffer.glyph_infos)
 
 
 def test_missing_characters_use_a_fallback_font(fonts):

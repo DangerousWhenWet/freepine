@@ -30,6 +30,8 @@ def resolve(source: CsvSource, document_dir: str | os.PathLike | None) -> Path |
     """Return the file of a source, or None when it is not found.
 
     Order: the path relative to the document folder, then the absolute fallback.
+    Paths are normalized as text, so `a/../b` means `b` on every OS (Windows does this
+    itself; POSIX would need `a` to exist).
     """
     candidates: list[Path] = []
     path = Path(source.path)
@@ -39,6 +41,7 @@ def resolve(source: CsvSource, document_dir: str | os.PathLike | None) -> Path |
         candidates.append(Path(document_dir) / path)
     if source.absolute_path:
         candidates.append(Path(source.absolute_path))
+    candidates = [Path(os.path.normpath(c)) for c in candidates]
     return next((c for c in candidates if c.is_file()), None)
 
 
