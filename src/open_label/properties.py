@@ -8,6 +8,7 @@ while the user types. Changes from one field while it has focus merge into one u
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -59,6 +60,7 @@ class PropertiesPanel:
         self._fields: list[tuple[Any, Callable[[], Any]]] = []
         self._syncing = False
         self._merge_key: int | None = None
+        self._typing = TypingBurst()
         self._family_options: list[str] | None = None
 
     # ------------------------------------------------------------ state
@@ -116,8 +118,17 @@ class PropertiesPanel:
 
     # ------------------------------------------------------------ changes
 
-    def _commit(self, widget: Any, make: Callable[[Any], Command], value: Any) -> None:
-        """Run the command for a new field value. Invalid values mark the field."""
+    def _commit(
+        self,
+        widget: Any,
+        make: Callable[[Any], Command],
+        value: Any,
+        old: Any = None,
+    ) -> None:
+        """Run the command for a new field value. Invalid values mark the field.
+
+        Text fields make one undo step per typing burst (ADR-0018); other fields make one
+        step while they have focus."""
         if self._syncing:
             return
         if isinstance(widget, ui.number) and value in (None, ""):
@@ -132,17 +143,21 @@ class PropertiesPanel:
             return
         if hasattr(widget, "error"):
             widget.error = None
-        key = widget.id
-        self.history().execute(command, merge=key == self._merge_key)
-        self._merge_key = key
+        if isinstance(widget, ui.input):
+            merge = self._typing.continues(widget.id, old or "", value or "", _now())
+        else:
+            merge = widget.id == self._merge_key
+        self.history().execute(command, merge=merge)
+        self._merge_key = widget.id
 
     def _end_merge(self) -> None:
         self._merge_key = None
+        self._typing.end()
 
     def _field(self, widget: Any, get: Callable[[], Any], make: Callable[[Any], Command]) -> Any:
         if hasattr(widget, "without_auto_validation"):
             widget.without_auto_validation()  # the command checks the value
-        widget.on_value_change(lambda e: self._commit(widget, make, e.value))
+        widget.on_value_change(lambda e: self._commit(widget, make, e.value, get()))
         widget.on("blur", self._end_merge)
         self._fields.append((widget, get))
         return widget
@@ -463,6 +478,60 @@ class PropertiesPanel:
         data = [p.model_dump() for p in self.element().data]
         data[index].update(changes)
         return self._set("Edit data", data=data)
+
+
+def _now() -> float:
+    return time.monotonic()
+
+
+class TypingBurst:
+    """Decides whether a text change continues the current typing burst (ADR-0018).
+
+    A burst is one kind of edit (typing or deleting) at a continuing caret position, in
+    one field, with pauses shorter than `PAUSE` seconds. A caret move shows as an edit at
+    another position; replacing a selection always starts a new burst.
+    """
+
+    PAUSE = 1.0
+
+    def __init__(self) -> None:
+        self.end()
+
+    def end(self) -> None:
+        self._field: int | None = None
+        self._kind: str | None = None
+        self._caret = -1
+        self._time = 0.0
+
+    def continues(self, field: int, old: str, new: str, now: float) -> bool:
+        start = 0
+        while start < min(len(old), len(new)) and old[start] == new[start]:
+            start += 1
+        tail = 0
+        while (
+            tail < min(len(old), len(new)) - start
+            and old[len(old) - 1 - tail] == new[len(new) - 1 - tail]
+        ):
+            tail += 1
+        removed = old[start : len(old) - tail]
+        inserted = new[start : len(new) - tail]
+        if inserted and not removed:
+            kind, at, caret = "type", start, start + len(inserted)
+        elif removed and not inserted:
+            # Backspace removes just before the caret; Delete just after it.
+            kind, caret = "delete", start
+            at = start if self._caret == start else start + len(removed)
+        else:
+            kind, at, caret = "replace", -2, start + len(inserted)
+        result = (
+            kind != "replace"
+            and field == self._field
+            and kind == self._kind
+            and at == self._caret
+            and now - self._time < self.PAUSE
+        )
+        self._field, self._kind, self._caret, self._time = field, kind, caret, now
+        return result
 
 
 class _ToggleProxy:
