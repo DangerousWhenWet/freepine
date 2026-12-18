@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import os
 import sys
@@ -11,7 +12,7 @@ from pathlib import Path
 
 from nicegui import Client, app, background_tasks, context, ui
 
-from open_label import __version__, files
+from open_label import __version__, files, recovery
 from open_label.canvas import LabelCanvas
 from open_label.document.model import GroupElement
 from open_label.editing import arrange, elements
@@ -68,6 +69,43 @@ _clip: elements.Clip | None = None  # copied elements, shared by all windows
 _document_path: Path | None = None
 _session: DocumentSession | None = None
 _open_error: str | None = None
+_recovery = recovery.RecoveryWriter()
+_recovery_timer: asyncio.TimerHandle | None = None
+_recovery_offered = False
+RECOVERY_DELAY = 3.0  # seconds after the last change
+
+
+def _schedule_recovery() -> None:
+    """Write the recovery copy a few seconds after the last change (ADR-0018)."""
+    global _recovery_timer
+    if _recovery_timer is not None:
+        _recovery_timer.cancel()
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    _recovery_timer = loop.call_later(RECOVERY_DELAY, _write_recovery)
+
+
+def _write_recovery() -> None:
+    global _recovery_timer
+    _recovery_timer = None
+    if _session is None:
+        return
+    try:
+        _recovery.update(_session)
+    except (OSError, ValueError) as error:
+        print(f"OpenLabel: the recovery copy cannot be written: {error}", file=sys.stderr)
+
+
+def _final_recovery() -> None:
+    """On exit, keep a copy only of changes that were neither saved nor dropped."""
+    if _recovery_timer is not None:
+        _recovery_timer.cancel()
+    _write_recovery()
+
+
+app.on_shutdown(_final_recovery)
 
 
 def set_document(path: str | os.PathLike | None) -> None:
@@ -89,6 +127,11 @@ def _current_session() -> DocumentSession:
         if _session is None:
             _session = DocumentSession.new(*NEW_LABEL_SIZE)
     return _session
+
+
+def _close_dialog(dialog: ui.dialog) -> None:
+    dialog.close()
+    dialog.delete()
 
 
 class LabelView:
@@ -171,6 +214,7 @@ class LabelView:
             self.undo_button.set_enabled(history.can_undo)
             self.redo_button.set_enabled(history.can_redo)
         self.redraw()
+        _schedule_recovery()
 
     def update_title(self) -> None:
         name = display_name(self.session)
@@ -458,7 +502,57 @@ class LabelView:
         answer = await files.ask_to_save(display_name(self.session))
         if answer == "save":
             return await self.save()
-        return answer == "discard"
+        if answer == "discard":
+            _recovery.drop(self.session)
+            return True
+        return False
+
+    def offer_recovery(self, found: list[recovery.Leftover]) -> None:
+        """Recovery copies from a session that did not exit normally: restore or discard."""
+        with ui.dialog().props("persistent") as dialog, ui.card().mark("recovery-dialog"):
+            ui.label("OpenLabel did not close normally").classes("text-lg")
+            ui.label("These documents have unsaved changes:")
+            with ui.column().classes("w-full gap-1") as rows:
+                for index, leftover in enumerate(found):
+                    self._recovery_row(dialog, rows, leftover, index)
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Later", on_click=lambda: _close_dialog(dialog)).props("flat").mark(
+                    "recovery-later"
+                )
+        dialog.open()
+
+    def _recovery_row(
+        self, dialog: ui.dialog, rows: ui.column, leftover: recovery.Leftover, index: int
+    ) -> None:
+        def discard() -> None:
+            leftover.discard()
+            row.delete()
+            if not rows.default_slot.children:
+                _close_dialog(dialog)
+
+        def restore() -> None:
+            try:
+                session = leftover.restore()
+            except (OSError, ValueError) as error:
+                ui.notify(f"The recovery copy cannot be opened: {error}", type="negative")
+                return
+            self.load(session)
+            _recovery.update(session)  # this process's copy, before the old one goes
+            leftover.discard()
+            _close_dialog(dialog)
+
+        when = leftover.time.astimezone().strftime("%d %b %Y %H:%M")
+        with ui.row().classes("w-full items-center no-wrap gap-2") as row:
+            with ui.column().classes("gap-0 grow"):
+                ui.label(leftover.name).classes("font-medium")
+                where = str(leftover.original.parent) if leftover.original else "never saved"
+                ui.label(f"{when} \u00b7 {where}").classes("text-xs text-grey-7")
+            ui.button("Discard", on_click=discard).props("flat color=negative").mark(
+                "recovery-discard", f"recovery-discard-{index}"
+            )
+            ui.button("Restore", on_click=restore).props("color=primary").mark(
+                "recovery-restore", f"recovery-restore-{index}"
+            )
 
     async def close_requested(self) -> None:
         """The desktop window was asked to close with unsaved changes (window_guard.py)."""
@@ -709,8 +803,18 @@ class LabelView:
 
 def root() -> None:
     """Build the main page."""
+    global _recovery_offered
     session = _current_session()
-    LabelView(session, _open_error).build()
+    view = LabelView(session, _open_error)
+    view.build()
+    if not _recovery_offered:
+        _recovery_offered = True
+        try:
+            found = recovery.leftovers()
+        except OSError:
+            found = []
+        if found:
+            view.offer_recovery(found)
 
 
 def configure_native_backend() -> None:
