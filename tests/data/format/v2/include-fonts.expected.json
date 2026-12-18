@@ -1,0 +1,126 @@
+{
+  "format": "open-label",
+  "format_version": 2,
+  "media": {
+    "name": "",
+    "kind": "roll",
+    "width": 62.0,
+    "height": 29.0,
+    "corner_radius": 0.0,
+    "columns": 1,
+    "margin_left": 0.0,
+    "margin_top": 0.0,
+    "pitch_x": 62.0,
+    "pitch_y": 29.0,
+    "slot_order": "rows"
+  },
+  "sources": [
+    {
+      "type": "csv",
+      "id": "src-parts",
+      "name": "Parts",
+      "path": "parts.csv",
+      "encoding": "utf-8",
+      "delimiter": ",",
+      "has_header": true
+    }
+  ],
+  "variables": [
+    {
+      "id": "var-part",
+      "name": "PartNumber",
+      "source": "src-parts",
+      "column": "PN",
+      "provisional": "PN-0001"
+    }
+  ],
+  "elements": [
+    {
+      "type": "text",
+      "id": "el-text",
+      "x": 2.0,
+      "y": 2.0,
+      "rotation": 0.0,
+      "width": 40.0,
+      "height": 10.0,
+      "style": {
+        "family": "sans-serif",
+        "size": 10.0,
+        "weight": 400,
+        "italic": false,
+        "color": "#000000"
+      },
+      "align": "left",
+      "vertical_align": "top",
+      "wrap": true,
+      "runs": [
+        {
+          "type": "literal",
+          "text": "Part Number: ",
+          "style": {
+            "weight": 700
+          }
+        },
+        {
+          "type": "variable",
+          "variable": "var-part"
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "id": "el-group",
+      "name": "Code and logo",
+      "x": 44.0,
+      "y": 2.0,
+      "rotation": 90.0,
+      "children": [
+        {
+          "type": "barcode",
+          "id": "el-qr",
+          "x": 0.0,
+          "y": 0.0,
+          "rotation": 0.0,
+          "symbology": "qr",
+          "data": [
+            {
+              "type": "literal",
+              "text": "PN:"
+            },
+            {
+              "type": "variable",
+              "variable": "var-part"
+            }
+          ],
+          "module_size": 0.5,
+          "quiet_zone": 4,
+          "error_correction": "M",
+          "allow_rectangle": false
+        },
+        {
+          "type": "image",
+          "id": "el-logo",
+          "x": 0.0,
+          "y": 14.0,
+          "rotation": 0.0,
+          "width": 6.0,
+          "height": 6.0,
+          "asset": "dca2d3464dbee819313e401a93bd22d95e849c4f9fac8a65b2c94f805a94cb8f"
+        }
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "sha256": "dca2d3464dbee819313e401a93bd22d95e849c4f9fac8a65b2c94f805a94cb8f",
+      "media_type": "image/png",
+      "name": "logo.png"
+    }
+  ],
+  "guides": {
+    "vertical": [],
+    "horizontal": []
+  },
+  "include_fonts": true,
+  "fonts": []
+}

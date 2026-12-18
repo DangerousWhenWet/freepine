@@ -1,6 +1,6 @@
 # The `.olabel` file format
 
-This page describes format version 1. The decision and its reasons are in
+This page describes format version 2. The decision and its reasons are in
 [ADR-0015](adr/0015-document-file-format.md). The model code is
 `src/open_label/document/model.py`; it is the authority when this page and the code differ.
 
@@ -24,7 +24,7 @@ Units: millimetres for lengths, degrees for angles, points for font sizes.
 ```json
 {
   "format": "open-label",
-  "format_version": 1,
+  "format_version": 2,
   "media": {
     "name": "",
     "kind": "roll",
@@ -45,7 +45,9 @@ Units: millimetres for lengths, degrees for angles, points for font sizes.
   "guides": {
     "vertical": [],
     "horizontal": []
-  }
+  },
+  "include_fonts": false,
+  "fonts": []
 }
 ```
 
@@ -57,6 +59,8 @@ Units: millimetres for lengths, degrees for angles, points for font sizes.
 | `elements` | Elements in stacking order, back to front |
 | `assets` | `sha256`, `media_type` and original file `name` of each asset |
 | `guides` | Editor guide lines in mm from the label's top-left corner: `vertical` (x positions) and `horizontal` (y positions). Not printed |
+| `include_fonts` | `true`: open-label saves the font faces that the label uses in the file, when their licence permits it (ADR-0024) |
+| `fonts` | The included faces: `family`, `weight`, `italic`, `asset` (SHA-256 of a `font/ttf` or `font/otf` entry in `assets`) and `variation` (the design position of a variable font: a list of `tag` and `value`; empty for a static font). open-label uses an included face only when the family is not installed |
 
 ### Media
 
@@ -117,6 +121,11 @@ indentation, numbers rounded to 4 decimal places, and no keys whose value is emp
 (`null`). Two saves of an unchanged document give identical files.
 
 ## Versions
+
+| Version | Change |
+| --- | --- |
+| 1 | First version |
+| 2 | `include_fonts` and `fonts` (ADR-0024). A version 1 file opens with `include_fonts` off |
 
 Every change to the stored structure increments `format_version`. open-label converts
 older files when it opens them, and always writes the newest version. It does not open a

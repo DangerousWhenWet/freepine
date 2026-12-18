@@ -15,7 +15,15 @@ DECIMALS = 4  # 0.0001 mm
 # MIGRATIONS[n] converts a raw format-version-n document to version n + 1.
 # Every change to the stored structure adds one entry and increments FORMAT_VERSION.
 Migration = Callable[[dict[str, Any]], dict[str, Any]]
-MIGRATIONS: dict[int, Migration] = {}
+
+
+def _v1_to_v2(data: dict[str, Any]) -> dict[str, Any]:
+    """Version 2 adds `include_fonts` and `fonts` (ADR-0024). Their defaults keep the
+    meaning of a version 1 file."""
+    return {**data, "format_version": 2}
+
+
+MIGRATIONS: dict[int, Migration] = {1: _v1_to_v2}
 
 
 class DocumentError(ValueError):

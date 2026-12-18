@@ -215,6 +215,21 @@ class SetGuides(Command):
 
 
 @dataclass
+class SetIncludeFonts(Command):
+    """Turn "Include fonts in this file" on or off (ADR-0024)."""
+
+    new: bool
+    old: bool
+    label: str = "Include fonts"
+
+    def apply(self, document: LabelDocument) -> None:
+        document.include_fonts = self.new
+
+    def revert(self, document: LabelDocument) -> None:
+        document.include_fonts = self.old
+
+
+@dataclass
 class AddVariable(Command):
     """Add a variable to the document, for example with pasted elements that use it."""
 

@@ -17,7 +17,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 FORMAT = "open-label"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 
 Mm = Annotated[float, Field(allow_inf_nan=False)]
 PositiveMm = Annotated[float, Field(gt=0, allow_inf_nan=False)]
@@ -332,6 +332,24 @@ class Asset(Model):
         return f"assets/{self.sha256}.{ASSET_TYPES[self.media_type]}"
 
 
+class Axis(Model):
+    """One axis of a variable font's design position, for example ("wght", 700)."""
+
+    tag: Annotated[str, Field(pattern=r"^[\x20-\x7e]{4}$")]
+    value: float
+
+
+class IncludedFont(Model):
+    """A font face stored in the file (ADR-0024). It is used when the family is not
+    installed."""
+
+    family: Annotated[str, Field(min_length=1)]
+    weight: Weight
+    italic: bool
+    asset: Sha256  # a font/ttf or font/otf entry in `assets`
+    variation: list[Axis] = Field(default_factory=list)  # empty for a static font
+
+
 class Guides(Model):
     """Editor guide lines in mm from the label's top-left corner. Not printed."""
 
@@ -343,13 +361,15 @@ class LabelDocument(Model):
     """One label design (ADR-0001)."""
 
     format: Literal["open-label"] = FORMAT
-    format_version: Literal[1] = FORMAT_VERSION
+    format_version: Literal[2] = FORMAT_VERSION
     media: Media
     sources: list[Source] = Field(default_factory=list)
     variables: list[Variable] = Field(default_factory=list)
     elements: list[Element] = Field(default_factory=list)
     assets: list[Asset] = Field(default_factory=list)
     guides: Guides = Field(default_factory=Guides)
+    include_fonts: bool = False  # save the faces the label uses in the file (ADR-0024)
+    fonts: list[IncludedFont] = Field(default_factory=list)
 
     def walk(self) -> Iterator[ElementBase]:
         """Yield every element, depth first, in stacking order."""
@@ -385,6 +405,10 @@ class LabelDocument(Model):
         hashes = [a.sha256 for a in self.assets]
         if len(set(hashes)) != len(hashes):
             raise ValueError("an asset is listed twice")
+        font_assets = {a.sha256 for a in self.assets if a.media_type.startswith("font/")}
+        for font in self.fonts:
+            if font.asset not in font_assets:
+                raise ValueError(f"included font {font.family!r} refers to an unlisted font asset")
 
         variable_ids = {v.id for v in self.variables}
         for element in self.walk():

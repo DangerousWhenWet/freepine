@@ -110,6 +110,19 @@ def _style(weight: int, italic: bool) -> skia.FontStyle:
     return skia.FontStyle(weight, skia.FontStyle.kNormal_Width, slant)
 
 
+def _closest(faces: list[skia.Typeface] | None, weight: int, italic: bool) -> skia.Typeface | None:
+    """The face closest to the style: same slant first, then nearest weight."""
+    if not faces:
+        return None
+
+    def distance(typeface: skia.Typeface) -> tuple[bool, int]:
+        style = typeface.fontStyle()
+        slanted = style.slant() != skia.FontStyle.kUpright_Slant
+        return (slanted != italic, abs(style.weight() - weight))
+
+    return min(faces, key=distance)
+
+
 class FontLibrary:
     """Finds faces by family and style, and fallback faces for characters. Thread-safe."""
 
@@ -121,6 +134,9 @@ class FontLibrary:
         self._by_key: dict[str, Face] = {}
         self._lock = threading.RLock()
         self._shipped: dict[str, list[skia.Typeface]] | None = None
+        # Faces included in label files (ADR-0024), by family; their file and media type
+        self._included: dict[str, list[skia.Typeface]] = {}
+        self._included_data: dict[int, tuple[bytes, str]] = {}
 
     def _shipped_faces(self) -> dict[str, list[skia.Typeface]]:
         """The shipped typefaces by family name, case folded (ADR-0024)."""
@@ -134,17 +150,34 @@ class FontLibrary:
         return self._shipped
 
     def _shipped_match(self, family: str, weight: int, italic: bool) -> skia.Typeface | None:
-        """The shipped face closest to the style: same slant first, then nearest weight."""
-        faces = self._shipped_faces().get(family.casefold())
-        if not faces:
-            return None
+        return _closest(self._shipped_faces().get(family.casefold()), weight, italic)
 
-        def distance(typeface: skia.Typeface) -> tuple[bool, int]:
-            style = typeface.fontStyle()
-            slanted = style.slant() != skia.FontStyle.kUpright_Slant
-            return (slanted != italic, abs(style.weight() - weight))
+    def is_shipped(self, face: Face) -> bool:
+        ids = {t.uniqueID() for faces in self._shipped_faces().values() for t in faces}
+        return face.typeface.uniqueID() in ids
 
-        return min(faces, key=distance)
+    def add_included(self, data: bytes, axes: list[tuple[str, float]] | None = None) -> None:
+        """Make a face from a label file available. It is used for its family only when
+        no installed face of that family is found."""
+        from open_label.text.embedding import font_media_type, instance
+
+        typeface = skia.Typeface.MakeFromData(skia.Data.MakeWithCopy(data))
+        if typeface is None:
+            return
+        typeface = instance(typeface, axes or [])
+        with self._lock:
+            family = typeface.getFamilyName().casefold()
+            known = self._included.setdefault(family, [])
+            style = (typeface.fontStyle().weight(), typeface.isItalic())
+            if any((t.fontStyle().weight(), t.isItalic()) == style for t in known):
+                return  # the same face from another file
+            known.append(typeface)
+            self._included_data[typeface.uniqueID()] = (data, font_media_type(data))
+            self._matches.clear()  # a family that was missing may now be found
+
+    def included_data(self, typeface: skia.Typeface) -> tuple[bytes, str] | None:
+        """The file of an included face, as it was stored."""
+        return self._included_data.get(typeface.uniqueID())
 
     def face(self, family: str, weight: int = 400, italic: bool = False) -> Face:
         """The best face for a family and style. A shipped family has priority over an
@@ -157,6 +190,8 @@ class FontLibrary:
                 typeface = self._shipped_match(family, weight, italic)
                 if typeface is None:
                     typeface = self._manager.matchFamilyStyle(family, style)
+                if typeface is None:  # included in an open label file
+                    typeface = _closest(self._included.get(family.casefold()), weight, italic)
                 if typeface is None:  # not installed: the shipped default (ADR-0024)
                     typeface = self._shipped_match(DEFAULT_FAMILY, weight, italic)
                 if typeface is None:

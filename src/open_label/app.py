@@ -787,6 +787,8 @@ class LabelView:
             ui.notify(f"The document cannot be saved: {error}", type="negative")
             return False
         if saved:
+            for face in self.session.left_out:
+                ui.notify(f"{face.name} is not saved in the file, because {face.refusal}.")
             self.history_changed()
         return saved
 
