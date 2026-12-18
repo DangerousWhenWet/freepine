@@ -6,7 +6,7 @@ from open_label.document.model import (
     CsvSource,
     GroupElement,
     LabelDocument,
-    LabelSize,
+    Media,
     TextElement,
     Variable,
     VariablePart,
@@ -19,7 +19,7 @@ from open_label.editing.commands import EditError, History
 @pytest.fixture
 def document():
     return LabelDocument(
-        label=LabelSize(width=50, height=12),
+        media=Media(width=50, height=12),
         sources=[CsvSource(id="parts", name="Parts", path="parts.csv")],
         variables=[Variable(id="pn", name="PartNumber", source="parts", column="PN")],
         elements=[
@@ -100,7 +100,7 @@ def test_paste_into_a_group(document):
 def test_paste_into_another_document_brings_its_fields(document):
     clip = elements.copy(document, ["g"], origin="doc")
     other = LabelDocument(
-        label=LabelSize(width=30, height=20),
+        media=Media(width=30, height=20),
         variables=[Variable(id="pn", name="Something else")],  # same ID, other name
     )
     history = History(other)
@@ -120,7 +120,7 @@ def test_paste_into_another_document_brings_its_fields(document):
 def test_paste_matches_fields_by_name(document):
     clip = elements.copy(document, ["a"], origin="doc")
     other = LabelDocument(
-        label=LabelSize(width=30, height=20),
+        media=Media(width=30, height=20),
         sources=[CsvSource(id="s", name="S", path="s.csv")],
         variables=[Variable(id="x", name="PartNumber", source="s", column="PN")],
     )

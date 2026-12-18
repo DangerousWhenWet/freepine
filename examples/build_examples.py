@@ -8,6 +8,7 @@ from pathlib import Path
 from open_label.document.model import (
     BarcodeElement,
     LiteralRun,
+    Media,
     StyleOverride,
     TextElement,
     TextStyle,
@@ -22,7 +23,7 @@ HERE = Path(__file__).parent
 def part_label() -> None:
     """The vertical-slice label on 12 mm tape: "**Part Number:** {PartNumber}", the
     description, and a QR code with the part number."""
-    session = DocumentSession.new(50, 12)
+    session = DocumentSession.new(Media(kind="tape", width=50, height=12, name="12 mm tape"))
     session.save(HERE / "part-label.olabel")
     parts = session.link_csv(HERE / "parts.csv", name="Parts")
     # Fixed IDs, and no absolute path: the file is the same on every machine.

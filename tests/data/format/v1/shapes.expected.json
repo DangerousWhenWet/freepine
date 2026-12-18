@@ -1,9 +1,18 @@
 {
   "format": "open-label",
   "format_version": 1,
-  "label": {
+  "media": {
+    "name": "",
+    "kind": "roll",
     "width": 50.0,
-    "height": 30.0
+    "height": 30.0,
+    "corner_radius": 0.0,
+    "columns": 1,
+    "margin_left": 0.0,
+    "margin_top": 0.0,
+    "pitch_x": 50.0,
+    "pitch_y": 30.0,
+    "slot_order": "rows"
   },
   "sources": [],
   "variables": [],

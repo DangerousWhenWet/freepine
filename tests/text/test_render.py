@@ -9,8 +9,8 @@ from open_label.data.dataset import Value
 from open_label.document.model import (
     GroupElement,
     LabelDocument,
-    LabelSize,
     LiteralRun,
+    Media,
     StyleOverride,
     TextElement,
     Variable,
@@ -40,7 +40,7 @@ def part_label(width=40.0, rotation=0.0) -> LabelDocument:
             VariableRun(variable=part.id),
         ],
     )
-    return LabelDocument(label=LabelSize(width=62, height=29), variables=[part], elements=[text])
+    return LabelDocument(media=Media(width=62, height=29), variables=[part], elements=[text])
 
 
 def pdf_text_and_boxes(data: bytes):
@@ -136,7 +136,7 @@ def test_png_is_valid(fonts):
 @pytest.mark.parametrize(("width", "height"), [(62, 29), (50, 12), (101.6, 152.4), (25.3, 7.7)])
 def test_pdf_page_is_exactly_the_label_size(fonts, width, height):
     document = part_label()
-    document.label = LabelSize(width=width, height=height)
+    document.media = Media(width=width, height=height)
     page = pdfium.PdfDocument(to_pdf(build_scene(document, None, fonts), fonts))[0]
     assert page.get_mediabox() == pytest.approx(
         (0, 0, width * MM_TO_PT, height * MM_TO_PT), abs=0.001
@@ -160,7 +160,7 @@ def test_pdf_has_one_page_per_scene_and_keeps_positions(fonts):
 
 def test_output_has_no_editor_marks(fonts, png_gray):
     """The canvas draws a label border and error boxes; output never does."""
-    scene = build_scene(LabelDocument(label=LabelSize(width=20, height=10)), None, fonts)
+    scene = build_scene(LabelDocument(media=Media(width=20, height=10)), None, fonts)
     assert (png_gray(to_png(scene, fonts, 300)) == 255).all()
     page = pdfium.PdfDocument(to_pdf(scene, fonts))[0]
     assert (page.render(scale=2).to_numpy() == 255).all()

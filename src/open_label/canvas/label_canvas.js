@@ -326,7 +326,7 @@ export default {
       const s = this.scene;
       if (!s) return;
       this.root = new Konva.Group();
-      this.paper = new Konva.Rect({ width: s.w, height: s.h, fill: "white", stroke: "#9e9e9e",
+      this.paper = new Konva.Rect({ width: s.w, height: s.h, cornerRadius: s.r || 0, fill: "white", stroke: "#9e9e9e",
         strokeWidth: 1, strokeScaleEnabled: false });
       this.root.add(this.paper);
       for (const n of s.nodes) this.root.add(this.build(n));

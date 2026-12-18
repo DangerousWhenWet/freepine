@@ -4,8 +4,8 @@ from open_label.document.model import (
     BarcodeElement,
     GroupElement,
     LabelDocument,
-    LabelSize,
     LiteralPart,
+    Media,
     TextElement,
 )
 from open_label.editing import arrange
@@ -22,7 +22,7 @@ def fonts():
 @pytest.fixture
 def document():
     return LabelDocument(
-        label=LabelSize(width=100, height=40),
+        media=Media(width=100, height=40),
         elements=[
             TextElement(id="a", x=5, y=2, width=10, height=4),
             TextElement(id="b", x=30, y=10, width=20, height=6),
@@ -109,7 +109,7 @@ def test_errors(document, fonts):
 @pytest.fixture
 def stack():
     return LabelDocument(
-        label=LabelSize(width=50, height=30),
+        media=Media(width=50, height=30),
         elements=[TextElement(id=i, width=5, height=5) for i in "abcde"],
     )
 

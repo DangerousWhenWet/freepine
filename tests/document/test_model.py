@@ -7,7 +7,8 @@ from open_label.document import LabelDocument, new_id
 from open_label.document.model import (
     GroupElement,
     ImageElement,
-    LabelSize,
+    Media,
+    PageSize,
     TextElement,
     Variable,
     VariableRun,
@@ -15,7 +16,7 @@ from open_label.document.model import (
 
 
 def doc(**kwargs) -> LabelDocument:
-    return LabelDocument(label=LabelSize(width=50, height=25), **kwargs)
+    return LabelDocument(media=Media(width=50, height=25), **kwargs)
 
 
 def test_new_ids_are_unique():
@@ -90,5 +91,53 @@ def test_unknown_fields_are_rejected():
 def test_unknown_element_type_is_rejected():
     with pytest.raises(ValidationError):
         LabelDocument.model_validate(
-            {"label": {"width": 1, "height": 1}, "elements": [{"type": "blob", "id": "a"}]}
+            {"media": {"width": 1, "height": 1}, "elements": [{"type": "blob", "id": "a"}]}
         )
+
+
+# ---------------------------------------------------------------- media
+
+
+def sheet(**changes):
+    values = dict(
+        kind="sheet",
+        width=63.5,
+        height=38.1,
+        columns=3,
+        rows=7,
+        page=PageSize(width=210, height=297),
+        margin_left=7.2,
+        margin_top=15.1,
+        pitch_x=66.0,
+        pitch_y=38.1,
+    )
+    return Media(**{**values, **changes})
+
+
+def test_pitch_defaults_to_the_label_size():
+    media = Media(width=62, height=29)
+    assert (media.kind, media.pitch_x, media.pitch_y, media.columns) == ("roll", 62, 29, 1)
+
+
+def test_a_sheet_layout_must_fit_its_page():
+    assert sheet().rows == 7  # 21 labels on A4
+    with pytest.raises(ValidationError, match="do not fit on the page"):
+        sheet(rows=8)
+    with pytest.raises(ValidationError, match="do not fit on the page"):
+        sheet(margin_left=20)
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        (dict(width=50, height=30, pitch_x=40), "labels would overlap"),
+        (dict(width=50, height=30, corner_radius=16), "half the label size"),
+        (dict(kind="sheet", width=50, height=30), "needs a page size"),
+        (dict(kind="roll", width=50, height=30, rows=2), "has no page size or rows"),
+        (dict(kind="tape", width=50, height=12, columns=2), "Tape has one column"),
+        (dict(width=50, height=30, columns=0), "greater than or equal to 1"),
+    ],
+)
+def test_impossible_media_is_refused(values, message):
+    with pytest.raises(ValidationError, match=message):
+        Media(**values)

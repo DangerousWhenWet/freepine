@@ -103,7 +103,7 @@ def align(document: LabelDocument, scene: Scene, ids: list[str], how: str) -> Co
     if len(boxes) == 1:
         if document.elements and boxes[0][0] not in {e.id for e in document.elements}:
             raise EditError("Select two or more elements in a group to align them.")
-        target = Box(0, 0, document.label.width, document.label.height)
+        target = Box(0, 0, document.media.width, document.media.height)
     else:
         target = Box(
             min(b.left for _, b in boxes),

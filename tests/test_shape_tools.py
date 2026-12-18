@@ -9,8 +9,8 @@ from open_label import app
 from open_label.document.model import (
     GroupElement,
     LabelDocument,
-    LabelSize,
     LineElement,
+    Media,
     ShapeElement,
 )
 from open_label.editing import arrange, elements
@@ -65,7 +65,7 @@ async def test_add_shapes(kind, shape):
         assert (element.corner_radius > 0) == (kind == "rounded")
         assert session().history.undo_label == "Add shape"
         await user.should_see(shape.capitalize())  # the panel shows the new selection
-        label = session().document.label
+        label = session().document.media
         assert element.x >= 0 and element.x + element.width <= label.width
         assert element.y >= 0 and element.y + element.height <= label.height
 
@@ -151,7 +151,7 @@ def test_group_resize_scales_shapes_and_lines():
     shape = ShapeElement(id="s", shape="rectangle", x=0, y=0, width=4, height=2)
     line = LineElement(id="l", x=4, y=2, dx=6, dy=2)
     document = LabelDocument(
-        label=LabelSize(width=50, height=30),
+        media=Media(width=50, height=30),
         elements=[GroupElement(id="g", children=[shape, line])],
     )
     history = History(document)
@@ -164,7 +164,7 @@ def test_group_resize_scales_shapes_and_lines():
 
 def test_a_line_box_is_its_end_points():
     line = LineElement(id="l", x=10, y=10, dx=5, dy=-4, rotation=90)
-    document = LabelDocument(label=LabelSize(width=50, height=30), elements=[line])
+    document = LabelDocument(media=Media(width=50, height=30), elements=[line])
     node = build_scene(document, None, default_library()).find("l")
     box = arrange.box(node)
     # rotated 90°: (5, -4) becomes (4, 5)

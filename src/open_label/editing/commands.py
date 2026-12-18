@@ -14,14 +14,17 @@ from typing import Any
 from pydantic import ValidationError
 
 from open_label.document.model import (
+    FIT,
     Asset,
     ElementBase,
     GroupElement,
     Guides,
     LabelDocument,
-    LabelSize,
+    Media,
     Variable,
 )
+
+SHEET_PAGE = (215.9, 279.4)  # mm, US Letter: the page when media becomes a sheet
 
 
 class EditError(ValueError):
@@ -133,31 +136,54 @@ class SetProperties(Command):
 
 
 @dataclass
-class SetLabelSize(Command):
-    """Change the label width and height."""
+class SetMedia(Command):
+    """Change the media definition, which includes the label size."""
 
-    new: LabelSize
-    old: LabelSize
-    label: str = "Change label size"
+    new: Media
+    old: Media
+    label: str = "Change media"
 
     @classmethod
-    def build(cls, document: LabelDocument, width: float, height: float) -> SetLabelSize:
+    def build(cls, document: LabelDocument, **changes: Any) -> SetMedia:
+        """Change some fields. A new label size keeps the gap between labels."""
+        old = document.media
+        values = old.model_dump()
+        for size, pitch in (("width", "pitch_x"), ("height", "pitch_y")):
+            if size in changes and pitch not in changes:
+                values[pitch] = changes[size] + (getattr(old, pitch) - getattr(old, size))
+        values.update(changes)
+        if values["kind"] != "sheet":
+            values.update(rows=None, page=None)
+        elif values["page"] is None:  # becomes a sheet: US Letter, or larger if needed
+            right = values["margin_left"] + (values["columns"] - 1) * values["pitch_x"]
+            right += values["width"]
+            page_h = max(SHEET_PAGE[1], values["margin_top"] + values["height"])
+            free = page_h - values["margin_top"] - values["height"] + FIT
+            rows = int(free // values["pitch_y"]) + 1
+            values.update(page={"width": max(SHEET_PAGE[0], right), "height": page_h}, rows=rows)
+        if values["kind"] == "tape":
+            values["columns"] = 1
         try:
-            new = LabelSize(width=width, height=height)
+            new = Media.model_validate(values)
         except ValidationError as error:
-            raise EditError(f"Invalid value: {error.errors()[0]['msg']}") from error
-        return cls(new, document.label.model_copy())
+            raise EditError(f"Invalid value: {_message(error)}") from error
+        return cls(new, old.model_copy(deep=True))
 
     def apply(self, document: LabelDocument) -> None:
-        document.label = self.new.model_copy()
+        document.media = self.new.model_copy(deep=True)
 
     def revert(self, document: LabelDocument) -> None:
-        document.label = self.old.model_copy()
+        document.media = self.old.model_copy(deep=True)
 
     def merge(self, other: Command) -> Command | None:
-        if isinstance(other, SetLabelSize):
-            return SetLabelSize(other.new, self.old, self.label)
+        if isinstance(other, SetMedia):
+            return SetMedia(other.new, self.old, self.label)
         return None
+
+
+def _message(error: ValidationError) -> str:
+    message = error.errors()[0]["msg"]
+    return message.removeprefix("Value error, ")
 
 
 @dataclass

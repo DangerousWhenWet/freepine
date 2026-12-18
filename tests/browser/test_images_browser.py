@@ -4,7 +4,7 @@ ratio at the corners."""
 import skia
 
 from open_label.document import container
-from open_label.document.model import ImageElement, LabelDocument, LabelSize
+from open_label.document.model import ImageElement, LabelDocument, Media
 
 SVG = (
     b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 1"><rect width="2" height="1"/></svg>'
@@ -35,7 +35,7 @@ def image_document(tmp_path):
     with surface as c:
         c.clear(skia.ColorRED)
     png = surface.makeImageSnapshot().encodeToData().bytes()
-    package = container.DocumentPackage(LabelDocument(label=LabelSize(width=50, height=30)))
+    package = container.DocumentPackage(LabelDocument(media=Media(width=50, height=30)))
     raster = package.add_asset(png, "image/png", "red.png")
     vector = package.add_asset(SVG, "image/svg+xml", "black.svg")
     package.document.elements = [

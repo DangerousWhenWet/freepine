@@ -9,8 +9,8 @@ from open_label.data.dataset import Value
 from open_label.document.model import (
     BarcodeElement,
     LabelDocument,
-    LabelSize,
     LiteralPart,
+    Media,
     Variable,
     VariablePart,
 )
@@ -36,7 +36,7 @@ def label(symbology="qr", module=0.5, rotation=0.0, quiet=4) -> LabelDocument:
         module_size=module,
         quiet_zone=quiet,
     )
-    return LabelDocument(label=LabelSize(width=40, height=25), variables=[part], elements=[code])
+    return LabelDocument(media=Media(width=40, height=25), variables=[part], elements=[code])
 
 
 def decode(gray: np.ndarray) -> list[str]:
@@ -93,7 +93,7 @@ def test_empty_value_gives_an_error_node_and_no_output(fonts, png_gray):
     assert scene.find("code").data == "PN:"  # the literal part is still there
     scene = build_scene(
         LabelDocument(
-            label=LabelSize(width=40, height=25),
+            media=Media(width=40, height=25),
             variables=[Variable(id="v", name="V")],
             elements=[BarcodeElement(id="c", symbology="qr", data=[VariablePart(variable="v")])],
         ),

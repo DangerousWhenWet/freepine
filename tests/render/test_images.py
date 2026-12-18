@@ -8,7 +8,7 @@ import pytest
 import skia
 
 from open_label.document.container import DocumentPackage
-from open_label.document.model import ImageElement, LabelDocument, LabelSize
+from open_label.document.model import ImageElement, LabelDocument, Media
 from open_label.render import images
 from open_label.render.scene import build_scene, canvas_data
 from open_label.render.skia_output import to_pdf, to_png
@@ -77,7 +77,7 @@ def test_large_files_are_refused(monkeypatch):
 
 
 def document_with(*sources: tuple[bytes, str, float, float]) -> DocumentPackage:
-    package = DocumentPackage(LabelDocument(label=LabelSize(width=20, height=20)))
+    package = DocumentPackage(LabelDocument(media=Media(width=20, height=20)))
     for index, (data, media_type, width, height) in enumerate(sources):
         asset = package.add_asset(data, media_type, f"image{index}")
         package.document.elements.append(

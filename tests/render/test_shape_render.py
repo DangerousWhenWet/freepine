@@ -7,8 +7,8 @@ from open_label.document.model import (
     Fill,
     Hatch,
     LabelDocument,
-    LabelSize,
     LineElement,
+    Media,
     ShapeElement,
     Stroke,
 )
@@ -25,7 +25,7 @@ def fonts():
 
 
 def render(png_gray, fonts, *elements, width=20, height=20):
-    document = LabelDocument(label=LabelSize(width=width, height=height), elements=list(elements))
+    document = LabelDocument(media=Media(width=width, height=height), elements=list(elements))
     return png_gray(to_png(build_scene(document, None, fonts), fonts, DPI))
 
 
@@ -98,7 +98,7 @@ def test_pdf_and_raster_match(png_gray, fonts):
         ShapeElement(shape="ellipse", x=11, y=1, width=8, height=6, stroke=Stroke(width=0.5)),
         LineElement(x=2, y=15, dx=16, dy=2, end_arrow=True, stroke=Stroke(width=0.4)),
     ]
-    document = LabelDocument(label=LabelSize(width=20, height=20), elements=elements)
+    document = LabelDocument(media=Media(width=20, height=20), elements=elements)
     scene = build_scene(document, None, fonts)
     ours = png_gray(to_png(scene, fonts, 600)) < 128
     page = pdfium.PdfDocument(to_pdf(scene, fonts))[0]

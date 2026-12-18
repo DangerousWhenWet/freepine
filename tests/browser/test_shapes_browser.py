@@ -4,8 +4,8 @@ makes a circle, and a line is changed at its end handles."""
 from open_label.document import container
 from open_label.document.model import (
     LabelDocument,
-    LabelSize,
     LineElement,
+    Media,
     ShapeElement,
     Stroke,
 )
@@ -24,7 +24,7 @@ async function until(id, test) {
 
 def shapes_document(tmp_path):
     document = LabelDocument(
-        label=LabelSize(width=50, height=30),
+        media=Media(width=50, height=30),
         elements=[
             ShapeElement(
                 id="box", shape="rectangle", x=5, y=5, width=10, height=10, stroke=Stroke(width=1)

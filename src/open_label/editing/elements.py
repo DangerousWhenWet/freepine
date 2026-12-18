@@ -44,7 +44,7 @@ PASTE_OFFSET = 2.0  # mm, so a pasted copy does not hide its original
 
 def new_text(document: LabelDocument) -> TextElement:
     """A text box in the middle of the label."""
-    label = document.label
+    label = document.media
     width = round(min(30.0, label.width * 0.6), 2)
     height = round(min(6.0, label.height * 0.5), 2)
     return TextElement(
@@ -58,7 +58,7 @@ def new_text(document: LabelDocument) -> TextElement:
 
 def new_barcode(document: LabelDocument, symbology: str) -> BarcodeElement:
     """A barcode in the middle of the label. Its module size suits the label height."""
-    label = document.label
+    label = document.media
     side = 25 + 2 * 4  # modules: a small symbol with its quiet zone
     module = round(min(NEW_MODULE, label.height * 0.8 / side), 2) or 0.05
     size = side * module
@@ -76,7 +76,7 @@ SHAPES = ("rectangle", "rounded", "ellipse", "polygon", "line", "arrow")
 
 def new_shape(document: LabelDocument, kind: str) -> ShapeElement | LineElement:
     """A shape or line in the middle of the label. `kind` is one of SHAPES."""
-    label = document.label
+    label = document.media
     if kind in ("line", "arrow"):
         length = round(min(20.0, label.width * 0.5), 2)
         return LineElement(
@@ -102,7 +102,7 @@ def new_shape(document: LabelDocument, kind: str) -> ShapeElement | LineElement:
 
 def new_image(document: LabelDocument, asset: str, aspect: float) -> ImageElement:
     """An image in the middle of the label, as large as fits in 60 % of it."""
-    label = document.label
+    label = document.media
     width = min(label.width * 0.6, label.height * 0.6 * aspect)
     height = width / aspect
     width, height = round(max(width, 0.1), 2), round(max(height, 0.1), 2)

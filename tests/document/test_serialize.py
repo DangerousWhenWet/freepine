@@ -3,7 +3,7 @@ import json
 import pytest
 
 from open_label.document import DocumentError, from_json, to_json
-from open_label.document.model import LabelDocument, LabelSize, TextElement
+from open_label.document.model import LabelDocument, Media, TextElement
 
 
 def test_round_trip_is_equal(package):
@@ -16,11 +16,11 @@ def test_output_is_canonical(package):
     assert text == to_json(from_json(text))
     assert text.endswith("}\n")
     data = json.loads(text)
-    assert list(data)[:3] == ["format", "format_version", "label"]
+    assert list(data)[:3] == ["format", "format_version", "media"]
     assert data["format"] == "open-label"
     assert data["format_version"] == 1
     assert list(data["elements"][0])[:6] == ["type", "id", "x", "y", "rotation", "width"]
-    assert '\n  "label": {\n    "width": 62.0,\n' in text
+    assert '\n  "media": {\n    "name": "",\n    "kind": "roll",\n    "width": 62.0,\n' in text
 
 
 def test_none_fields_are_left_out(package):
@@ -30,10 +30,11 @@ def test_none_fields_are_left_out(package):
 
 
 def test_numbers_are_rounded_to_a_ten_thousandth():
-    document = LabelDocument(label=LabelSize(width=10.123456789, height=1 / 3))
+    document = LabelDocument(media=Media(width=10.123456789, height=1 / 3))
     document.elements.append(TextElement(id="t", x=-0.00001, y=0.00005, width=1, height=1))
     data = json.loads(to_json(document))
-    assert data["label"] == {"width": 10.1235, "height": 0.3333}
+    assert (data["media"]["width"], data["media"]["height"]) == (10.1235, 0.3333)
+    assert (data["media"]["pitch_x"], data["media"]["pitch_y"]) == (10.1235, 0.3333)
     assert data["elements"][0]["x"] == 0.0
     assert '"x": 0.0,' in to_json(document)  # never -0.0
 
@@ -59,7 +60,7 @@ def test_to_json_checks_the_document(package):
         ('{"format": "open-label", "format_version": "1"}', "no valid format version"),
         ('{"format": "open-label", "format_version": 1}', "not valid"),
         (
-            '{"format": "open-label", "format_version": 1, "label": {"width": NaN, "height": 1}}',
+            '{"format": "open-label", "format_version": 1, "media": {"width": NaN, "height": 1}}',
             "not valid JSON",
         ),
     ],
@@ -70,6 +71,6 @@ def test_bad_json_is_refused(text, message):
 
 
 def test_strings_are_not_coerced_to_numbers():
-    text = '{"format": "open-label", "format_version": 1, "label": {"width": "5", "height": 1}}'
+    text = '{"format": "open-label", "format_version": 1, "media": {"width": "5", "height": 1}}'
     with pytest.raises(DocumentError, match="not valid"):
         from_json(text)

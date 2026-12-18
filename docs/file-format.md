@@ -25,7 +25,19 @@ Units: millimetres for lengths, degrees for angles, points for font sizes.
 {
   "format": "open-label",
   "format_version": 1,
-  "label": { "width": 62.0, "height": 29.0 },
+  "media": {
+    "name": "",
+    "kind": "roll",
+    "width": 62.0,
+    "height": 29.0,
+    "corner_radius": 0.0,
+    "columns": 1,
+    "margin_left": 0.0,
+    "margin_top": 0.0,
+    "pitch_x": 62.0,
+    "pitch_y": 29.0,
+    "slot_order": "rows"
+  },
   "sources": [],
   "variables": [],
   "elements": [],
@@ -39,12 +51,34 @@ Units: millimetres for lengths, degrees for angles, points for font sizes.
 
 | Key | Contents |
 | --- | --- |
-| `label` | Label width and height |
+| `media` | The label stock (ADR-0017). See [Media](#media) |
 | `sources` | Data sources. Version 1 has `"type": "csv"`: `path` (relative to the document), `absolute_path`, `encoding`, `delimiter`, `has_header` |
 | `variables` | `id`, `name`, `provisional` value, and optionally `source` and `column` (set together) |
 | `elements` | Elements in stacking order, back to front |
 | `assets` | `sha256`, `media_type` and original file `name` of each asset |
 | `guides` | Editor guide lines in mm from the label's top-left corner: `vertical` (x positions) and `horizontal` (y positions). Not printed |
+
+### Media
+
+The document holds a full copy of its media definition. `width` and `height` are the
+size of one label, which is the size of the design.
+
+| Key | Contents |
+| --- | --- |
+| `name` | Name of the media, for the user |
+| `library_id` | ID of the library entry this copy came from. Left out when none |
+| `kind` | `tape`, `roll` (die-cut or continuous) or `sheet` |
+| `width`, `height` | Label size. Tape: `height` is the tape width and `width` is the label length along the tape |
+| `corner_radius` | Corner radius of die-cut labels. At most half the smaller side |
+| `columns` | Labels across. Tape: always 1 |
+| `rows` | Sheets only: rows on the page |
+| `page` | Sheets only: page `width` and `height` |
+| `margin_left`, `margin_top` | Position of the first label on the sheet or across the roll |
+| `pitch_x`, `pitch_y` | Distance from one label to the next (label size plus gap). Not less than the label size |
+| `slot_order` | `rows` (left to right, then down) or `columns` (top to bottom, then right) |
+
+On a sheet, all labels must fit on the page. The printable area and calibration offsets
+of a printer are not part of the media: they are in printer profiles (ADR-0021).
 
 ### Elements
 

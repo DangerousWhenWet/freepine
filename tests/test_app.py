@@ -37,7 +37,7 @@ async def test_main_page_layout():
         await user.should_see("Untitled")
         await user.should_not_see(marker="record-selector")
         scene = canvas_of(user).scene
-        assert (scene["w"], scene["h"]) == app.NEW_LABEL_SIZE
+        assert (scene["w"], scene["h"]) == (app.NEW_MEDIA.width, app.NEW_MEDIA.height)
         assert scene["nodes"] == []
 
 
