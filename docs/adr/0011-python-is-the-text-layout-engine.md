@@ -1,6 +1,6 @@
 # ADR-0011: Python is the text layout engine
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-17
 - Source: spike #4, [`spikes/04-text-layout/`](../../spikes/04-text-layout/README.md)
 - Refines: [ADR-0008](0008-shared-physical-layout.md)
