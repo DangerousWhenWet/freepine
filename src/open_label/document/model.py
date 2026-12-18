@@ -160,13 +160,19 @@ class TextElement(ElementBase):
 
 
 class BarcodeElement(ElementBase):
-    """A barcode. Its size follows from the data, the module size and the quiet zone."""
+    """A barcode. Its size follows from the data, the module size and the quiet zone.
+
+    The element box includes the quiet zone. Symbology options apply only to their
+    symbology: `error_correction` to QR Code, `allow_rectangle` to Data Matrix.
+    """
 
     type: Literal["barcode"] = "barcode"
     symbology: Annotated[str, Field(pattern=r"^[a-z0-9_]+$")]
     data: list[Part] = Field(default_factory=list)
     module_size: PositiveMm = 0.5
     quiet_zone: Annotated[int, Field(ge=0, le=100)] = 4  # modules
+    error_correction: Literal["L", "M", "Q", "H"] = "M"
+    allow_rectangle: bool = False
 
 
 class ImageElement(ElementBase):

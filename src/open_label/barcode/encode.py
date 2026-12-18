@@ -18,7 +18,7 @@ SYMBOLOGIES: dict[str, str] = {
     "datamatrix": "Data Matrix",
 }
 
-QR_ECC_M = 2  # zint option_1: 1 = L, 2 = M, 3 = Q, 4 = H
+QR_ERROR_CORRECTION = {"L": 1, "M": 2, "Q": 3, "H": 4}  # zint option_1
 DEFAULT_QUIET_ZONES = {"qr": 4, "datamatrix": 1}  # in modules, from ISO/IEC 18004 and 16022
 
 
@@ -52,8 +52,14 @@ class Symbol:
 
 
 @functools.lru_cache(maxsize=256)
-def encode(symbology: str, data: str) -> Symbol:
-    """Encode text. Text outside Latin-1 is encoded as UTF-8 with ECI 26."""
+def encode(
+    symbology: str, data: str, *, error_correction: str = "M", allow_rectangle: bool = False
+) -> Symbol:
+    """Encode text. Text outside Latin-1 is encoded as UTF-8 with ECI 26.
+
+    `error_correction` (L, M, Q, H) applies to QR Code. Data Matrix is square unless
+    `allow_rectangle`; then zint can choose a rectangular ISO/IEC 16022 size (no DMRE).
+    """
     if symbology not in SYMBOLOGIES:
         raise BarcodeError(f"Unknown symbology {symbology!r}.")
     if not data:
@@ -64,11 +70,14 @@ def encode(symbology: str, data: str) -> Symbol:
     if any(ord(c) > 255 for c in data):
         symbol.eci = 26  # UTF-8
     if symbology == "qr":
+        if error_correction not in QR_ERROR_CORRECTION:
+            raise BarcodeError(f"Unknown error correction level {error_correction!r}.")
         symbol.symbology = zint.Symbology.QRCODE
-        symbol.option_1 = QR_ECC_M
+        symbol.option_1 = QR_ERROR_CORRECTION[error_correction]
     else:
         symbol.symbology = zint.Symbology.DATAMATRIX
-        symbol.option_3 = int(zint.DataMatrixOptions.SQUARE)
+        if not allow_rectangle:
+            symbol.option_3 = int(zint.DataMatrixOptions.SQUARE)
     try:
         symbol.encode(data)
     except RuntimeError as error:

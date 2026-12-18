@@ -118,3 +118,19 @@ def test_canvas_data_has_the_modules(fonts):
     assert node["module"] == pytest.approx(4 * 25.4 / 180)
     assert node["quiet"] == 4
     assert node["runs"] == scene.find("code").symbol.runs()
+
+
+def test_element_options_reach_the_encoder(fonts):
+    document = label("qr")
+    document.elements[0].data = [LiteralPart(text="x" * 16)]
+    document.elements[0].error_correction = "H"
+    high = build_scene(document, None, fonts).find("code").symbol
+    document.elements[0].error_correction = "L"
+    low = build_scene(document, None, fonts).find("code").symbol
+    assert high.rows > low.rows
+
+    document = label("datamatrix")
+    document.elements[0].data = [LiteralPart(text="Größe 漢")]
+    document.elements[0].allow_rectangle = True
+    symbol = build_scene(document, None, fonts).find("code").symbol
+    assert symbol.rows < symbol.columns
