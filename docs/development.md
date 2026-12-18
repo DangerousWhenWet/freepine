@@ -91,7 +91,7 @@ To fix lint and format problems automatically:
 | `src/open_label/app.py` | NiceGUI page and window startup |
 | `src/open_label/document/` | Document model, canonical JSON, `.olabel` files, migrations |
 | `src/open_label/data/` | Data sources (CSV), source paths, live variable values |
-| `src/open_label/editing/` | Reversible edit commands and the undo history |
+| `src/open_label/editing/` | Reversible edit commands, the undo history, new elements, copy and paste |
 | `src/open_label/session.py` | An open document: file path, save, data refresh |
 | `src/open_label/text/` | Fonts (Skia) and text layout (HarfBuzz, UAX #14), in mm |
 | `src/open_label/barcode/` | Barcode encoding (zint) and module snapping to printer dots |
