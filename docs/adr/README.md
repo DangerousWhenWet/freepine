@@ -37,3 +37,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0024](0024-font-embedding-and-packaging.md) | Font embedding and packaging | Accepted |
 | [0025](0025-provisional-values-test-prints-and-missing-data.md) | Provisional values, test prints and missing data | Accepted |
 | [0026](0026-counters.md) | Counters | Accepted |
+| [0027](0027-first-data-manager.md) | The first version of the data manager | Accepted |
