@@ -1,0 +1,75 @@
+"""An open document: the file, its path and its live data."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from open_label.data import csv_source, paths
+from open_label.data.dataset import DataSet, document_dir
+from open_label.document import container
+from open_label.document.container import DocumentPackage
+from open_label.document.model import CsvSource, LabelDocument, LabelSize, Variable
+
+
+class DocumentSession:
+    """Holds one document while it is open. Sources are read on open and on refresh."""
+
+    def __init__(self, package: DocumentPackage, path: str | os.PathLike | None = None) -> None:
+        self.package = package
+        self.path = Path(os.path.abspath(path)) if path is not None else None
+        self.data = DataSet(package.document, document_dir(self.path))
+        self.data.refresh()
+
+    @classmethod
+    def new(cls, width: float, height: float) -> DocumentSession:
+        return cls(DocumentPackage(LabelDocument(label=LabelSize(width=width, height=height))))
+
+    @classmethod
+    def open(cls, path: str | os.PathLike) -> DocumentSession:
+        return cls(container.load(path), path)
+
+    @property
+    def document(self) -> LabelDocument:
+        return self.package.document
+
+    def save(self, path: str | os.PathLike | None = None) -> None:
+        """Save to the current path, or to a new one. Source paths follow the document."""
+        target = Path(os.path.abspath(path)) if path is not None else self.path
+        if target is None:
+            raise ValueError("The document has no file name yet.")
+        old_dir = document_dir(self.path)
+        if target.parent != old_dir:
+            for source in self.document.sources:
+                paths.rebase(source, old_dir, target.parent)
+        container.save(self.package, target)
+        self.path = target
+        self.data.document_dir = target.parent
+
+    def refresh(self) -> None:
+        self.data.refresh()
+
+    def link_csv(self, file: str | os.PathLike, name: str | None = None) -> CsvSource:
+        """Add a CSV file as a source, with detected encoding and delimiter, and read it."""
+        settings = csv_source.detect(file)
+        path, absolute = paths.source_paths(file, document_dir(self.path))
+        source = CsvSource(
+            name=name or Path(file).stem,
+            path=path,
+            absolute_path=absolute,
+            encoding=settings.encoding,
+            delimiter=settings.delimiter,
+        )
+        self.document.sources.append(source)
+        self.refresh()
+        return source
+
+    def bind(self, name: str, source: CsvSource, column: str) -> Variable:
+        """Add a variable bound to a source column. The first value becomes provisional."""
+        table = self.data.sources[source.id].table
+        if table is None or column not in table.columns:
+            raise ValueError(f"The source {source.name!r} has no column {column!r}.")
+        provisional = table.value(0, column) if table.rows else ""
+        variable = Variable(name=name, source=source.id, column=column, provisional=provisional)
+        self.document.variables.append(variable)
+        return variable
