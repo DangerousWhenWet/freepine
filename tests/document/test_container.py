@@ -82,7 +82,7 @@ def test_save_replaces_the_file_atomically(tmp_path, package, monkeypatch):
         raise OSError("disk full")
 
     monkeypatch.setattr(container.os, "replace", fail)
-    package.document.label.width = 99
+    package.document.media.name = "changed"
     with pytest.raises(OSError, match="disk full"):
         save(package, path)
     assert path.read_bytes() == before
@@ -90,7 +90,7 @@ def test_save_replaces_the_file_atomically(tmp_path, package, monkeypatch):
 
     monkeypatch.undo()
     save(package, path)
-    assert load(path).document.label.width == 99
+    assert load(path).document.media.name == "changed"
     if os.name == "posix":
         assert os.stat(path).st_mode & 0o777 == 0o600  # permissions kept
 

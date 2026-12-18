@@ -11,9 +11,9 @@ from open_label.document import save
 @pytest.fixture
 def saved(tmp_path):
     from open_label.document import DocumentPackage, LabelDocument
-    from open_label.document.model import Asset, ImageElement, LabelSize
+    from open_label.document.model import Asset, ImageElement, Media
 
-    package = DocumentPackage(LabelDocument(label=LabelSize(width=62, height=29)))
+    package = DocumentPackage(LabelDocument(media=Media(width=62, height=29)))
     asset = package.add_asset(b"<svg/>", "image/svg+xml", "logo.svg")
     package.document.elements.append(ImageElement(id="img", width=5, height=5, asset=asset.sha256))
     assert isinstance(asset, Asset)

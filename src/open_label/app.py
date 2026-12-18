@@ -18,7 +18,7 @@ from nicegui import Client, app, background_tasks, context, ui
 
 from open_label import __version__, files, recovery
 from open_label.canvas import LabelCanvas
-from open_label.document.model import Asset, GroupElement
+from open_label.document.model import Asset, GroupElement, Media
 from open_label.editing import arrange, elements
 from open_label.editing.commands import (
     AddAsset,
@@ -40,7 +40,7 @@ from open_label.window_guard import UNSAVED_MARK, guard_window
 
 TITLE = "OpenLabel"
 WINDOW_SIZE = (1280, 800)
-NEW_LABEL_SIZE = (62.0, 29.0)  # mm
+NEW_MEDIA = Media(kind="roll", width=62.0, height=29.0)  # a common die-cut label
 NUDGE_MERGE_SECONDS = 1.5  # arrow-key moves closer together than this are one undo step
 
 ALIGN_ITEMS = (
@@ -167,7 +167,7 @@ def _current_session() -> DocumentSession:
             except (OSError, ValueError) as error:
                 _open_error = f"{_document_path.name} cannot be opened: {error}"
         if _session is None:
-            _session = DocumentSession.new(*NEW_LABEL_SIZE)
+            _session = DocumentSession.new(NEW_MEDIA)
     return _session
 
 
@@ -643,7 +643,7 @@ class LabelView:
 
     async def new(self) -> None:
         if await self.keep_changes_safe():
-            self.load(DocumentSession.new(*NEW_LABEL_SIZE))
+            self.load(DocumentSession.new(NEW_MEDIA))
 
     async def open(self) -> None:
         if not await self.keep_changes_safe():

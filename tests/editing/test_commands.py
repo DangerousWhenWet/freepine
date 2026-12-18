@@ -4,7 +4,7 @@ from open_label.document import to_json
 from open_label.document.model import (
     GroupElement,
     LabelDocument,
-    LabelSize,
+    Media,
     TextElement,
     TextStyle,
 )
@@ -15,7 +15,7 @@ from open_label.editing.commands import (
     InsertElement,
     MoveInTree,
     RemoveElement,
-    SetLabelSize,
+    SetMedia,
     SetProperties,
 )
 
@@ -23,7 +23,7 @@ from open_label.editing.commands import (
 @pytest.fixture
 def document():
     return LabelDocument(
-        label=LabelSize(width=50, height=30),
+        media=Media(width=50, height=30),
         elements=[
             TextElement(id="a", width=10, height=5),
             GroupElement(
@@ -213,7 +213,7 @@ def test_listeners_are_told(document):
 def test_session_save_marks_the_history(tmp_path):
     from open_label.session import DocumentSession
 
-    session = DocumentSession.new(20, 10)
+    session = DocumentSession.new(Media(width=20, height=10))
     session.history.execute(InsertElement(TextElement(id="t", width=5, height=5)))
     assert session.history.modified
     session.save(tmp_path / "x.olabel")
@@ -222,17 +222,17 @@ def test_session_save_marks_the_history(tmp_path):
 
 def test_label_size_merges_and_reverts(document):
     history = History(document)
-    history.execute(SetLabelSize.build(document, 60, 30))
-    history.execute(SetLabelSize.build(document, 62, 30), merge=True)
-    assert document.label.width == 62
+    history.execute(SetMedia.build(document, width=60, height=30))
+    history.execute(SetMedia.build(document, width=62, height=30), merge=True)
+    assert document.media.width == 62
     history.undo()
-    assert document.label.width == 50
+    assert document.media.width == 50
     assert not history.can_undo
 
 
 def test_label_size_must_be_positive(document):
     with pytest.raises(EditError, match="greater than 0"):
-        SetLabelSize.build(document, 0, 30)
+        SetMedia.build(document, width=0, height=30)
 
 
 def test_compounds_merge_part_by_part(document):
@@ -285,3 +285,28 @@ def test_default_ceiling_is_200_mb(document):
     from open_label.editing.commands import HISTORY_BYTES
 
     assert History(document).max_bytes == HISTORY_BYTES == 200 * 1024 * 1024
+
+
+def test_set_media_keeps_the_gap_between_labels():
+    document = LabelDocument(media=Media(width=50, height=25, columns=2, pitch_x=53))
+    command = SetMedia.build(document, width=48)
+    assert (command.new.width, command.new.pitch_x) == (48, 51)
+    command.apply(document)
+    assert document.media.pitch_x == 51
+    command.revert(document)
+    assert (document.media.width, document.media.pitch_x) == (50, 53)
+
+
+def test_media_becomes_a_sheet_on_letter_and_tape_has_one_column():
+    document = LabelDocument(media=Media(width=66.7, height=25.4, columns=3, pitch_x=69.85))
+    sheet = SetMedia.build(document, kind="sheet").new
+    assert (sheet.page.width, sheet.page.height) == (215.9, 279.4)
+    assert sheet.rows == 11  # 11 rows of 25.4 mm fill 279.4 mm exactly
+    tape = SetMedia.build(document, kind="tape").new
+    assert (tape.columns, tape.rows, tape.page) == (1, None, None)
+
+
+def test_set_media_refuses_impossible_values_with_a_plain_message():
+    document = LabelDocument(media=Media(width=50, height=30))
+    with pytest.raises(EditError, match=r"^Invalid value: The corner radius is more than half"):
+        SetMedia.build(document, corner_radius=20)

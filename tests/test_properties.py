@@ -43,17 +43,52 @@ def canvas_node(user: User, node_id: str) -> dict:
 async def test_label_size_when_nothing_is_selected():
     async with user_simulation(root=app.root) as user:
         await user.open("/")
-        width = widget(user, "label-width")
+        width = widget(user, "media-width")
         assert width.value == 50
         width.value = 6  # typing "60" one key at a time
         width.value = 60
-        assert document().label.width == 60
+        assert document().media.width == 60
         assert widget(user, "label-canvas").scene["w"] == 60
-        assert history().undo_label == "Change label size"
+        assert history().undo_label == "Change media"
         history().undo()
         assert not history().can_undo  # both keystrokes were one step
-        assert document().label.width == 50
+        assert document().media.width == 50
         assert width.value == 50  # the field follows the document
+
+
+async def test_media_fields_follow_the_kind():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        assert widget(user, "media-kind").value == "tape"  # the example is 12 mm tape
+        assert widget(user, "media-width").label == "Length"
+        assert widget(user, "media-height").label == "Tape width"
+        await user.should_not_see(marker="media-columns")
+
+        widget(user, "media-kind").value = "sheet"
+        media = document().media
+        assert (media.kind, media.page.width, media.rows) == ("sheet", 215.9, 23)
+        assert widget(user, "media-width").label == "Width"
+        assert widget(user, "media-page-width").value == 215.9
+        widget(user, "media-columns").value = 3
+        widget(user, "media-pitch_x").value = 55
+        assert (document().media.columns, document().media.pitch_x) == (3, 55)
+
+        history().undo()
+        history().undo()
+        history().undo()
+        assert document().media.kind == "tape"
+        await user.should_not_see(marker="media-page-width")
+
+
+async def test_corner_radius_reaches_the_canvas_and_bad_values_are_refused():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        radius = widget(user, "media-corner_radius")
+        radius.value = 2
+        assert widget(user, "label-canvas").scene["r"] == 2
+        radius.value = 7  # more than half of the 12 mm tape
+        assert document().media.corner_radius == 2
+        assert "half the label size" in radius.error
 
 
 async def test_position_follows_canvas_and_undo():

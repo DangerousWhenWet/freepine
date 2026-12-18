@@ -5,8 +5,8 @@ from open_label.document import container
 from open_label.document.model import (
     GroupElement,
     LabelDocument,
-    LabelSize,
     LiteralRun,
+    Media,
     TextElement,
 )
 
@@ -121,7 +121,7 @@ def test_double_click_enters_a_group(serve, run_steps, tmp_path):
         return TextElement(id=id, x=x, width=10, height=5, runs=[LiteralRun(text=id)])
 
     document = LabelDocument(
-        label=LabelSize(width=40, height=20),
+        media=Media(width=40, height=20),
         elements=[GroupElement(id="g", x=5, y=5, children=[text("t1", 0), text("t2", 12)])],
     )
     path = tmp_path / "group.olabel"
@@ -229,7 +229,7 @@ def test_resizing_a_group_resizes_its_children(serve, run_steps, tmp_path):
         return TextElement(id=id, x=x, width=10, height=5, runs=[LiteralRun(text=id)])
 
     document = LabelDocument(
-        label=LabelSize(width=40, height=20),
+        media=Media(width=40, height=20),
         elements=[GroupElement(id="g", x=5, y=5, children=[text("t1", 0), text("t2", 12)])],
     )
     path = tmp_path / "group.olabel"

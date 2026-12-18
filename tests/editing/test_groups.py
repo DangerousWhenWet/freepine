@@ -8,9 +8,9 @@ from open_label.document.model import (
     BarcodeElement,
     GroupElement,
     LabelDocument,
-    LabelSize,
     LiteralPart,
     LiteralRun,
+    Media,
     TextElement,
 )
 from open_label.editing import elements
@@ -29,7 +29,7 @@ def text(id: str, x: float, y: float, rotation: float = 0) -> TextElement:
 @pytest.fixture
 def document():
     return LabelDocument(
-        label=LabelSize(width=60, height=30),
+        media=Media(width=60, height=30),
         elements=[
             text("a", 3, 4),
             BarcodeElement(id="q", symbology="qr", x=40, y=4, data=[LiteralPart(text="x")]),
@@ -116,7 +116,7 @@ def test_resize_group_resizes_children(document):
 
 def test_resize_keeps_a_rotated_child_unsheared():
     document = LabelDocument(
-        label=LabelSize(width=60, height=30),
+        media=Media(width=60, height=30),
         elements=[GroupElement(id="g", children=[text("r", 0, 0, rotation=90)])],
     )
     (command,) = elements.resize_group(document, "g", 2, 1)

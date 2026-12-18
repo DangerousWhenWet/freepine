@@ -2,7 +2,7 @@
 
 import pytest
 
-from open_label.document.model import TextElement, VariableRun
+from open_label.document.model import Media, TextElement, VariableRun
 from open_label.session import DocumentSession
 
 
@@ -15,7 +15,7 @@ def workspace(tmp_path):
 
 def linked(workspace):
     folder, csv = workspace
-    session = DocumentSession.new(62, 29)
+    session = DocumentSession.new(Media(width=62, height=29))
     session.save(folder / "label.olabel")
     source = session.link_csv(csv)
     part = session.bind("PartNumber", source, "PN")
@@ -66,9 +66,9 @@ def test_missing_file_gives_provisional_values_and_stays_editable(workspace):
     assert "parts.csv was not found" in value.problem
     assert reopened.data.columns(source.id) == ()
 
-    reopened.document.label.width = 50  # still editable and savable
+    reopened.document.media.width = 50  # still editable and savable
     reopened.save()
-    assert DocumentSession.open(session.path).document.label.width == 50
+    assert DocumentSession.open(session.path).document.media.width == 50
 
 
 def test_missing_column_gives_a_provisional_value(workspace):
@@ -105,7 +105,7 @@ def test_save_as_to_another_folder_keeps_the_link(workspace):
 
 def test_unsaved_document_links_with_an_absolute_path(workspace):
     folder, csv = workspace
-    session = DocumentSession.new(62, 29)
+    session = DocumentSession.new(Media(width=62, height=29))
     source = session.link_csv(csv)
     assert source.path == str(csv)
     session.save(folder / "label.olabel")
@@ -114,7 +114,7 @@ def test_unsaved_document_links_with_an_absolute_path(workspace):
 
 def test_save_without_a_path_is_refused():
     with pytest.raises(ValueError, match="no file name"):
-        DocumentSession.new(10, 10).save()
+        DocumentSession.new(Media(width=10, height=10)).save()
 
 
 def test_bind_to_an_unknown_column_is_refused(workspace):

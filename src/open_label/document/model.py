@@ -21,6 +21,7 @@ FORMAT_VERSION = 1
 
 Mm = Annotated[float, Field(allow_inf_nan=False)]
 PositiveMm = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+NonNegativeMm = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 Degrees = Annotated[float, Field(allow_inf_nan=False)]
 Points = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 Color = Annotated[str, Field(pattern=r"^#[0-9a-f]{6}$")]
@@ -263,9 +264,60 @@ GroupElement.model_rebuild()
 # ---------------------------------------------------------------- document
 
 
-class LabelSize(Model):
+class PageSize(Model):
     width: PositiveMm
     height: PositiveMm
+
+
+FIT = 1e-6  # mm of rounding allowed when a sheet layout is checked against its page
+
+
+class Media(Model):
+    """The label stock a design is printed on: a grid of label slots (ADR-0017).
+
+    `width` and `height` are the size of one label, which is the size of the design.
+    Tape: `height` is the tape width and `width` is the label length along the tape.
+    Placement uses the left and top margins and the pitch (label size plus gap).
+    """
+
+    name: str = ""
+    library_id: str | None = None  # the library entry this copy came from
+    kind: Literal["tape", "roll", "sheet"] = "roll"
+    width: PositiveMm
+    height: PositiveMm
+    corner_radius: NonNegativeMm = 0.0
+    columns: Annotated[int, Field(ge=1, le=100)] = 1
+    rows: Annotated[int, Field(ge=1, le=1000)] | None = None  # sheets only
+    page: PageSize | None = None  # sheets only
+    margin_left: NonNegativeMm = 0.0
+    margin_top: NonNegativeMm = 0.0
+    pitch_x: PositiveMm | None = None  # default: the label width
+    pitch_y: PositiveMm | None = None  # default: the label height
+    slot_order: Literal["rows", "columns"] = "rows"
+
+    @model_validator(mode="after")
+    def _check(self) -> Media:
+        if self.pitch_x is None:
+            self.pitch_x = self.width
+        if self.pitch_y is None:
+            self.pitch_y = self.height
+        if self.corner_radius > min(self.width, self.height) / 2:
+            raise ValueError("The corner radius is more than half the label size.")
+        if self.pitch_x < self.width - FIT or self.pitch_y < self.height - FIT:
+            raise ValueError("The pitch is less than the label size: labels would overlap.")
+        if self.kind == "sheet":
+            if self.rows is None or self.page is None:
+                raise ValueError("A sheet needs a page size and a number of rows.")
+            right = self.margin_left + (self.columns - 1) * self.pitch_x + self.width
+            bottom = self.margin_top + (self.rows - 1) * self.pitch_y + self.height
+            if right > self.page.width + FIT or bottom > self.page.height + FIT:
+                raise ValueError("The labels do not fit on the page.")
+        else:
+            if self.rows is not None or self.page is not None:
+                raise ValueError(f"A {self.kind} has no page size or rows.")
+            if self.kind == "tape" and self.columns != 1:
+                raise ValueError("Tape has one column.")
+        return self
 
 
 class Asset(Model):
@@ -292,7 +344,7 @@ class LabelDocument(Model):
 
     format: Literal["open-label"] = FORMAT
     format_version: Literal[1] = FORMAT_VERSION
-    label: LabelSize
+    media: Media
     sources: list[Source] = Field(default_factory=list)
     variables: list[Variable] = Field(default_factory=list)
     elements: list[Element] = Field(default_factory=list)

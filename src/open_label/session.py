@@ -9,7 +9,7 @@ from open_label.data import csv_source, paths
 from open_label.data.dataset import DataSet, document_dir
 from open_label.document import container
 from open_label.document.container import DocumentPackage
-from open_label.document.model import CsvSource, LabelDocument, LabelSize, Variable
+from open_label.document.model import CsvSource, LabelDocument, Media, Variable
 from open_label.editing.commands import History
 
 
@@ -24,8 +24,8 @@ class DocumentSession:
         self.history = History(package.document)
 
     @classmethod
-    def new(cls, width: float, height: float) -> DocumentSession:
-        return cls(DocumentPackage(LabelDocument(label=LabelSize(width=width, height=height))))
+    def new(cls, media: Media) -> DocumentSession:
+        return cls(DocumentPackage(LabelDocument(media=media.model_copy(deep=True))))
 
     @classmethod
     def open(cls, path: str | os.PathLike) -> DocumentSession:

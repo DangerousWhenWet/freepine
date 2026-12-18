@@ -12,7 +12,7 @@ from nicegui.testing import user_simulation
 
 from open_label import app, recovery
 from open_label.document import to_json
-from open_label.document.model import TextElement
+from open_label.document.model import Media, TextElement
 from open_label.editing.commands import InsertElement
 from open_label.session import DocumentSession
 
@@ -44,7 +44,9 @@ def dead_pid() -> int:
 
 
 def edited_session(path=None) -> DocumentSession:
-    session = DocumentSession.open(path) if path else DocumentSession.new(50, 30)
+    session = (
+        DocumentSession.open(path) if path else DocumentSession.new(Media(width=50, height=30))
+    )
     session.history.execute(InsertElement(TextElement(id="new-text", width=10, height=5)))
     return session
 
@@ -73,7 +75,7 @@ def test_data_dir_default_is_per_user(monkeypatch, tmp_path):
 
 def test_writer_follows_the_modified_state(tmp_path):
     writer = recovery.RecoveryWriter(tmp_path)
-    session = DocumentSession.new(50, 30)
+    session = DocumentSession.new(Media(width=50, height=30))
     writer.update(session)
     assert not writer.package.exists()  # nothing to keep
 

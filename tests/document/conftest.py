@@ -9,9 +9,9 @@ from open_label.document.model import (
     CsvSource,
     GroupElement,
     ImageElement,
-    LabelSize,
     LiteralPart,
     LiteralRun,
+    Media,
     StyleOverride,
     TextElement,
     Variable,
@@ -40,7 +40,7 @@ def slice_package() -> DocumentPackage:
     part = Variable(
         id="var-part", name="PartNumber", source=source.id, column="PN", provisional="PN-0001"
     )
-    package = DocumentPackage(LabelDocument(label=LabelSize(width=62, height=29)))
+    package = DocumentPackage(LabelDocument(media=Media(width=62, height=29)))
     document = package.document
     document.sources.append(source)
     document.variables.append(part)

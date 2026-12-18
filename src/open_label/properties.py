@@ -27,7 +27,7 @@ from open_label.document.model import (
     VariablePart,
     VariableRun,
 )
-from open_label.editing.commands import Command, EditError, History, SetLabelSize, SetProperties
+from open_label.editing.commands import Command, EditError, History, SetMedia, SetProperties
 from open_label.render import images
 from open_label.render.scene import Scene
 
@@ -38,6 +38,8 @@ ERROR_CORRECTION_NAMES = {
     "Q": "Q: 25 % recovery",
     "H": "H: 30 % recovery",
 }
+MEDIA_KINDS = {"tape": "Tape", "roll": "Roll (die-cut or continuous)", "sheet": "Sheet"}
+SLOT_ORDERS = {"rows": "Row by row", "columns": "Column by column"}
 GENERIC_FAMILIES = ["sans-serif", "serif", "monospace"]
 BOLD = 700
 REGULAR = 400
@@ -91,7 +93,8 @@ class PropertiesPanel:
         variables = tuple((v.id, v.name) for v in document.variables)
         element = self.element()
         if element is None:
-            return ("none", len(present), variables)
+            media = document.media
+            return ("none", len(present), variables, media.kind, media.columns > 1)
         parts: tuple = ()
         if isinstance(element, TextElement):
             parts = tuple(r.type for r in element.runs)
@@ -251,19 +254,76 @@ class PropertiesPanel:
             )
         ui.label(f"ID {element.id}").classes("text-xs text-grey-6").mark("prop-id")
 
+    def _media_value(self, name: str) -> Callable[[], Any]:
+        return lambda: getattr(self.document().media, name)
+
+    def _set_media(self, **changes: Any) -> Command:
+        return SetMedia.build(self.document(), **changes)
+
+    def _media_number(
+        self, label: str, name: str, *, minimum: float = 0, whole: bool = False
+    ) -> ui.number:
+        widget = ui.number(
+            label, step=1 if whole else 0.1, min=minimum, format="%d" if whole else "%.2f"
+        )
+        widget.props("dense" if whole else 'dense suffix="mm"').classes("flex-1 min-w-0")
+        widget.mark(f"media-{name}")
+        convert = int if whole else float
+        return self._field(
+            widget, self._media_value(name), lambda v: self._set_media(**{name: convert(v)})
+        )
+
+    def _page_number(self, label: str, name: str) -> ui.number:
+        widget = ui.number(label, step=0.1, min=0, format="%.2f")
+        widget.props('dense suffix="mm"').classes("flex-1 min-w-0").mark(f"media-page-{name}")
+
+        def get() -> float | None:
+            page = self.document().media.page
+            return getattr(page, name) if page else None
+
+        def make(value: float) -> Command:
+            page = self.document().media.page
+            return self._set_media(page={**page.model_dump(), name: value})
+
+        return self._field(widget, get, make)
+
     def _label_fields(self) -> None:
+        media = self.document().media
         ui.label("Label").classes("text-sm font-medium").mark("prop-kind")
+        kind = ui.select(MEDIA_KINDS, label="Media").props("dense").classes("w-full")
+        self._field(
+            kind.mark("media-kind"), self._media_value("kind"), lambda v: self._set_media(kind=v)
+        )
+        tape = media.kind == "tape"
         with ui.row().classes("w-full no-wrap gap-2"):
-            for name in ("width", "height"):
-                widget = ui.number(name.capitalize(), step=0.1, min=0.01, format="%.2f")
-                widget.props('dense suffix="mm"').classes("flex-1 min-w-0")
-                widget.mark(f"label-{name}")
-
-                def make(value: float, name: str = name) -> Command:
-                    size = self.document().label.model_dump()
-                    return SetLabelSize.build(self.document(), **{**size, name: value})
-
-                self._field(widget, lambda name=name: getattr(self.document().label, name), make)
+            self._media_number("Length" if tape else "Width", "width", minimum=0.01)
+            self._media_number("Tape width" if tape else "Height", "height", minimum=0.01)
+        with ui.row().classes("w-full no-wrap gap-2"):
+            self._media_number("Corner radius", "corner_radius")
+            if not tape:
+                self._media_number("Columns", "columns", minimum=1, whole=True)
+        if media.kind == "sheet":
+            ui.label("Sheet").classes("text-xs text-grey-7")
+            with ui.row().classes("w-full no-wrap gap-2"):
+                self._page_number("Page width", "width")
+                self._page_number("Page height", "height")
+            with ui.row().classes("w-full no-wrap gap-2"):
+                self._media_number("Rows", "rows", minimum=1, whole=True)
+                ui.element("div").classes("flex-1")
+        if media.kind == "sheet" or media.columns > 1:
+            ui.label("Placement").classes("text-xs text-grey-7")
+            with ui.row().classes("w-full no-wrap gap-2"):
+                self._media_number("Left margin", "margin_left")
+                self._media_number("Top margin", "margin_top")
+            with ui.row().classes("w-full no-wrap gap-2"):
+                self._media_number("Horizontal pitch", "pitch_x", minimum=0.01)
+                self._media_number("Vertical pitch", "pitch_y", minimum=0.01)
+            order = ui.select(SLOT_ORDERS, label="Slot order").props("dense").classes("w-full")
+            self._field(
+                order.mark("media-slot_order"),
+                self._media_value("slot_order"),
+                lambda v: self._set_media(slot_order=v),
+            )
         ui.label("Select an element to edit it.").classes("text-xs text-grey-7")
 
     # ---- text

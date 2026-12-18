@@ -68,6 +68,7 @@ class Scene:
     width: float
     height: float
     nodes: list[Node]
+    corner_radius: float = 0.0  # of the label, for the editor's paper
 
     def find(self, node_id: str) -> Node | None:
         stack = list(self.nodes)
@@ -258,7 +259,8 @@ def build_scene(
         values = provisional_values(document)
     assets = assets or {}
     nodes = [n for e in document.elements if (n := _node(e, values, fonts, dpi, document, assets))]
-    return Scene(document.label.width, document.label.height, nodes)
+    media = document.media
+    return Scene(media.width, media.height, nodes, media.corner_radius)
 
 
 def canvas_data(scene: Scene, fonts: FontLibrary) -> tuple[dict, dict[str, str]]:
@@ -315,7 +317,12 @@ def canvas_data(scene: Scene, fonts: FontLibrary) -> tuple[dict, dict[str, str]]
             data.update(w=node.width, h=node.height, glyphs=glyphs)
         return data
 
-    data = {"w": scene.width, "h": scene.height, "nodes": [convert(n) for n in scene.nodes]}
+    data = {
+        "w": scene.width,
+        "h": scene.height,
+        "r": scene.corner_radius,
+        "nodes": [convert(n) for n in scene.nodes],
+    }
     return data, {k: v for k, v in outlines.items() if v}
 
 
