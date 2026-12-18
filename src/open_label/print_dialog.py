@@ -4,7 +4,7 @@ check (ADR-0021). Printing goes through the OS driver (printing.jobs)."""
 from __future__ import annotations
 
 import base64
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import Any
 
@@ -12,9 +12,10 @@ import skia
 from nicegui import run, ui
 
 from open_label.calibration_dialog import CalibrationDialog
+from open_label.data.dataset import Value
 from open_label.document.model import LabelDocument, Media
 from open_label.media.library import describe
-from open_label.printing.check import Problem, preflight
+from open_label.printing.check import Problem, data_problems, preflight
 from open_label.printing.compose import (
     IDENTITY,
     ComposeError,
@@ -142,8 +143,10 @@ class PrintDialog:
         backend: Any,
         settings: PrintSettings | None = None,
         profile_changed: Callable[[], None] = lambda: None,
+        values_for: Callable[[int], Mapping[str, Value]] = lambda _record: {},
     ) -> None:
         self.scene_for = scene_for
+        self.values_for = values_for
         self.record_count = record_count
         self.current_record = current_record
         self.document = document
@@ -315,6 +318,7 @@ class PrintDialog:
         if self.profile is not None:
             checked = sorted({n for page in used for n in page}) if imposed(media) else None
             self.problems += preflight(document, scene, self.profile, checked)
+        self.problems += data_problems(document, self.values_for, labels)
         if imposed(media):
             self._preview_page(media, labels, used[0], dpi)
         else:

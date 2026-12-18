@@ -5,10 +5,18 @@ The user can print anyway. Each problem has a message for the user.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from open_label.document.model import ElementBase, LabelDocument
+from open_label.data.dataset import Value
+from open_label.document.model import (
+    BarcodeElement,
+    ElementBase,
+    LabelDocument,
+    TextElement,
+    VariablePart,
+    VariableRun,
+)
 from open_label.editing.arrange import Box, box
 from open_label.printing.compose import printable_areas
 from open_label.printing.profiles import Profile
@@ -89,6 +97,66 @@ def missing_font_problems(document: LabelDocument, scene: Scene) -> list[Problem
         Problem(f'The font "{family}" is not installed. {used} prints in its place.', element_id)
         for family, (used, element_id) in sorted(first.items())
     ]
+
+
+MAX_LISTED = 10  # record numbers listed in one message
+
+
+def used_variables(document: LabelDocument) -> list[str]:
+    """The IDs of the variables that text and barcodes use, in document order."""
+    found: dict[str, None] = {}
+    for element in document.walk():
+        if isinstance(element, TextElement):
+            found.update((r.variable, None) for r in element.runs if isinstance(r, VariableRun))
+        elif isinstance(element, BarcodeElement):
+            found.update((p.variable, None) for p in element.data if isinstance(p, VariablePart))
+    return list(found)
+
+
+def record_list(records: Sequence[int]) -> str:
+    """ "record 3", "records 3 and 7", "records 1, 2, 5 and 9 more" (1-based numbers)."""
+    numbers = [str(r + 1) for r in records[:MAX_LISTED]]
+    rest = len(records) - len(numbers)
+    if rest:
+        return f"records {', '.join(numbers)} and {rest} more"
+    if len(numbers) == 1:
+        return f"record {numbers[0]}"
+    return f"records {', '.join(numbers[:-1])} and {numbers[-1]}"
+
+
+def data_problems(
+    document: LabelDocument,
+    values_for: Callable[[int], Mapping[str, Value]],
+    records: Sequence[int],
+) -> list[Problem]:
+    """Provisional and empty values in the records that print (ADR-0025)."""
+    used = used_variables(document)
+    names = {v.id: v.name for v in document.variables}
+    provisional: dict[str, Value] = {}
+    empty: dict[str, list[int]] = {}
+    for record in sorted(set(records)):
+        values = values_for(record)
+        for variable in used:
+            value = values.get(variable)
+            if value is None:
+                continue
+            if value.provisional:
+                provisional.setdefault(variable, value)
+            elif not value.text.strip():
+                empty.setdefault(variable, []).append(record)
+    problems = []
+    for variable in used:
+        if variable in provisional:
+            value = provisional[variable]
+            reason = f": {value.problem}" if value.problem else "."
+            problems.append(
+                Problem(f'"{names[variable]}" uses its provisional value "{value.text}"{reason}')
+            )
+        if variable in empty:
+            problems.append(
+                Problem(f'"{names[variable]}" is empty in {record_list(empty[variable])}.')
+            )
+    return problems
 
 
 def preflight(
