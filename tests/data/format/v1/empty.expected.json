@@ -8,5 +8,9 @@
   "sources": [],
   "variables": [],
   "elements": [],
-  "assets": []
+  "assets": [],
+  "guides": {
+    "vertical": [],
+    "horizontal": []
+  }
 }

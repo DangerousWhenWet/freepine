@@ -107,5 +107,9 @@
       "media_type": "image/png",
       "name": "logo.png"
     }
-  ]
+  ],
+  "guides": {
+    "vertical": [],
+    "horizontal": []
+  }
 }

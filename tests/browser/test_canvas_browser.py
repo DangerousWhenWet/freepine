@@ -37,7 +37,7 @@ def test_select_move_resize_rotate_and_undo(serve, example, run_steps):
                 """
                 const z = canvas.labelBox().zoom;
                 const p = canvas.stagePoint(NODE, 5, 2.5);
-                await canvas.pointerDrag(p, {x: p.x + 5 * z, y: p.y});
+                await canvas.pointerDrag(p, {x: p.x + 5 * z, y: p.y}, 8, false, true);  // Alt
                 const n = await until((n) => Math.abs(n.x - 2) > 0.01);
                 return {x: n.x, y: n.y, selected: canvas.selectedIds()};
                 """,
@@ -262,3 +262,77 @@ def test_resizing_a_group_resizes_its_children(serve, run_steps, tmp_path):
     assert x1 == 0 and abs(w1 - 10 * scale) < 0.1 and h1 == 5
     assert abs(x2 - 12 * scale) < 0.1 and abs(w2 - 10 * scale) < 0.1 and h2 == 5
     assert state["handles"] == [["g", 1]]  # the group itself keeps scale 1
+
+
+def test_snapping_guides_and_zoom(serve, example, run_steps):
+    results = run_steps(
+        serve(example),
+        [
+            # drag the text box to 0.3 mm from the left edge: it snaps to the edge
+            step(
+                "description-text",
+                """
+                const z = canvas.labelBox().zoom;
+                const p = canvas.stagePoint(NODE, 5, 2.5);
+                await canvas.pointerDrag(p, {x: p.x - 1.7 * z, y: p.y + 0.1 * z});
+                const n = await until((n) => Math.abs(n.x - 2) > 0.01);
+                return [n.x, n.y];
+                """,
+            ),
+            # drag a guide out of the left ruler to x = 25 mm
+            """
+            const v = canvas.viewState();
+            const from = {x: 10, y: v.y + 20};
+            await canvas.pointerDrag(from, {x: v.x + 25 * v.zoom, y: v.y + 20});
+            for (let i = 0; i < 80 && !(canvas.scene.guides.vertical || []).length; i++) {
+              await new Promise((r) => setTimeout(r, 50));
+            }
+            await new Promise((r) => setTimeout(r, 300));
+            return canvas.scene.guides;
+            """,
+            # move the QR code so its left edge comes near the guide: it snaps to it
+            step(
+                "part-number-qr",
+                """
+                const z = canvas.labelBox().zoom;
+                const p = canvas.stagePoint(NODE, 4, 4);
+                await canvas.pointerDrag(p, {x: p.x - (40.8 - 25.2) * z, y: p.y});
+                const n = await until((n) => Math.abs(n.x - 40.8) > 0.01);
+                return n.x;
+                """,
+            ),
+            # zoom to 100 %, then Ctrl+wheel zooms in at the pointer
+            """
+            canvas.setZoomPercent(100);
+            const before = canvas.viewState();
+            const r = canvas.stage.content.getBoundingClientRect();
+            // Whole client pixels: the browser rounds clientX and clientY of synthetic events.
+            const cx = Math.round(r.left + before.x + 10 * before.zoom);
+            const cy = Math.round(r.top + before.y + 5 * before.zoom);
+            const at = {x: cx - r.left, y: cy - r.top};
+            const label = {x: (at.x - before.x) / before.zoom, y: (at.y - before.y) / before.zoom};
+            canvas.$el.dispatchEvent(new WheelEvent("wheel", {deltaY: -200, ctrlKey: true,
+              clientX: cx, clientY: cy, bubbles: true, cancelable: true}));
+            const after = canvas.viewState();
+            const fixed = {x: (at.x - after.x) / after.zoom, y: (at.y - after.y) / after.zoom};
+            canvas.$el.dispatchEvent(new WheelEvent("wheel", {deltaY: 100, bubbles: true,
+              cancelable: true}));
+            const panned = canvas.viewState();
+            canvas.fitView();
+            const fit = canvas.viewState();
+            return {before, after, fixed, label, pannedBy: panned.y - after.y, fit};
+            """,
+        ],
+    )
+    snapped, guides, at_guide, zoom = results
+    assert snapped == [0, 6]  # x snapped; y kept its value (the 0.1 mm wobble snapped back)
+    assert guides == {"vertical": [25], "horizontal": []}
+    assert at_guide == 25
+    assert abs(zoom["before"]["percent"] - 100) < 1e-6
+    assert abs(zoom["before"]["zoom"] - 96 / 25.4) < 1e-9
+    assert zoom["after"]["percent"] > 100
+    # The label point under the pointer stays under it.
+    assert abs(zoom["fixed"]["x"] - zoom["label"]["x"]) < 1e-6
+    assert abs(zoom["fixed"]["y"] - zoom["label"]["y"]) < 1e-6
+    assert zoom["pannedBy"] == -100
+    assert zoom["fit"]["mode"] == "fit"

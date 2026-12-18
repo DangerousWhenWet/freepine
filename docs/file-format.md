@@ -29,7 +29,11 @@ Units: millimetres for lengths, degrees for angles, points for font sizes.
   "sources": [],
   "variables": [],
   "elements": [],
-  "assets": []
+  "assets": [],
+  "guides": {
+    "vertical": [],
+    "horizontal": []
+  }
 }
 ```
 
@@ -40,6 +44,7 @@ Units: millimetres for lengths, degrees for angles, points for font sizes.
 | `variables` | `id`, `name`, `provisional` value, and optionally `source` and `column` (set together) |
 | `elements` | Elements in stacking order, back to front |
 | `assets` | `sha256`, `media_type` and original file `name` of each asset |
+| `guides` | Editor guide lines in mm from the label's top-left corner: `vertical` (x positions) and `horizontal` (y positions). Not printed |
 
 ### Elements
 

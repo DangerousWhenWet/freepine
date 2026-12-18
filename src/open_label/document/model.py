@@ -218,6 +218,13 @@ class Asset(Model):
         return f"assets/{self.sha256}.{ASSET_TYPES[self.media_type]}"
 
 
+class Guides(Model):
+    """Editor guide lines in mm from the label's top-left corner. Not printed."""
+
+    vertical: list[Mm] = Field(default_factory=list)  # x positions
+    horizontal: list[Mm] = Field(default_factory=list)  # y positions
+
+
 class LabelDocument(Model):
     """One label design (ADR-0001)."""
 
@@ -228,6 +235,7 @@ class LabelDocument(Model):
     variables: list[Variable] = Field(default_factory=list)
     elements: list[Element] = Field(default_factory=list)
     assets: list[Asset] = Field(default_factory=list)
+    guides: Guides = Field(default_factory=Guides)
 
     def walk(self) -> Iterator[ElementBase]:
         """Yield every element, depth first, in stacking order."""
