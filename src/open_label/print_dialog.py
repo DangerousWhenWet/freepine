@@ -11,6 +11,7 @@ from typing import Any
 import skia
 from nicegui import run, ui
 
+from open_label.calibration_dialog import CalibrationDialog
 from open_label.document.model import LabelDocument, Media
 from open_label.media.library import describe
 from open_label.printing.check import Problem, preflight
@@ -108,6 +109,7 @@ class PrintDialog:
         fonts: FontLibrary,
         backend: Any,
         settings: PrintSettings | None = None,
+        profile_changed: Callable[[], None] = lambda: None,
     ) -> None:
         self.scene_for = scene_for
         self.record_count = record_count
@@ -123,6 +125,8 @@ class PrintDialog:
         self.blocked: str | None = None
         self.busy = False
         self.states: dict[str, Any] = {}
+        self.profile_changed = profile_changed
+        self.calibration = CalibrationDialog(backend, fonts, self._calibrated)
 
         with ui.dialog() as self.dialog, ui.card().classes("min-w-[620px]").mark("print"):
             with ui.row().classes("w-full items-center"):
@@ -138,6 +142,12 @@ class PrintDialog:
                 ui.button(icon="refresh", on_click=self.reload).props("flat round dense").tooltip(
                     "Look for printers again"
                 ).mark("print-reload")
+                self.calibrate = (
+                    ui.button("Calibrate", icon="straighten", on_click=self._open_calibration)
+                    .props("flat dense no-caps")
+                    .tooltip("Measure the printable area and offset of this printer")
+                    .mark("print-calibrate")
+                )
             self.media = ui.label().classes("text-sm").mark("print-media")
             with ui.row().classes("w-full items-center gap-4"):
                 self.records = (
@@ -202,6 +212,14 @@ class PrintDialog:
     def _choose(self, queue: str | None) -> None:
         self.queue = queue
         self.refresh()
+
+    def _open_calibration(self) -> None:
+        if self.queue is not None and not self.backend.unavailable:
+            self.calibration.open(self.queue, self.document().media)
+
+    def _calibrated(self) -> None:
+        self.refresh()
+        self.profile_changed()
 
     def _changed(self, _event: object = None) -> None:
         if self.dialog.value:  # only while open: open() refreshes anyway
@@ -325,6 +343,7 @@ class PrintDialog:
                 with ui.row().classes("items-center gap-1 no-wrap"):
                     ui.icon("warning", color="warning", size="xs")
                     ui.label(problem.message).classes("text-sm").mark("print-problem")
+        self.calibrate.set_enabled(self.queue is not None and not self.backend.unavailable)
         self.send.text = "Print anyway" if self.problems else "Print"
         self.send.set_enabled(self.blocked is None and not self.busy)
 

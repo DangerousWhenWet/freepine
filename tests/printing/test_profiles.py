@@ -63,8 +63,8 @@ def test_built_in_profiles_load_and_match_by_platform_model_and_driver():
     assert {p.platform for p in profiles} == {"linux", "windows"}
     linux = resolve(LINUX_D600, TAPE_24)
     assert linux.builtin and linux.builtin.platform == "linux"
-    assert (linux.offset_y, linux.margin_top, linux.margin_bottom) == (-3.7, 3.7, 3.3)
-    assert linux.printable(TAPE_24) == pytest.approx((0, 3.7, 70, 17.0))
+    assert (linux.offset_y, linux.margin_top, linux.margin_bottom) == (-3.7, 4.0, 3.5)
+    assert linux.printable(TAPE_24) == pytest.approx((0.5, 4.0, 69.5, 16.5))
     windows_profile = resolve(WINDOWS_D600, TAPE_24)
     assert windows_profile.builtin and windows_profile.builtin.platform == "windows"
     assert windows_profile.offset_y == 0
@@ -85,7 +85,7 @@ def test_layers_override_value_by_value(tmp_path):
     driver = ProfileValues(margin_left=0, margin_top=0, margin_right=0, margin_bottom=0)
     profile = resolve(LINUX_D600, TAPE_24, driver, store)
     assert profile.offset_y == -3.0 and profile.sources["offset_y"] == "user"
-    assert profile.margin_top == 3.7 and profile.sources["margin_top"] == "built-in"
+    assert profile.margin_top == 4.0 and profile.sources["margin_top"] == "built-in"
     assert profile.known
 
     builtins = [

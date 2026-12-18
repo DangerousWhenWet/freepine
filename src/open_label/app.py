@@ -983,6 +983,7 @@ class LabelView:
                 self.fonts,
                 self.print_backend,
                 self.print_settings,
+                self.redraw,
             )
             ui.button("Print", icon="print", on_click=self.print_dialog.open).props(flat).tooltip(
                 "Ctrl+P"
