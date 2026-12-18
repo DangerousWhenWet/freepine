@@ -166,6 +166,8 @@ async def test_app_writes_and_removes_the_copy(recovering, tmp_path):
         await until(copy.exists)
 
         user.find(marker="new").click()
+        await user.should_see(marker="new-dialog")
+        user.find(marker="new-create").click()
         await user.should_see("Save the changes")
         user.find(marker="unsaved-discard").click()
         await until(lambda: not copy.exists())

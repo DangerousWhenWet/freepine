@@ -121,6 +121,8 @@ async def test_unsaved_changes_cancel_and_discard(dialogs):
         await user.open("/")
         edit()
         user.find(marker="new").click()
+        await user.should_see(marker="new-dialog")
+        user.find(marker="new-create").click()
         await user.should_see("Save the changes to Untitled?")
         user.find(marker="unsaved-cancel").click()
         await user.should_not_see("Save the changes")
@@ -128,6 +130,8 @@ async def test_unsaved_changes_cancel_and_discard(dialogs):
         assert len(session().document.elements) == 1
 
         user.find(marker="new").click()
+        await user.should_see(marker="new-dialog")
+        user.find(marker="new-create").click()
         await user.should_see("Save the changes to Untitled?")
         user.find(marker="unsaved-discard").click()
         await user.should_not_see("Save the changes")

@@ -66,7 +66,7 @@ size of one label, which is the size of the design.
 | Key | Contents |
 | --- | --- |
 | `name` | Name of the media, for the user |
-| `library_id` | ID of the library entry this copy came from. Left out when none |
+| `library_id` | ID of the library entry this copy came from: `builtin:...` for built-in media, `user:...` for the user's own. Left out when none |
 | `kind` | `tape`, `roll` (die-cut or continuous) or `sheet` |
 | `width`, `height` | Label size. Tape: `height` is the tape width and `width` is the label length along the tape |
 | `corner_radius` | Corner radius of die-cut labels. At most half the smaller side |

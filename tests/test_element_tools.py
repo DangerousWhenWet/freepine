@@ -103,6 +103,8 @@ async def test_paste_into_a_new_document():
         select(user, "part-number-qr")
         user.find(marker="copy").click()
         user.find(marker="new").click()
+        await user.should_see(marker="new-dialog")
+        user.find(marker="new-create").click()
         await user.should_see("Untitled")
         user.find(marker="paste").click()
         (pasted,) = document().elements

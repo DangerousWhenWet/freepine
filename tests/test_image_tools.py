@@ -104,6 +104,8 @@ async def test_copy_image_to_another_document(dialogs, tmp_path):
         user.find(marker="label-canvas").trigger("select", {"ids": [image.id], "scope": None})
         user.find(marker="copy").click()
         user.find(marker="new").click()
+        await user.should_see(marker="new-dialog")
+        user.find(marker="new-create").click()
         await user.should_see("Save the changes")
         user.find(marker="unsaved-discard").click()
         await user.should_not_see("Save the changes")

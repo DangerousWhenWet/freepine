@@ -30,6 +30,8 @@ from open_label.editing.commands import (
     SetProperties,
 )
 from open_label.files import DocumentFiles, display_name
+from open_label.media.library import MediaLibrary, builtin_entries
+from open_label.media_dialog import NEW_MEDIA_ID, NewDialog
 from open_label.preview import PreviewDialog
 from open_label.print_dialog import PrintDialog
 from open_label.printing import jobs
@@ -42,7 +44,7 @@ from open_label.window_guard import UNSAVED_MARK, guard_window
 
 TITLE = "OpenLabel"
 WINDOW_SIZE = (1280, 800)
-NEW_MEDIA = Media(kind="roll", width=62.0, height=29.0)  # a common die-cut label
+NEW_MEDIA = next(e.media for e in builtin_entries() if e.id == NEW_MEDIA_ID)  # 62 x 29 mm roll
 NUDGE_MERGE_SECONDS = 1.5  # arrow-key moves closer together than this are one undo step
 
 ALIGN_ITEMS = (
@@ -193,6 +195,8 @@ class LabelView:
         self.redo_button: ui.button | None = None
         self.preview: PreviewDialog | None = None
         self.print_dialog: PrintDialog | None = None
+        self.new_dialog: NewDialog | None = None
+        self.library = MediaLibrary()
         self.print_backend = jobs.make_backend()
         self.client: Client | None = None
         self.selection: list[str] = []
@@ -455,7 +459,7 @@ class LabelView:
         if selection_needed and not self.selection:
             return
         result = handler()
-        if inspect.isawaitable(result):  # save, new, open: they may show a dialog
+        if inspect.isawaitable(result):  # save, open: they may show a dialog
             background_tasks.create(result, name=f"shortcut {action}")
 
     def zoom_in(self) -> None:
@@ -646,9 +650,14 @@ class LabelView:
             window.set_title(f"{display_name(self.session)} - {TITLE}")  # lets the close through
             window.destroy()
 
-    async def new(self) -> None:
+    def new(self) -> None:
+        """Choose the media of the new label first (NewDialog), then replace the document."""
+        if self.new_dialog is not None:
+            self.new_dialog.open()
+
+    async def create_new(self, media: Media) -> None:
         if await self.keep_changes_safe():
-            self.load(DocumentSession.new(NEW_MEDIA))
+            self.load(DocumentSession.new(media))
 
     async def open(self) -> None:
         if not await self.keep_changes_safe():
@@ -840,6 +849,7 @@ class LabelView:
             self.undo_button.tooltip("Undo (Ctrl+Z)").mark("undo")
             self.redo_button = ui.button(icon="redo", on_click=self.session_redo).props(flat)
             self.redo_button.tooltip("Redo (Ctrl+Shift+Z)").mark("redo")
+            self.new_dialog = NewDialog(lambda: self.library, self.create_new)
             self.preview = PreviewDialog(
                 self.scene,
                 lambda: self.record_count,
@@ -871,6 +881,7 @@ class LabelView:
                 lambda: self.last_scene,
                 self.fonts.families,
                 lambda: self.session.package.assets,
+                lambda: self.library,
             )
             self.properties.build()
 

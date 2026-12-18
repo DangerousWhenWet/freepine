@@ -1,0 +1,202 @@
+{
+ "version": 1,
+ "media": [
+  {
+   "id": "tape-3.5",
+   "name": "3.5 mm tape",
+   "kind": "tape",
+   "width": 50,
+   "height": 3.5
+  },
+  {
+   "id": "tape-6",
+   "name": "6 mm tape",
+   "kind": "tape",
+   "width": 50,
+   "height": 6
+  },
+  {
+   "id": "tape-9",
+   "name": "9 mm tape",
+   "kind": "tape",
+   "width": 50,
+   "height": 9
+  },
+  {
+   "id": "tape-12",
+   "name": "12 mm tape",
+   "kind": "tape",
+   "width": 50,
+   "height": 12
+  },
+  {
+   "id": "tape-18",
+   "name": "18 mm tape",
+   "kind": "tape",
+   "width": 50,
+   "height": 18
+  },
+  {
+   "id": "tape-24",
+   "name": "24 mm tape",
+   "kind": "tape",
+   "width": 50,
+   "height": 24
+  },
+  {
+   "id": "tape-36",
+   "name": "36 mm tape",
+   "kind": "tape",
+   "width": 50,
+   "height": 36
+  },
+  {
+   "id": "brother-dk-11209",
+   "name": "Brother DK-11209 small address, 62 x 29 mm",
+   "kind": "roll",
+   "width": 62,
+   "height": 29
+  },
+  {
+   "id": "brother-dk-11201",
+   "name": "Brother DK-11201 standard address, 90.3 x 29 mm",
+   "kind": "roll",
+   "width": 90.3,
+   "height": 29
+  },
+  {
+   "id": "brother-dk-11208",
+   "name": "Brother DK-11208 large address, 90.3 x 38 mm",
+   "kind": "roll",
+   "width": 90.3,
+   "height": 38
+  },
+  {
+   "id": "brother-dk-11204",
+   "name": "Brother DK-11204 multi-purpose, 54 x 17 mm",
+   "kind": "roll",
+   "width": 54,
+   "height": 17
+  },
+  {
+   "id": "brother-dk-11202",
+   "name": "Brother DK-11202 shipping, 100 x 62 mm",
+   "kind": "roll",
+   "width": 100,
+   "height": 62
+  },
+  {
+   "id": "dymo-30252",
+   "name": "Dymo 30252 address, 3-1/2 x 1-1/8 in",
+   "kind": "roll",
+   "width": 88.9,
+   "height": 28.575
+  },
+  {
+   "id": "dymo-30336",
+   "name": "Dymo 30336 multi-purpose, 2-1/8 x 1 in",
+   "kind": "roll",
+   "width": 53.975,
+   "height": 25.4
+  },
+  {
+   "id": "roll-4x6in",
+   "name": "Shipping roll, 4 x 6 in",
+   "kind": "roll",
+   "width": 101.6,
+   "height": 152.4
+  },
+  {
+   "id": "roll-2.25x1.25in",
+   "name": "Roll, 2-1/4 x 1-1/4 in",
+   "kind": "roll",
+   "width": 57.15,
+   "height": 31.75
+  },
+  {
+   "id": "avery-5160",
+   "name": "Avery 5160, 30 per Letter sheet, 2-5/8 x 1 in",
+   "kind": "sheet",
+   "width": 66.675,
+   "height": 25.4,
+   "columns": 3,
+   "rows": 10,
+   "page": {
+    "width": 215.9,
+    "height": 279.4
+   },
+   "margin_left": 4.762,
+   "margin_top": 12.7,
+   "pitch_x": 69.85,
+   "pitch_y": 25.4
+  },
+  {
+   "id": "avery-5163",
+   "name": "Avery 5163, 10 per Letter sheet, 4 x 2 in",
+   "kind": "sheet",
+   "width": 101.6,
+   "height": 50.8,
+   "columns": 2,
+   "rows": 5,
+   "page": {
+    "width": 215.9,
+    "height": 279.4
+   },
+   "margin_left": 3.969,
+   "margin_top": 12.7,
+   "pitch_x": 106.362,
+   "pitch_y": 50.8
+  },
+  {
+   "id": "avery-5167",
+   "name": "Avery 5167, 80 per Letter sheet, 1-3/4 x 1/2 in",
+   "kind": "sheet",
+   "width": 44.45,
+   "height": 12.7,
+   "columns": 4,
+   "rows": 20,
+   "page": {
+    "width": 215.9,
+    "height": 279.4
+   },
+   "margin_left": 7.62,
+   "margin_top": 12.7,
+   "pitch_x": 52.07,
+   "pitch_y": 12.7
+  },
+  {
+   "id": "avery-l7160",
+   "name": "Avery L7160, 21 per A4 sheet, 63.5 x 38.1 mm",
+   "kind": "sheet",
+   "width": 63.5,
+   "height": 38.1,
+   "columns": 3,
+   "rows": 7,
+   "page": {
+    "width": 210,
+    "height": 297
+   },
+   "margin_left": 7.25,
+   "margin_top": 15.15,
+   "pitch_x": 66.0,
+   "pitch_y": 38.1
+  },
+  {
+   "id": "avery-l7163",
+   "name": "Avery L7163, 14 per A4 sheet, 99.1 x 38.1 mm",
+   "kind": "sheet",
+   "width": 99.1,
+   "height": 38.1,
+   "columns": 2,
+   "rows": 7,
+   "page": {
+    "width": 210,
+    "height": 297
+   },
+   "margin_left": 4.65,
+   "margin_top": 15.15,
+   "pitch_x": 101.6,
+   "pitch_y": 38.1
+  }
+ ]
+}
