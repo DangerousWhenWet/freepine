@@ -13,12 +13,15 @@ from nicegui import app, ui
 from open_label.document import container
 from open_label.document.container import EXTENSION
 from open_label.document.serialize import DocumentError
+from open_label.render import images
 from open_label.session import DocumentSession
 
 FILE_TYPES = ("OpenLabel documents (*.olabel)",)
+IMAGE_TYPES = ("Images (*.png;*.jpg;*.jpeg;*.svg)",)
+IMAGE_ACCEPT = ".png,.jpg,.jpeg,.svg"
 
 # ask(kind, suggested file name) -> chosen path, or None when the user cancels
-Ask = Callable[[Literal["open", "save"], str], Awaitable[Path | None]]
+Ask = Callable[[Literal["open", "save", "image"], str], Awaitable[Path | None]]
 
 
 def display_name(session: DocumentSession) -> str:
@@ -37,6 +40,17 @@ class DocumentFiles:
         path = await self.ask("open", "")
         return DocumentSession.open(path) if path else None
 
+    async def pick_image(self) -> tuple[str, bytes] | None:
+        """Ask for an image file: its name and bytes, or None when the user cancels."""
+        path = await self.ask("image", "")
+        if path is None:
+            return None
+        if path.stat().st_size > images.MAX_IMAGE_BYTES:
+            raise images.ImageError(
+                f"The image is larger than {images.MAX_IMAGE_BYTES // 1024**2} MB."
+            )
+        return path.name, path.read_bytes()
+
     async def save(self, session: DocumentSession, save_as: bool = False) -> bool:
         """Save the session. Return False when the user cancels."""
         path = session.path
@@ -51,14 +65,15 @@ class DocumentFiles:
         return True
 
 
-async def native_ask(kind: Literal["open", "save"], suggested: str) -> Path | None:
+async def native_ask(kind: Literal["open", "save", "image"], suggested: str) -> Path | None:
     """The pywebview file dialog of the desktop window."""
     import webview
 
     window = app.native.main_window
     assert window is not None
-    dialog = webview.FileDialog.OPEN if kind == "open" else webview.FileDialog.SAVE
-    result = await window.create_file_dialog(dialog, save_filename=suggested, file_types=FILE_TYPES)
+    dialog = webview.FileDialog.SAVE if kind == "save" else webview.FileDialog.OPEN
+    types = IMAGE_TYPES if kind == "image" else FILE_TYPES
+    result = await window.create_file_dialog(dialog, save_filename=suggested, file_types=types)
     if not result:
         return None
     return Path(result[0] if isinstance(result, tuple | list) else result)
@@ -88,6 +103,26 @@ class BrowserFiles(DocumentFiles):
         with ui.dialog() as dialog, ui.card():
             ui.label("Open a document").classes("text-lg")
             ui.upload(on_upload=uploaded, auto_upload=True).props(f'accept="{EXTENSION}"')
+        dialog.on("hide", lambda: result.done() or result.set_result(None))
+        dialog.open()
+        return await result
+
+    async def pick_image(self) -> tuple[str, bytes] | None:
+        result: asyncio.Future[tuple[str, bytes] | None] = (
+            asyncio.get_running_loop().create_future()
+        )
+
+        async def uploaded(event) -> None:
+            if not result.done():
+                result.set_result((event.file.name, await event.file.read()))
+            dialog.close()
+
+        with ui.dialog() as dialog, ui.card():
+            ui.label("Add an image").classes("text-lg")
+            ui.label("PNG, JPEG or SVG").classes("text-xs text-grey-7")
+            ui.upload(
+                on_upload=uploaded, auto_upload=True, max_file_size=images.MAX_IMAGE_BYTES
+            ).props(f'accept="{IMAGE_ACCEPT}"')
         dialog.on("hide", lambda: result.done() or result.set_result(None))
         dialog.open()
         return await result

@@ -199,6 +199,18 @@ export default {
       }
       return p;
     },
+    loadImage(src) {
+      // One browser image per URL. The URL names the content, so it never changes.
+      this.images = this.images || new Map();
+      let img = this.images.get(src);
+      if (!img) {
+        img = new Image();
+        img.addEventListener("load", () => this.layer.draw());
+        img.src = src;
+        this.images.set(src, img);
+      }
+      return img;
+    },
     boxHit(w, h) {
       return function (ctx, shape) {
         ctx.beginPath();
@@ -215,6 +227,12 @@ export default {
         for (const c of n.children) node.add(this.build(c));
       } else if (n.type === "barcode") {
         node = this.barcode(n, common);
+      } else if (n.type === "image") {
+        node = n.error
+          ? new Konva.Rect({ ...common, width: n.w, height: n.h, fill: "#ffebee",
+            stroke: "#c62828", strokeWidth: 1, strokeScaleEnabled: false, dash: [4, 3] })
+          : new Konva.Image({ ...common, width: n.w, height: n.h, image: this.loadImage(n.src),
+            hitFunc: this.boxHit(n.w, n.h) });
       } else if (n.type === "shape") {
         node = new Konva.Shape({
           ...common,
@@ -654,6 +672,10 @@ export default {
       const resizable = nodes.length > 0 && nodes.every((n) => !fixed.includes(n.getAttr("kind")));
       this.tr.enabledAnchors(resizable ? ANCHORS : []);
       const oneLine = nodes.length === 1 && nodes[0].getAttr("kind") === "line";
+      // One image keeps its aspect ratio at the corners; Shift frees it. Sides stretch.
+      const oneImage = nodes.length === 1 && nodes[0].getAttr("kind") === "image";
+      this.tr.keepRatio(oneImage);
+      this.tr.shiftBehavior(oneImage ? "inverted" : "default");
       this.tr.nodes(oneLine ? [] : nodes);
       this.showLineHandles(oneLine ? nodes[0] : null);
       this.layer.draw(); // now: the hit canvas must have the new anchors and handles
@@ -819,7 +841,7 @@ export default {
         this.pending = false;
         const changes = this.selected.map((id) => this.nodes[id]).filter(Boolean).map((node) => {
           const change = { id: node.id(), x: node.x(), y: node.y(), rotation: node.rotation() };
-          if (["text", "shape"].includes(node.getAttr("kind"))) {
+          if (["text", "shape", "image"].includes(node.getAttr("kind"))) {
             change.width = node.width() * node.scaleX();
             change.height = node.height() * node.scaleY();
           } else if (node.getAttr("kind") === "group") {

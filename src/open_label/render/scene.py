@@ -15,6 +15,7 @@ from open_label.document.model import (
     BarcodeElement,
     ElementBase,
     GroupElement,
+    ImageElement,
     LabelDocument,
     LineElement,
     LiteralPart,
@@ -37,7 +38,7 @@ class Node:
     (quiet_zone * module, quiet_zone * module)."""
 
     id: str
-    kind: str  # "group", "text", "barcode", "shape" or "line"
+    kind: str  # "group", "text", "barcode", "shape", "line" or "image"
     x: float = 0.0
     y: float = 0.0
     rotation: float = 0.0
@@ -52,6 +53,14 @@ class Node:
     error: str | None = None  # why the element cannot be drawn; the editor shows it
     ops: list[Op] = field(default_factory=list)  # shapes and lines (geometry.py)
     end: tuple[float, float] | None = None  # a line's end point, local
+    image: ImageSource | None = None
+
+
+@dataclass(frozen=True)
+class ImageSource:
+    sha256: str
+    media_type: str
+    data: bytes = field(repr=False)
 
 
 @dataclass
@@ -115,6 +124,7 @@ def barcode_data(element: BarcodeElement, values: Mapping[str, Value]) -> str:
     return "".join(out)
 
 
+IMAGE_ROUTE = "/_openlabel/image"  # served by app.py from the open document's assets
 PLACEHOLDER_MODULES = 21  # size of a barcode that cannot be encoded, in modules
 
 
@@ -147,12 +157,38 @@ def _barcode(element: BarcodeElement, values: Mapping[str, Value], dpi: float | 
     return node
 
 
+def _image(element: ImageElement, document: LabelDocument, assets: Mapping[str, bytes]) -> Node:
+    node = Node(
+        id=element.id,
+        kind="image",
+        x=element.x,
+        y=element.y,
+        rotation=element.rotation,
+        width=element.width,
+        height=element.height,
+    )
+    entry = next((a for a in document.assets if a.sha256 == element.asset), None)
+    data = assets.get(element.asset)
+    if entry is None or data is None:
+        node.error = "The image data is missing."
+    else:
+        node.image = ImageSource(element.asset, entry.media_type, data)
+    return node
+
+
 def _node(
-    element: ElementBase, values: Mapping[str, Value], fonts: FontLibrary, dpi: float | None
+    element: ElementBase,
+    values: Mapping[str, Value],
+    fonts: FontLibrary,
+    dpi: float | None,
+    document: LabelDocument | None = None,
+    assets: Mapping[str, bytes] | None = None,
 ) -> Node | None:
     common = {"id": element.id, "x": element.x, "y": element.y, "rotation": element.rotation}
     if isinstance(element, GroupElement):
-        children = [n for c in element.children if (n := _node(c, values, fonts, dpi))]
+        children = [
+            n for c in element.children if (n := _node(c, values, fonts, dpi, document, assets))
+        ]
         return Node(kind="group", children=children, **common)
     if isinstance(element, BarcodeElement):
         return _barcode(element, values, dpi)
@@ -202,7 +238,9 @@ def _node(
             element.arrow_size,
         )
         return Node(kind="line", ops=ops, end=(element.dx, element.dy), **common)
-    return None  # images are not drawn yet
+    if isinstance(element, ImageElement) and document is not None:
+        return _image(element, document, assets or {})
+    return None
 
 
 def build_scene(
@@ -210,11 +248,16 @@ def build_scene(
     values: Mapping[str, Value] | None,
     fonts: FontLibrary,
     dpi: float | None = None,
+    assets: Mapping[str, bytes] | None = None,
 ) -> Scene:
-    """Build the scene for one record. With `dpi`, barcode modules snap to whole dots."""
+    """Build the scene for one record. With `dpi`, barcode modules snap to whole dots.
+
+    `assets` holds the bytes of the document's images by SHA-256 (DocumentPackage.assets).
+    """
     if values is None:
         values = provisional_values(document)
-    nodes = [n for e in document.elements if (n := _node(e, values, fonts, dpi))]
+    assets = assets or {}
+    nodes = [n for e in document.elements if (n := _node(e, values, fonts, dpi, document, assets))]
     return Scene(document.label.width, document.label.height, nodes)
 
 
@@ -246,6 +289,17 @@ def canvas_data(scene: Scene, fonts: FontLibrary) -> tuple[dict, dict[str, str]]
             data.update(w=node.width, h=node.height, ops=[op_data(op) for op in node.ops])
             if node.error:
                 data["error"] = node.error
+        elif node.kind == "image":
+            data.update(w=node.width, h=node.height)
+            if node.image is None:
+                data["error"] = node.error
+            elif node.image.media_type == "image/svg+xml":
+                # Skia draws SVG for the canvas too (images.canvas_png)
+                data["src"] = (
+                    f"{IMAGE_ROUTE}/{node.image.sha256}.png?w={node.width:g}&h={node.height:g}"
+                )
+            else:
+                data["src"] = f"{IMAGE_ROUTE}/{node.image.sha256}"
         elif node.kind == "line":
             assert node.end is not None
             data.update(dx=node.end[0], dy=node.end[1], ops=[op_data(op) for op in node.ops])

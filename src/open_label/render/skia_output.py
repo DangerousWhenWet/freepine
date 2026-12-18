@@ -11,6 +11,7 @@ from itertools import groupby
 import pypdf
 import skia
 
+from open_label.render import images
 from open_label.render.geometry import MITER_LIMIT, Command, Op
 from open_label.render.scene import Node, Scene
 from open_label.text.fonts import Face, FontLibrary
@@ -112,6 +113,17 @@ def _draw_node(canvas: skia.Canvas, node: Node, fonts: FontLibrary, antialias: b
         _draw_barcode(canvas, node, antialias)
     for op in node.ops:
         _draw_op(canvas, op, antialias)
+    if node.image is not None:
+        source = node.image
+        images.draw(
+            canvas,
+            source.sha256,
+            source.media_type,
+            source.data,
+            node.width,
+            node.height,
+            antialias,
+        )
     for child in node.children:
         _draw_node(canvas, child, fonts, antialias)
     canvas.restore()
