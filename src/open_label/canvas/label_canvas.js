@@ -11,6 +11,10 @@
 // top-left corner. Guides are dragged out of the rulers and back into them to remove them;
 // changes send a "guides" event. Moves and resizes snap to the label, other elements and
 // guides unless snapping is off or Alt is held. Zoom never changes the document.
+//
+// Shapes and lines come as draw operations from Python (render/geometry.py); Skia draws
+// the same operations for PDF. A single selected line shows handles on its end points
+// instead of the transformer box.
 import Konva from "konva-esm";
 
 const PAD = 24; // CSS px around the label
@@ -38,6 +42,61 @@ const SHORTCUTS = [
 // Brackets by position, so Shift (which turns "]" into "}") and other layouts work.
 const KEY_CODES = { BracketRight: "]", BracketLeft: "[" };
 const SNAP_LINE = "#e91e63";
+const HANDLE = 5; // CSS px, radius of a line end handle
+const LINE_HIT = 10; // CSS px, width of a line's click area
+
+// Trace path commands from geometry.py: ["M", x, y], ["L", x, y], ["C", ...6], ["Z"].
+function tracePath(c, commands) {
+  c.beginPath();
+  for (const cmd of commands) {
+    if (cmd[0] === "M") c.moveTo(cmd[1], cmd[2]);
+    else if (cmd[0] === "L") c.lineTo(cmd[1], cmd[2]);
+    else if (cmd[0] === "C") c.bezierCurveTo(cmd[1], cmd[2], cmd[3], cmd[4], cmd[5], cmd[6]);
+    else c.closePath();
+  }
+}
+
+// One draw operation, the same way skia_output._draw_op draws it.
+function drawOp(c, op) {
+  c.save();
+  if (op.clip) {
+    tracePath(c, op.clip);
+    c.clip();
+  }
+  if (op.path) {
+    tracePath(c, op.path);
+  } else if (op.segments) {
+    c.beginPath();
+    const s = op.segments;
+    for (let i = 0; i < s.length; i += 4) {
+      c.moveTo(s[i], s[i + 1]);
+      c.lineTo(s[i + 2], s[i + 3]);
+    }
+  } else {
+    c.beginPath();
+    const d = op.dots, r = op.radius;
+    for (let i = 0; i < d.length; i += 2) {
+      c.moveTo(d[i] + r, d[i + 1]);
+      c.arc(d[i], d[i + 1], r, 0, 2 * Math.PI);
+    }
+  }
+  c.globalAlpha = op.opacity ?? 1;
+  if (op.fill) {
+    c.fillStyle = op.fill;
+    c.fill();
+  }
+  if (op.stroke) {
+    c.strokeStyle = op.stroke;
+    c.lineWidth = op.width;
+    c.lineCap = op.cap;
+    c.lineJoin = op.join;
+    c.miterLimit = 10;
+    c.setLineDash(op.dash);
+    c.stroke();
+  }
+  c.restore();
+}
+
 const ANCHORS = ["top-left", "top-center", "top-right", "middle-right", "middle-left",
   "bottom-left", "bottom-center", "bottom-right"];
 
@@ -77,8 +136,11 @@ export default {
       ignoreStroke: true,
       rotationSnaps: [0, 90, 180, 270],
       rotationSnapTolerance: 4,
-      boundBoxFunc: (oldBox, newBox) =>
-        Math.abs(newBox.width) < MIN_BOX || Math.abs(newBox.height) < MIN_BOX ? oldBox : newBox,
+      boundBoxFunc: (oldBox, newBox) => {
+        if (Math.abs(newBox.width) < MIN_BOX || Math.abs(newBox.height) < MIN_BOX) return oldBox;
+        // Shift on one shape: equal width and height, so an ellipse becomes a circle.
+        return this.shiftKey && this.oneShape() ? this.square(newBox) : newBox;
+      },
       anchorDragBoundFunc: (oldPos, newPos) => this.snapAnchor(newPos),
     });
     this.tr.on("transformstart", () => this.collectTargets());
@@ -91,6 +153,7 @@ export default {
     this.$el.addEventListener("wheel", (ev) => this.onWheel(ev), { passive: false });
     this.trackAlt = (ev) => {
       this.altKey = ev.altKey;
+      this.shiftKey = ev.shiftKey;
     };
     this.onKey = (ev) => this.handleKey(ev);
     window.addEventListener("keydown", this.onKey);
@@ -152,6 +215,36 @@ export default {
         for (const c of n.children) node.add(this.build(c));
       } else if (n.type === "barcode") {
         node = this.barcode(n, common);
+      } else if (n.type === "shape") {
+        node = new Konva.Shape({
+          ...common,
+          width: n.w,
+          height: n.h,
+          sceneFunc(ctx) {
+            for (const op of n.ops) drawOp(ctx._context, op);
+          },
+          hitFunc: this.boxHit(n.w, n.h),
+        });
+      } else if (n.type === "line") {
+        node = new Konva.Shape({
+          ...common,
+          stroke: "black", // for the click area only; sceneFunc draws the line
+          strokeWidth: LINE_HIT,
+          strokeScaleEnabled: false,
+          sceneFunc(ctx) {
+            for (const op of n.ops) drawOp(ctx._context, op);
+          },
+          hitFunc(ctx, shape) {
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(n.dx, n.dy);
+            ctx.strokeShape(shape);
+          },
+        });
+        node.setAttr("end", { x: n.dx, y: n.dy });
+        node.getSelfRect = () => ({ x: Math.min(0, n.dx), y: Math.min(0, n.dy),
+          width: Math.abs(n.dx), height: Math.abs(n.dy) });
+        node.on("dragmove", () => this.placeLineHandles());
       } else {
         const glyphs = n.glyphs.map(([key, x, y, scale, color]) => [this.path(key), x, y, scale, color]);
         node = new Konva.Shape({
@@ -210,6 +303,7 @@ export default {
       this.tr.nodes([]);
       this.tr.remove();
       this.layer.destroyChildren();
+      this.lineHandles = this.linePreview = null; // destroyed with the layer's children
       this.nodes = {};
       const s = this.scene;
       if (!s) return;
@@ -253,6 +347,7 @@ export default {
     redrawView() {
       this.drawGuides();
       this.tr.forceUpdate();
+      this.placeLineHandles();
       // Draw now, not at the next frame: hit tests use the drawn hit canvas, and a click
       // right after a new scene must find the new shapes.
       this.layer.draw();
@@ -554,11 +649,14 @@ export default {
       this.selected = ids;
       const nodes = ids.map((id) => this.nodes[id]).filter(Boolean);
       // Barcodes keep their module size, so they only move and rotate. A group resize
-      // resizes its children in Python (ADR-0013).
-      const resizable = nodes.length > 0 && nodes.every((n) => n.getAttr("kind") !== "barcode");
+      // resizes its children in Python (ADR-0013). A line is changed at its end points.
+      const fixed = ["barcode", "line"];
+      const resizable = nodes.length > 0 && nodes.every((n) => !fixed.includes(n.getAttr("kind")));
       this.tr.enabledAnchors(resizable ? ANCHORS : []);
-      this.tr.nodes(nodes);
-      this.layer.batchDraw();
+      const oneLine = nodes.length === 1 && nodes[0].getAttr("kind") === "line";
+      this.tr.nodes(oneLine ? [] : nodes);
+      this.showLineHandles(oneLine ? nodes[0] : null);
+      this.layer.draw(); // now: the hit canvas must have the new anchors and handles
       if (emit && changed) this.$emit("select", { ids, scope: this.scopeId });
     },
     onDown(ev) {
@@ -579,6 +677,7 @@ export default {
         return;
       }
       if (ev.target.findAncestor((a) => a === this.tr)) return; // a transformer handle
+      if (ev.target.hasName("line-handle")) return;
       let n = this.scopeChild(ev.target);
       if (!n && this.scopeId && ev.target !== this.stage && ev.target !== this.paper) {
         // clicked an element outside the entered group: leave the group
@@ -610,6 +709,107 @@ export default {
       }
     },
 
+    // ---- shapes and lines
+    oneShape() {
+      const nodes = this.tr.nodes();
+      return nodes.length === 1 && nodes[0].getAttr("kind") === "shape";
+    },
+    square(box) {
+      // A box with equal sides. The corner or side opposite the dragged anchor stays, or
+      // the centre when Konva scales from the centre (Alt).
+      const name = this.tr.getActiveAnchor() || "";
+      const cos = Math.cos(box.rotation), sin = Math.sin(box.rotation);
+      const w = box.width, h = box.height;
+      let side, fx, fy; // fx, fy: the fixed point, as fractions of the box
+      if (/^(top|bottom)-(left|right)$/.test(name)) {
+        side = Math.max(w, h);
+        fx = name.endsWith("left") ? 1 : 0;
+        fy = name.startsWith("top") ? 1 : 0;
+      } else if (/center$/.test(name)) {
+        side = h;
+        fx = 0.5;
+        fy = name.startsWith("top") ? 1 : 0;
+      } else {
+        side = w;
+        fx = name === "middle-left" ? 1 : 0;
+        fy = 0.5;
+      }
+      if (this.altKey || this.tr.centeredScaling()) fx = fy = 0.5; // Konva scales from the centre
+      const at = (bx, by, fw, fh) => ({ x: bx + cos * fw - sin * fh, y: by + sin * fw + cos * fh });
+      const fixedPoint = at(box.x, box.y, w * fx, h * fy);
+      const origin = at(fixedPoint.x, fixedPoint.y, -side * fx, -side * fy);
+      return { ...box, x: origin.x, y: origin.y, width: side, height: side };
+    },
+    lineEnds(node) {
+      const t = node.getAbsoluteTransform();
+      const end = node.getAttr("end");
+      return [t.point({ x: 0, y: 0 }), t.point(end)];
+    },
+    showLineHandles(node) {
+      if (this.lineHandles) this.lineHandles.forEach((h) => h.destroy());
+      this.lineHandles = null;
+      if (this.linePreview) this.linePreview.destroy();
+      this.linePreview = null;
+      if (!node) return;
+      this.lineNode = node;
+      this.linePreview = new Konva.Line({ stroke: "#1e88e5", strokeWidth: 1, dash: [4, 3],
+        listening: false, visible: false });
+      this.lineHandles = [0, 1].map((index) => {
+        const handle = new Konva.Circle({ name: "line-handle", radius: HANDLE, fill: "white",
+          stroke: "#1e88e5", strokeWidth: 1.5, draggable: true });
+        handle.setAttr("index", index);
+        handle.dragBoundFunc((pos) => this.snapLineEnd(index, pos));
+        handle.on("dragstart", () => this.collectTargets());
+        handle.on("dragmove", () => {
+          const [a, b] = this.lineHandles.map((h) => h.absolutePosition());
+          this.linePreview.points([a.x, a.y, b.x, b.y]);
+          this.linePreview.visible(true);
+        });
+        handle.on("dragend", () => {
+          this.clearSnapLines();
+          this.lineEnded();
+        });
+        return handle;
+      });
+      this.layer.add(this.linePreview, ...this.lineHandles);
+      this.placeLineHandles();
+    },
+    placeLineHandles() {
+      if (!this.lineHandles) return;
+      const ends = this.lineEnds(this.lineNode);
+      this.lineHandles.forEach((h, i) => h.absolutePosition(ends[i]));
+    },
+    snapLineEnd(index, pos) {
+      // Shift keeps the line at a multiple of 45 degrees; otherwise the end snaps.
+      const other = this.lineHandles[1 - index].absolutePosition();
+      if (this.shiftKey) {
+        const dx = pos.x - other.x, dy = pos.y - other.y;
+        const step = Math.PI / 4;
+        const angle = Math.round(Math.atan2(dy, dx) / step) * step;
+        const length = Math.hypot(dx, dy);
+        this.showSnapLines(null, null);
+        return { x: other.x + Math.cos(angle) * length, y: other.y + Math.sin(angle) * length };
+      }
+      if (!this.snapping()) {
+        this.showSnapLines(null, null);
+        return pos;
+      }
+      const sx = this.nearest([pos.x], this.targets.xs);
+      const sy = this.nearest([pos.y], this.targets.ys);
+      this.showSnapLines(sx && sx.at, sy && sy.at);
+      return { x: pos.x + (sx ? sx.delta : 0), y: pos.y + (sy ? sy.delta : 0) };
+    },
+    lineEnded() {
+      // New end points in the parent's coordinates; the line keeps its rotation.
+      const node = this.lineNode;
+      const inverse = node.getParent().getAbsoluteTransform().copy().invert();
+      const [a, b] = this.lineHandles.map((h) => inverse.point(h.absolutePosition()));
+      const r = (node.rotation() * Math.PI) / 180;
+      const vx = b.x - a.x, vy = b.y - a.y;
+      const dx = vx * Math.cos(r) + vy * Math.sin(r), dy = -vx * Math.sin(r) + vy * Math.cos(r);
+      this.$emit("edit", { changes: [{ id: node.id(), x: a.x, y: a.y, dx, dy }] });
+    },
+
     // ---- gestures
     gestureEnd() {
       // Konva fires one end event per moved node; send one edit for the gesture.
@@ -619,7 +819,7 @@ export default {
         this.pending = false;
         const changes = this.selected.map((id) => this.nodes[id]).filter(Boolean).map((node) => {
           const change = { id: node.id(), x: node.x(), y: node.y(), rotation: node.rotation() };
-          if (node.getAttr("kind") === "text") {
+          if (["text", "shape"].includes(node.getAttr("kind"))) {
             change.width = node.width() * node.scaleX();
             change.height = node.height() * node.scaleY();
           } else if (node.getAttr("kind") === "group") {

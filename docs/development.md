@@ -110,7 +110,7 @@ To fix lint and format problems automatically:
 | `src/open_label/session.py` | An open document: file path, save, data refresh |
 | `src/open_label/text/` | Fonts (Skia) and text layout (HarfBuzz, UAX #14), in mm |
 | `src/open_label/barcode/` | Barcode encoding (zint) and module snapping to printer dots |
-| `src/open_label/render/` | The vector scene, canvas data, PDF and PNG output (Skia) |
+| `src/open_label/render/` | The vector scene, shape geometry, canvas data, PDF and PNG output (Skia) |
 | `src/open_label/files.py` | Open and save: native dialogs, or upload and download in a browser |
 | `src/open_label/recovery.py` | Crash recovery copies in the app data folder |
 | `src/open_label/window_guard.py` | Runs in the desktop window process. Cancels a window close while there are unsaved changes, so the app can ask first. Closes the window when the app process ends |

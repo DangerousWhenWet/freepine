@@ -8,11 +8,14 @@ from dataclasses import dataclass, field
 from open_label.document.model import (
     BarcodeElement,
     ElementBase,
+    Fill,
     GroupElement,
     ImageElement,
     LabelDocument,
+    LineElement,
     LiteralPart,
     LiteralRun,
+    ShapeElement,
     TextElement,
     Variable,
     VariablePart,
@@ -62,6 +65,35 @@ def new_barcode(document: LabelDocument, symbology: str) -> BarcodeElement:
         y=round(max((label.height - size) / 2, 0), 2),
         module_size=module,
         data=[LiteralPart(text=NEW_BARCODE_DATA)],
+    )
+
+
+SHAPES = ("rectangle", "rounded", "ellipse", "polygon", "line", "arrow")
+
+
+def new_shape(document: LabelDocument, kind: str) -> ShapeElement | LineElement:
+    """A shape or line in the middle of the label. `kind` is one of SHAPES."""
+    label = document.label
+    if kind in ("line", "arrow"):
+        length = round(min(20.0, label.width * 0.5), 2)
+        return LineElement(
+            x=round((label.width - length) / 2, 2),
+            y=round(label.height / 2, 2),
+            dx=length,
+            dy=0.0,
+            end_arrow=kind == "arrow",
+            arrow_size=round(min(2.0, length / 4), 2),
+        )
+    side = round(min(12.0, label.width * 0.4, label.height * 0.6), 2)
+    width = round(side * 1.5, 2) if kind in ("rectangle", "rounded") else side
+    return ShapeElement(
+        shape="rectangle" if kind == "rounded" else kind,
+        x=round((label.width - width) / 2, 2),
+        y=round((label.height - side) / 2, 2),
+        width=width,
+        height=side,
+        corner_radius=round(side / 5, 2) if kind == "rounded" else 0.0,
+        fill=Fill(kind="none"),
     )
 
 
@@ -262,9 +294,10 @@ def resize_group(
 ) -> list[Command]:
     """Commands that resize a group's children instead of scaling the group (ADR-0013).
 
-    Child positions scale. Text and image boxes get new sizes; a rotated child keeps its
-    rotation and gets the box that fits the scaled area. Barcodes keep their module size,
-    and text keeps its font size. A child group passes the scale on along its own axes.
+    Child positions scale. Text, image and shape boxes get new sizes; a rotated child keeps
+    its rotation and gets the box that fits the scaled area. A line's end moves the same
+    way. Barcodes keep their module size, and text keeps its font size. A child group passes
+    the scale on along its own axes.
     """
     item = document.find(group_id)
     if not isinstance(item, GroupElement):
@@ -281,9 +314,12 @@ def resize_group(
             along_x = math.hypot(sx * cos, sy * sin)
             along_y = math.hypot(sx * sin, sy * cos)
             changes: dict = {"x": round(child.x * sx, 4), "y": round(child.y * sy, 4)}
-            if isinstance(child, TextElement | ImageElement):
+            if isinstance(child, TextElement | ImageElement | ShapeElement):
                 changes["width"] = round(child.width * along_x, 4)
                 changes["height"] = round(child.height * along_y, 4)
+            elif isinstance(child, LineElement):
+                changes["dx"] = round(child.dx * along_x, 4)
+                changes["dy"] = round(child.dy * along_y, 4)
             commands.append(SetProperties.build(document, child.id, "Resize", **changes))
             if isinstance(child, GroupElement):
                 visit(child, along_x, along_y)

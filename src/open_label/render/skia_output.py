@@ -11,6 +11,7 @@ from itertools import groupby
 import pypdf
 import skia
 
+from open_label.render.geometry import MITER_LIMIT, Command, Op
 from open_label.render.scene import Node, Scene
 from open_label.text.fonts import Face, FontLibrary
 from open_label.text.layout import PT_TO_MM
@@ -22,6 +23,62 @@ MM_TO_PT = 72 / 25.4
 def _color(hex_color: str) -> int:
     value = int(hex_color[1:], 16)
     return skia.Color((value >> 16) & 255, (value >> 8) & 255, value & 255)
+
+
+def _with_opacity(hex_color: str, opacity: float) -> int:
+    return skia.ColorSetA(_color(hex_color), round(opacity * 255))
+
+
+def _path(commands: list[Command]) -> skia.Path:
+    path = skia.Path()
+    for command in commands:
+        kind = command[0]
+        if kind == "M":
+            path.moveTo(command[1], command[2])
+        elif kind == "L":
+            path.lineTo(command[1], command[2])
+        elif kind == "C":
+            path.cubicTo(*command[1:7])
+        else:
+            path.close()
+    return path
+
+
+def _draw_op(canvas: skia.Canvas, op: Op, antialias: bool) -> None:
+    """One operation from geometry.py, the same way the editor canvas draws it."""
+    if op.path is not None:
+        path = _path(op.path)
+    elif op.segments is not None:
+        path = skia.Path()
+        s = op.segments
+        for i in range(0, len(s), 4):
+            path.moveTo(s[i], s[i + 1])
+            path.lineTo(s[i + 2], s[i + 3])
+    else:
+        assert op.dots is not None
+        path = skia.Path()
+        for i in range(0, len(op.dots), 2):
+            path.addCircle(op.dots[i], op.dots[i + 1], op.radius)
+    canvas.save()
+    if op.clip is not None:
+        canvas.clipPath(_path(op.clip), doAntiAlias=antialias)
+    if op.fill is not None:
+        paint = skia.Paint(Color=_with_opacity(op.fill, op.opacity), AntiAlias=antialias)
+        canvas.drawPath(path, paint)
+    if op.stroke is not None:
+        paint = skia.Paint(
+            Color=_with_opacity(op.stroke, op.opacity),
+            AntiAlias=antialias,
+            Style=skia.Paint.kStroke_Style,
+            StrokeWidth=op.width,
+            StrokeCap=skia.Paint.kRound_Cap if op.cap == "round" else skia.Paint.kButt_Cap,
+            StrokeJoin=skia.Paint.kRound_Join if op.join == "round" else skia.Paint.kMiter_Join,
+            StrokeMiter=MITER_LIMIT,
+        )
+        if op.dash:
+            paint.setPathEffect(skia.DashPathEffect.Make(op.dash, 0))
+        canvas.drawPath(path, paint)
+    canvas.restore()
 
 
 def _font(face: Face, size_pt: float, antialias: bool) -> skia.Font:
@@ -53,6 +110,8 @@ def _draw_node(canvas: skia.Canvas, node: Node, fonts: FontLibrary, antialias: b
             canvas.drawTextBlob(builder.make(), 0, 0, paint)
     if node.symbol is not None:
         _draw_barcode(canvas, node, antialias)
+    for op in node.ops:
+        _draw_op(canvas, op, antialias)
     for child in node.children:
         _draw_node(canvas, child, fonts, antialias)
     canvas.restore()

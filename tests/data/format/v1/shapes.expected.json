@@ -1,0 +1,170 @@
+{
+  "format": "open-label",
+  "format_version": 1,
+  "label": {
+    "width": 50.0,
+    "height": 30.0
+  },
+  "sources": [],
+  "variables": [],
+  "elements": [
+    {
+      "type": "shape",
+      "id": "frame",
+      "name": "Frame",
+      "x": 1.0,
+      "y": 1.0,
+      "rotation": 0.0,
+      "shape": "rectangle",
+      "width": 48.0,
+      "height": 28.0,
+      "corner_radius": 2.0,
+      "sides": 6,
+      "fill": {
+        "kind": "none",
+        "color": "#000000",
+        "opacity": 1.0,
+        "hatch": {
+          "pattern": "lines",
+          "angle": 45.0,
+          "spacing": 1.0,
+          "width": 0.2
+        }
+      },
+      "stroke": {
+        "width": 0.5,
+        "color": "#000000",
+        "opacity": 1.0,
+        "pattern": "dashed"
+      }
+    },
+    {
+      "type": "shape",
+      "id": "badge",
+      "x": 4.0,
+      "y": 4.0,
+      "rotation": 0.0,
+      "shape": "ellipse",
+      "width": 10.0,
+      "height": 10.0,
+      "corner_radius": 0.0,
+      "sides": 6,
+      "fill": {
+        "kind": "solid",
+        "color": "#c62828",
+        "opacity": 0.5,
+        "hatch": {
+          "pattern": "lines",
+          "angle": 45.0,
+          "spacing": 1.0,
+          "width": 0.2
+        }
+      },
+      "stroke": {
+        "width": 0.0,
+        "color": "#000000",
+        "opacity": 1.0,
+        "pattern": "solid"
+      }
+    },
+    {
+      "type": "shape",
+      "id": "hex",
+      "x": 17.0,
+      "y": 4.0,
+      "rotation": 0.0,
+      "shape": "polygon",
+      "width": 11.0,
+      "height": 10.0,
+      "corner_radius": 0.0,
+      "sides": 6,
+      "fill": {
+        "kind": "hatch",
+        "color": "#000000",
+        "opacity": 1.0,
+        "hatch": {
+          "pattern": "cross",
+          "angle": 30.0,
+          "spacing": 1.2,
+          "width": 0.15
+        }
+      },
+      "stroke": {
+        "width": 0.8,
+        "color": "#1565c0",
+        "opacity": 0.75,
+        "pattern": "solid"
+      }
+    },
+    {
+      "type": "shape",
+      "id": "dots",
+      "x": 31.0,
+      "y": 4.0,
+      "rotation": 0.0,
+      "shape": "rectangle",
+      "width": 14.0,
+      "height": 10.0,
+      "corner_radius": 0.0,
+      "sides": 6,
+      "fill": {
+        "kind": "hatch",
+        "color": "#000000",
+        "opacity": 1.0,
+        "hatch": {
+          "pattern": "dots",
+          "angle": 45.0,
+          "spacing": 1.0,
+          "width": 0.4
+        }
+      },
+      "stroke": {
+        "width": 0.3,
+        "color": "#000000",
+        "opacity": 1.0,
+        "pattern": "dotted"
+      }
+    },
+    {
+      "type": "line",
+      "id": "rule",
+      "x": 4.0,
+      "y": 18.0,
+      "rotation": 0.0,
+      "dx": 41.0,
+      "dy": 0.0,
+      "stroke": {
+        "width": 0.25,
+        "color": "#000000",
+        "opacity": 1.0,
+        "pattern": "solid"
+      },
+      "start_arrow": false,
+      "end_arrow": false,
+      "arrow_size": 2.0
+    },
+    {
+      "type": "line",
+      "id": "pointer",
+      "x": 6.0,
+      "y": 25.0,
+      "rotation": 0.0,
+      "dx": 20.0,
+      "dy": -3.0,
+      "stroke": {
+        "width": 0.4,
+        "color": "#000000",
+        "opacity": 1.0,
+        "pattern": "solid"
+      },
+      "start_arrow": true,
+      "end_arrow": true,
+      "arrow_size": 1.5
+    }
+  ],
+  "assets": [],
+  "guides": {
+    "vertical": [],
+    "horizontal": []
+  }
+}

@@ -63,7 +63,17 @@ CANVAS_FIELDS = {
     "rotation": "Rotate",
     "width": "Resize",
     "height": "Resize",
+    "dx": "Resize",
+    "dy": "Resize",
 }
+SHAPE_ITEMS = (
+    ("rectangle", "crop_square", "Rectangle"),
+    ("rounded", "rounded_corner", "Rounded rectangle"),
+    ("ellipse", "circle", "Ellipse"),
+    ("polygon", "hexagon", "Polygon"),
+    ("line", "horizontal_rule", "Line"),
+    ("arrow", "arrow_right_alt", "Arrow"),
+)
 
 _clip: elements.Clip | None = None  # copied elements, shared by all windows
 _document_path: Path | None = None
@@ -295,6 +305,11 @@ class LabelView:
         self._run(
             lambda: (InsertElement(element, self._parent(), label="Add barcode"), [element.id])
         )
+
+    def add_shape(self, kind: str) -> None:
+        element = elements.new_shape(self.session.document, kind)
+        label = "Add line" if kind in ("line", "arrow") else "Add shape"
+        self._run(lambda: (InsertElement(element, self._parent(), label=label), [element.id]))
 
     def delete_selection(self) -> None:
         self._run(lambda: (elements.delete(self.session.document, self.selection), []))
@@ -691,6 +706,12 @@ class LabelView:
             tool("text_fields", "Add text", self.add_text, "add-text")
             tool("qr_code_2", "Add QR Code", lambda: self.add_barcode("qr"), "add-qr")
             tool("grid_on", "Add Data Matrix", lambda: self.add_barcode("datamatrix"), "add-dm")
+            with (
+                tool("category", "Add shape", lambda: None, "add-shape"),
+                ui.menu().props("auto-close"),
+            ):
+                for kind, icon, text in SHAPE_ITEMS:
+                    self.menu_entry(text, icon, lambda k=kind: self.add_shape(k), f"add-{kind}")
             ui.separator().props("vertical")
             self.selection_tools = [
                 tool("library_add", "Duplicate (Ctrl+D)", self.duplicate_selection, "duplicate"),

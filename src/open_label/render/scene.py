@@ -16,14 +16,17 @@ from open_label.document.model import (
     ElementBase,
     GroupElement,
     LabelDocument,
+    LineElement,
     LiteralPart,
     LiteralRun,
+    ShapeElement,
     StyleOverride,
     TextElement,
     TextStyle,
     VariablePart,
     VariableRun,
 )
+from open_label.render.geometry import GeometryError, Op, line_ops, shape_ops
 from open_label.text.fonts import OUTLINE_EM, FontLibrary
 from open_label.text.layout import PT_TO_MM, Span, Style, TextLayout, layout
 
@@ -34,7 +37,7 @@ class Node:
     (quiet_zone * module, quiet_zone * module)."""
 
     id: str
-    kind: str  # "group", "text" or "barcode"
+    kind: str  # "group", "text", "barcode", "shape" or "line"
     x: float = 0.0
     y: float = 0.0
     rotation: float = 0.0
@@ -46,7 +49,9 @@ class Node:
     module: float = 0.0  # mm, after snapping to printer dots
     quiet_zone: int = 0  # modules
     data: str = ""
-    error: str | None = None  # why the barcode cannot be drawn; the editor shows it
+    error: str | None = None  # why the element cannot be drawn; the editor shows it
+    ops: list[Op] = field(default_factory=list)  # shapes and lines (geometry.py)
+    end: tuple[float, float] | None = None  # a line's end point, local
 
 
 @dataclass
@@ -163,6 +168,40 @@ def _node(
             base=_style(element.style, None),
         )
         return Node(kind="text", width=element.width, height=element.height, text=result, **common)
+    if isinstance(element, ShapeElement):
+        node = Node(kind="shape", width=element.width, height=element.height, **common)
+        try:
+            node.ops = shape_ops(
+                element.shape,
+                element.width,
+                element.height,
+                element.fill,
+                element.stroke,
+                corner_radius=element.corner_radius,
+                sides=element.sides,
+            )
+        except GeometryError as error:
+            node.error = str(error)
+            node.ops = shape_ops(
+                element.shape,
+                element.width,
+                element.height,
+                element.fill.model_copy(update={"kind": "none"}),
+                element.stroke,
+                corner_radius=element.corner_radius,
+                sides=element.sides,
+            )
+        return node
+    if isinstance(element, LineElement):
+        ops = line_ops(
+            element.dx,
+            element.dy,
+            element.stroke,
+            element.start_arrow,
+            element.end_arrow,
+            element.arrow_size,
+        )
+        return Node(kind="line", ops=ops, end=(element.dx, element.dy), **common)
     return None  # images are not drawn yet
 
 
@@ -203,6 +242,13 @@ def canvas_data(scene: Scene, fonts: FontLibrary) -> tuple[dict, dict[str, str]]
                 data["runs"] = node.symbol.runs()
             else:
                 data["error"] = node.error
+        elif node.kind == "shape":
+            data.update(w=node.width, h=node.height, ops=[op_data(op) for op in node.ops])
+            if node.error:
+                data["error"] = node.error
+        elif node.kind == "line":
+            assert node.end is not None
+            data.update(dx=node.end[0], dy=node.end[1], ops=[op_data(op) for op in node.ops])
         elif node.text is not None:
             glyphs = []
             for g in node.text.glyphs:
@@ -217,3 +263,29 @@ def canvas_data(scene: Scene, fonts: FontLibrary) -> tuple[dict, dict[str, str]]
 
     data = {"w": scene.width, "h": scene.height, "nodes": [convert(n) for n in scene.nodes]}
     return data, {k: v for k, v in outlines.items() if v}
+
+
+def _rounded(values) -> list:
+    return [round(v, 5) if isinstance(v, float) else v for v in values]
+
+
+def op_data(op: Op) -> dict:
+    """A drawing operation as JSON-ready data for the canvas. Defaults are left out."""
+    data: dict = {}
+    if op.path is not None:
+        data["path"] = [_rounded(command) for command in op.path]
+    if op.segments is not None:
+        data["segments"] = _rounded(op.segments)
+    if op.dots is not None:
+        data["dots"] = _rounded(op.dots)
+        data["radius"] = op.radius
+    if op.clip is not None:
+        data["clip"] = [_rounded(command) for command in op.clip]
+    for name in ("fill", "stroke"):
+        if getattr(op, name) is not None:
+            data[name] = getattr(op, name)
+    if op.stroke is not None:
+        data.update(width=op.width, cap=op.cap, join=op.join, dash=op.dash)
+    if op.opacity != 1:
+        data["opacity"] = op.opacity
+    return data

@@ -58,11 +58,20 @@ the group.
 | `text` | `width`, `height`, `style` (`family`, `size`, `weight`, `italic`, `color`), `align`, `vertical_align`, `wrap`, `runs` |
 | `barcode` | `symbology` (`qr` or `datamatrix`), `data`, `module_size`, `quiet_zone` (in modules, default 4), `error_correction` (QR: `L`, `M`, `Q` or `H`, default `M`), `allow_rectangle` (Data Matrix, default `false`) |
 | `image` | `width`, `height`, `asset` (SHA-256 of an entry in `assets`) |
+| `shape` | `shape` (`rectangle`, `ellipse` or `polygon`), `width`, `height`, `corner_radius` (rectangle), `sides` (polygon, 3 to 12), `fill`, `stroke` |
+| `line` | `dx`, `dy` (the end point, relative to `x`, `y` before rotation), `stroke`, `start_arrow`, `end_arrow`, `arrow_size` |
 | `group` | `children` |
 
 A text run is `{"type": "literal", "text": ...}` or `{"type": "variable", "variable": <id>}`.
 A run can have a `style` with the keys it changes. Barcode `data` uses the same two part
 types, without `style`. A barcode's `x` and `y` are the top-left corner of its quiet zone.
+
+A shape's `fill` has `kind` (`none`, `solid` or `hatch`), `color`, `opacity` (0 to 1) and
+`hatch`: `pattern` (`lines`, `cross` or `dots`), `angle`, `spacing` and `width` (line
+width or dot diameter). A `stroke` has `width` (0: no outline), `color`, `opacity` and
+`pattern` (`solid`, `dashed` or `dotted`). A shape's stroke lies inside its `width` and
+`height`. A line's stroke is centred on the line. An arrowhead is `arrow_size` long and as
+wide.
 
 ### Canonical form
 

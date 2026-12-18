@@ -55,6 +55,8 @@ def box(node: Node) -> Box | None:
             return None
         corners = [(b.left, b.top) for b in inner] + [(b.right, b.bottom) for b in inner]
         corners += [(b.left, b.bottom) for b in inner] + [(b.right, b.top) for b in inner]
+    elif node.end is not None:  # a line: its end points
+        corners = [(0, 0), node.end]
     else:
         corners = [(0, 0), (node.width, 0), (0, node.height), (node.width, node.height)]
     points = [_transform(x, y, node) for x, y in corners]
