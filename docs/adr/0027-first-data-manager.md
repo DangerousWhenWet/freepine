@@ -42,6 +42,9 @@ A field can have one format. The formats are fixed:
 
 - **Print date** and **Print time** are fields that every label can use. Their value
   is the time when the job is made. The editor shows the current time.
+- They are added from **+ Field** like other fields, also without a source, and are
+  stored as fields with `clock`. A print date can have a date preset. A print time is
+  `HH:MM`. All labels of one job get the same time.
 
 ### Not in the first version
 

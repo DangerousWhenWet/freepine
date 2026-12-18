@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from open_label.data import csv_source, paths
 from open_label.data.csv_source import SourceUnavailable, Table
-from open_label.data.formats import apply
+from open_label.data.formats import apply, clock_text
 from open_label.document.model import CsvSource, LabelDocument
 
 
@@ -75,10 +76,15 @@ class DataSet:
         state = self.sources.get(source_id)
         return len(state.table.rows) if state and state.table else 0
 
-    def values(self, record: int = 0) -> dict[str, Value]:
-        """Return the value of every variable for one record (row index) of its source."""
+    def values(self, record: int = 0, now: datetime | None = None) -> dict[str, Value]:
+        """Return the value of every variable for one record (row index) of its source.
+        Print date and time fields use `now`, or the current time."""
         result: dict[str, Value] = {}
         for variable in self.document.variables:
+            if variable.clock is not None:
+                moment = now or datetime.now()
+                result[variable.id] = Value(clock_text(variable.clock, variable.format, moment))
+                continue
             if variable.counter is not None:  # the number record `record` would get
                 counter = variable.counter
                 result[variable.id] = Value(counter.text(counter.next + record * counter.step))

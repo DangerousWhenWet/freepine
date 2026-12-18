@@ -17,7 +17,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 FORMAT = "open-label"
-FORMAT_VERSION = 4
+FORMAT_VERSION = 5
 
 Mm = Annotated[float, Field(allow_inf_nan=False)]
 PositiveMm = Annotated[float, Field(gt=0, allow_inf_nan=False)]
@@ -121,6 +121,7 @@ class Variable(Model):
     provisional: str = ""
     counter: Counter | None = None
     format: ValueFormat | None = None  # not for counters: they have `digits`
+    clock: Literal["date", "time"] | None = None  # the time the job is made (ADR-0027)
 
     @model_validator(mode="after")
     def _column_needs_source(self) -> Variable:
@@ -130,6 +131,13 @@ class Variable(Model):
             raise ValueError("a counter has no source")
         if self.counter is not None and self.format is not None:
             raise ValueError("a counter has no format")
+        if self.clock is not None:
+            if self.source is not None or self.counter is not None:
+                raise ValueError("a print date or time has no source and is not a counter")
+            if self.format is not None and not (
+                self.clock == "date" and isinstance(self.format, DateFormat)
+            ):
+                raise ValueError("only a print date has a format, and only a date format")
         return self
 
 
@@ -411,7 +419,7 @@ class LabelDocument(Model):
     """One label design (ADR-0001)."""
 
     format: Literal["open-label"] = FORMAT
-    format_version: Literal[4] = FORMAT_VERSION
+    format_version: Literal[5] = FORMAT_VERSION
     media: Media
     sources: list[Source] = Field(default_factory=list)
     variables: list[Variable] = Field(default_factory=list)

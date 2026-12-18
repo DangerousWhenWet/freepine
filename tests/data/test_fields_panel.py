@@ -84,13 +84,15 @@ async def test_a_used_field_says_where_it_is_used(part_label):
         assert text == "Used by a text", text
 
 
-async def test_add_field_needs_a_source():
+async def test_without_a_source_add_field_offers_print_date_and_time():
     app.set_document(None)
     try:
         async with user_simulation(root=app.root) as user:
             await user.open("/")
             user.find(marker="tab-data").click()
             await user.should_see("No field.")
-            assert widget(user, "add-field").enabled is False
+            user.find(marker="add-field").click()
+            assert user.find(marker="add-field-date").elements
+            assert user.find(marker="add-field-time").elements
     finally:
         app.set_document(None)
