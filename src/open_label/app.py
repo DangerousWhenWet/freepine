@@ -10,7 +10,7 @@ import os
 import re
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from fastapi import Response
@@ -18,6 +18,7 @@ from nicegui import Client, app, background_tasks, context, ui
 
 from open_label import __version__, files, recovery
 from open_label.canvas import LabelCanvas
+from open_label.data.dataset import Value
 from open_label.document.model import Asset, GroupElement, Media
 from open_label.editing import arrange, elements
 from open_label.editing.commands import (
@@ -231,9 +232,12 @@ class LabelView:
         sources = self.session.document.sources
         return self.session.data.record_count(sources[0].id) if sources else 0
 
-    def scene(self, record: int, dpi: float | None = None) -> Scene:
-        """The scene of one record. With `dpi`, barcode modules snap to printer dots."""
-        values = self.session.data.values(record)
+    def scene(
+        self, record: int, dpi: float | None = None, overrides: Mapping[str, Value] | None = None
+    ) -> Scene:
+        """The scene of one record. With `dpi`, barcode modules snap to printer dots.
+        `overrides` replaces values, for example the counter numbers of a print job."""
+        values = {**self.session.data.values(record), **(overrides or {})}
         return build_scene(
             self.session.document, values, self.fonts, dpi, self.session.package.assets
         )
@@ -265,7 +269,22 @@ class LabelView:
         self.footer_messages.refresh()
         self.history_changed()
 
+    def counters_printed(self, advanced: dict[str, int]) -> None:
+        """A job with counters was accepted: keep the new next values (ADR-0026)."""
+        try:
+            self.session.counters_printed(advanced)
+        except (OSError, ValueError) as error:
+            ui.notify(f"The counter cannot be stored in the file: {error}", type="warning")
+        self.redraw()
+        if self.properties is not None:
+            self.properties.refresh()
+
     def history_changed(self) -> None:
+        for name, floor in self.session.keep_counters():
+            ui.notify(
+                f'The next number of "{name}" stays at {floor}: lower numbers were printed. '
+                "To print numbers again, set the first number in the print dialog."
+            )
         present = [i for i in self.selection if self.session.document.find(i) is not None]
         if present != self.selection:  # undo removed a selected element
             self.selection = present
@@ -992,6 +1011,8 @@ class LabelView:
                 self.print_settings,
                 self.redraw,
                 lambda record: self.session.data.values(record),
+                self.counters_printed,
+                lambda: self.session.path is not None,
             )
             ui.button("Print", icon="print", on_click=self.print_dialog.open).props(flat).tooltip(
                 "Ctrl+P"

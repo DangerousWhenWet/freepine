@@ -25,6 +25,7 @@ class DocumentSession:
         self.data.refresh()
         self.history = History(package.document)
         self.left_out: list[embedding.Candidate] = []  # fonts not included at the last save
+        self.counter_floor: dict[str, int] = {}  # next values reached by printing (ADR-0026)
         embedding.register(package, default_library())
 
     @classmethod
@@ -56,6 +57,37 @@ class DocumentSession:
 
     def refresh(self) -> None:
         self.data.refresh()
+
+    def counters_printed(self, advanced: dict[str, int]) -> None:
+        """A job was accepted: move each counter's next value forward, here and in the
+        file on disk. Nothing else in the file changes, so other edits stay unsaved."""
+        for variable in self.document.variables:
+            if variable.counter is not None and variable.id in advanced:
+                value = max(variable.counter.next, advanced[variable.id])
+                variable.counter.next = value
+                self.counter_floor[variable.id] = value
+        if self.path is None or not self.path.exists():
+            return
+        stored = container.load(self.path)
+        changed = False
+        for variable in stored.document.variables:
+            if variable.counter is not None and variable.id in advanced:
+                value = max(variable.counter.next, advanced[variable.id])
+                changed = changed or value != variable.counter.next
+                variable.counter.next = value
+        if changed:
+            container.save(stored, self.path)
+
+    def keep_counters(self) -> list[tuple[str, int]]:
+        """Undo or an edit cannot move a next value below what printing reached. Return
+        (field name, next value) of each counter that was moved back up."""
+        kept = []
+        for variable in self.document.variables:
+            floor = self.counter_floor.get(variable.id)
+            if variable.counter is not None and floor is not None and variable.counter.next < floor:
+                variable.counter.next = floor
+                kept.append((variable.name, floor))
+        return kept
 
     def link_csv(self, file: str | os.PathLike, name: str | None = None) -> CsvSource:
         """Add a CSV file as a source, with detected encoding and delimiter, and read it."""
