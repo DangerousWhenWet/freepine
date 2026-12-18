@@ -6,8 +6,36 @@ import sys
 from open_label import __version__
 
 
+def _dump(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="open-label dump",
+        description="Print document.json and the asset list of a .olabel file (for git diff).",
+    )
+    parser.add_argument("file", help="the .olabel file")
+    args = parser.parse_args(argv)
+
+    from open_label.document.dump import dump
+    from open_label.document.serialize import DocumentError
+
+    try:
+        dump(args.file, sys.stdout)
+    except (OSError, DocumentError) as error:
+        print(f"open-label dump: {args.file}: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="open-label", description="Label designer.")
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["dump"]:
+        return _dump(argv[1:])
+
+    parser = argparse.ArgumentParser(
+        prog="open-label",
+        description="Label designer.",
+        epilog="Other command: open-label dump FILE prints a document as text (for git diff).",
+    )
+    parser.add_argument("file", nargs="?", help="a .olabel document to open")
     parser.add_argument(
         "--browser",
         action="store_true",
@@ -15,29 +43,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--port", type=int, help="HTTP port (default: automatic)")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    commands = parser.add_subparsers(dest="command", metavar="COMMAND")
-    dump_parser = commands.add_parser(
-        "dump",
-        help="print a document as text (for git diff)",
-        description="Print document.json and the asset list of a .olabel file.",
-    )
-    dump_parser.add_argument("file", help="the .olabel file")
     args = parser.parse_args(argv)
-
-    if args.command == "dump":
-        from open_label.document.dump import dump
-        from open_label.document.serialize import DocumentError
-
-        try:
-            dump(args.file, sys.stdout)
-        except (OSError, DocumentError) as error:
-            print(f"open-label dump: {args.file}: {error}", file=sys.stderr)
-            return 1
-        return 0
 
     from open_label.app import run  # import late: NiceGUI startup is slow
 
-    run(native=not args.browser, port=args.port)
+    run(native=not args.browser, port=args.port, file=args.file)
     return 0
 
 
