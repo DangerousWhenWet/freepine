@@ -1,6 +1,6 @@
 # ADR-0020: Images and SVG drawing
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-18
 - Source: issue #63
 - Refines: [ADR-0003](0003-basic-shapes-and-imported-svg.md), [ADR-0008](0008-shared-physical-layout.md)
