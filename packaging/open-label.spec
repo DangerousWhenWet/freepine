@@ -104,8 +104,12 @@ sys.path.insert(0, SPECPATH)
 import notices  # noqa: E402
 
 from open_label import __version__  # noqa: E402
+from open_label.revision import checkout_commit  # noqa: E402
 
 folder = Path(DISTPATH) / NAME
+commit = checkout_commit(Path(SPECPATH).parent)
+if commit:
+    (folder / "commit.txt").write_text(commit + "\n", encoding="ascii")
 shutil.copyfile(Path(SPECPATH).parent / "LICENSE", folder / "LICENSE.txt")
 entries = [(name, src, kind) for name, src, kind in analysis.pure]
 entries += list(analysis.binaries) + list(analysis.datas) + list(analysis.scripts)

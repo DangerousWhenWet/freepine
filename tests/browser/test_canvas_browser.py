@@ -560,3 +560,35 @@ def test_text_inspector_field_order(serve, example, run_steps):
         "Rotation",
         "Name",
     ]
+
+
+def test_compact_mixed_text_controls(serve, example, run_steps):
+    (result,) = run_steps(
+        serve(example),
+        [
+            KEYS
+            + """
+            canvas.select(["part-number-text"]);
+            const panel = () => document.querySelector("aside .text-inspector");
+            for (let i = 0; i < 80 && !panel(); i++) await pause(50);
+            const field = panel().querySelector(".bound-field");
+            const literal = panel().querySelector("textarea");
+            const heights = [...panel().querySelectorAll(".q-field__control")]
+                .map(c => c.offsetHeight);
+            const firstHeight = literal.offsetHeight;
+            literal.focus();
+            literal.select();
+            document.execCommand("insertText", false, "First line\\nSecond line");
+            await pause();
+            return [field.querySelector(".q-field__prepend i").textContent,
+                    heights, literal.offsetHeight > firstHeight,
+                    field.innerText.includes("PartNumber")];
+            """
+        ],
+        width=960,
+    )
+    icon, heights, grew, bound = result
+    assert icon == "data_object"
+    assert len(heights) == 11
+    assert max(heights) <= 32
+    assert grew and bound
