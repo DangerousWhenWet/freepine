@@ -529,3 +529,34 @@ def test_add_text_ready_to_type_from_hidden_data_tab(serve, example, run_steps):
         width=960,
     )
     assert result == ["Text", False, "M3 \u00d7 8", "Text", 4]
+
+
+def test_text_inspector_field_order(serve, example, run_steps):
+    (order,) = run_steps(
+        serve(example),
+        [
+            KEYS
+            + """
+            canvas.select(["part-number-text"]);
+            const fields = () => [...document.querySelectorAll(
+                "aside .text-inspector :is(input, textarea)[aria-label]"
+            )].filter(field => field.offsetWidth);
+            for (let i = 0; i < 80 && !fields().length; i++) await pause(50);
+            return fields().map(field => field.getAttribute("aria-label"));
+            """
+        ],
+        width=960,
+    )
+    assert order == [
+        "Text",
+        "Field",
+        "Font",
+        "Size",
+        "Color",
+        "X",
+        "Y",
+        "Width",
+        "Height",
+        "Rotation",
+        "Name",
+    ]
