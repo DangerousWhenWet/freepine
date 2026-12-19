@@ -36,18 +36,24 @@ variables, in the form `user:password@host:port/database`:
 - `OPEN_LABEL_TEST_POSTGRES`
 - `OPEN_LABEL_TEST_MYSQL`
 
-`tests/servers/compose.yaml` starts a PostgreSQL server with sample data, with Docker
-Compose. It listens on 127.0.0.1 port 55432 only, and keeps no data after it stops:
+`tests/servers/compose.yaml` starts PostgreSQL and MariaDB servers with sample data,
+with Docker Compose. They listen on 127.0.0.1 only, and keep no data after they stop:
 
 ```sh
 docker compose -f tests/servers/compose.yaml up -d --wait
-OPEN_LABEL_TEST_POSTGRES=labels:labels@127.0.0.1:55432/stock .venv/bin/pytest tests/data
+OPEN_LABEL_TEST_POSTGRES=labels:labels@127.0.0.1:55432/stock \
+OPEN_LABEL_TEST_MYSQL=labels:labels@127.0.0.1:53306/stock .venv/bin/pytest tests/data
 docker compose -f tests/servers/compose.yaml down
 ```
 
-The sample table `parts` is in `tests/servers/postgres-init.sql`. You can also use the
-server to try SQL sources in the app: server `127.0.0.1`, port `55432`, database
-`stock`, user `labels`, password `labels`.
+| Server | Port | Sample data |
+| --- | --- | --- |
+| PostgreSQL 17 | 55432 | `tests/servers/postgres-init.sql` |
+| MariaDB 11 | 53306 | `tests/servers/mariadb-init.sql` |
+
+Both have the database `stock`, the user `labels` and the password `labels`. You can
+also use them to try SQL sources in the app, with server `127.0.0.1`. The app keeps the
+password in your system keyring.
 
 ### Windows
 
