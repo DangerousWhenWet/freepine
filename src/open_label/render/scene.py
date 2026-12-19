@@ -9,10 +9,12 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
-from open_label.barcode.encode import BarcodeError, Symbol, encode, snap_module
+from open_label.barcode.encode import GS1, BarcodeError, Symbol, encode, snap_module
 from open_label.barcode.encode import Text as SymbolText
+from open_label.barcode.gs1 import zint_data as gs1_zint_data
 from open_label.data.dataset import Value
 from open_label.document.model import (
+    AiPart,
     BarcodeElement,
     ElementBase,
     GroupElement,
@@ -117,15 +119,37 @@ def text_spans(element: TextElement, values: Mapping[str, Value]) -> list[Span]:
 
 
 def barcode_data(element: BarcodeElement, values: Mapping[str, Value]) -> str:
-    """The text to encode: literal parts and the values of variable parts."""
-    out = []
+    """The text to encode: literal parts and the values of variable parts.
+
+    For GS1 symbologies, each AI part starts an element string, and the data is in zint's
+    bracket syntax. Without AI parts, the text itself is the GS1 data, such as
+    `(01)09501101530003(17)270131`. Other symbologies encode an AI part as `(ai)`.
+    Raises BarcodeError for GS1 data that does not start with an AI part.
+    """
+    gs1_items: list[tuple[str, list[str]]] = []
+    out: list[str] = []
+    gs1 = element.symbology in GS1 and any(isinstance(p, AiPart) for p in element.data)
     for part in element.data:
+        if isinstance(part, AiPart):
+            if gs1:
+                gs1_items.append((part.ai, []))
+            else:
+                out.append(f"({part.ai})")
+            continue
         if isinstance(part, LiteralPart):
-            out.append(part.text)
+            text = part.text
         else:
             assert isinstance(part, VariablePart)
             value = values.get(part.variable)
-            out.append(value.text if value is not None else "")
+            text = value.text if value is not None else ""
+        if not gs1:
+            out.append(text)
+        elif gs1_items:
+            gs1_items[-1][1].append(text)
+        elif text.strip():
+            raise BarcodeError("GS1 data starts with an application identifier (AI).")
+    if gs1:
+        return gs1_zint_data([(ai, "".join(texts)) for ai, texts in gs1_items])
     return "".join(out)
 
 
@@ -136,7 +160,6 @@ PLACEHOLDER_MODULES = 21  # size of a barcode that cannot be encoded, in modules
 def _barcode(
     element: BarcodeElement, values: Mapping[str, Value], dpi: float | None, fonts: FontLibrary
 ) -> Node:
-    data = barcode_data(element, values)
     module = snap_module(element.module_size, dpi)
     bar_height = snap_module(element.bar_height, dpi)  # whole dots too (ADR-0029)
     node = Node(
@@ -147,9 +170,9 @@ def _barcode(
         rotation=element.rotation,
         module=module,
         quiet_zone=element.quiet_zone,
-        data=data,
     )
     try:
+        node.data = data = barcode_data(element, values)
         node.symbol = encode(
             element.symbology,
             data,
