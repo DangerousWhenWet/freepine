@@ -94,7 +94,7 @@ the group.
 | `type` | Other keys |
 | --- | --- |
 | `text` | `width`, `height`, `style` (`family`, `size`, `weight`, `italic`, `color`), `align`, `vertical_align`, `wrap`, `runs` |
-| `barcode` | `symbology` (`qr` or `datamatrix`), `data`, `module_size`, `quiet_zone` (in modules, default 4), `error_correction` (QR: `L`, `M`, `Q` or `H`, default `M`), `allow_rectangle` (Data Matrix, default `false`) |
+| `barcode` | `symbology` (`qr`, `datamatrix`, `code128`, `code39`, `ean13`, `ean8`, `upca`, `upce` or `itf14`), `data`, `module_size` (the narrow bar of 1D symbols), `quiet_zone` (in modules, default 4; 1D symbols always include the quiet zones of their standard, and this adds to them), `error_correction` (QR: `L`, `M`, `Q` or `H`, default `M`), `allow_rectangle` (Data Matrix, default `false`), `bar_height` (1D, mm, default 10), `show_text` (1D readable line, default `true`), `wide_ratio` (Code 39 and ITF-14, 2 to 3, default 3) |
 | `image` | `width`, `height`, `asset` (SHA-256 of an entry in `assets`) |
 | `shape` | `shape` (`rectangle`, `ellipse` or `polygon`), `width`, `height`, `corner_radius` (rectangle), `sides` (polygon, 3 to 12), `fill`, `stroke` |
 | `line` | `dx`, `dy` (the end point, relative to `x`, `y` before rotation), `stroke`, `start_arrow`, `end_arrow`, `arrow_size` |

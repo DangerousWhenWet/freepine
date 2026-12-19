@@ -55,12 +55,12 @@ async def test_document_with_records():
             g[0] for n in canvas.scene["nodes"] for g in n.get("glyphs", [])
         }
         (qr,) = [n for n in canvas.scene["nodes"] if n["type"] == "barcode"]
-        first_qr = qr["runs"]
+        first_qr = qr["bars"]
 
         user.find(marker="next-record").click()
         await user.should_see("2 / 4")
         (qr,) = [n for n in canvas.scene["nodes"] if n["type"] == "barcode"]
-        assert qr["runs"] != first_qr  # the QR code follows the record
+        assert qr["bars"] != first_qr  # the QR code follows the record
         user.find(marker="previous-record").click()
         user.find(marker="previous-record").click()  # stays at the first record
         await user.should_see("1 / 4")

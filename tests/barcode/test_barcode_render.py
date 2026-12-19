@@ -117,7 +117,9 @@ def test_canvas_data_has_the_modules(fonts):
     assert node["type"] == "barcode"
     assert node["module"] == pytest.approx(4 * 25.4 / 180)
     assert node["quiet"] == 4
-    assert node["runs"] == scene.find("code").symbol.runs()
+    runs = scene.find("code").symbol.runs()
+    assert node["bars"] == [[c, r, n, 1.0] for r, c, n in runs]
+    assert node["glyphs"] == []  # 2D symbols have no readable line
 
 
 def test_element_options_reach_the_encoder(fonts):

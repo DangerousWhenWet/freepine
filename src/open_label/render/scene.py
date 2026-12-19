@@ -6,10 +6,11 @@ It keeps the element tree, so each node can be matched to its element. Units: mm
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 
 from open_label.barcode.encode import BarcodeError, Symbol, encode, snap_module
+from open_label.barcode.encode import Text as SymbolText
 from open_label.data.dataset import Value
 from open_label.document.model import (
     BarcodeElement,
@@ -132,9 +133,12 @@ IMAGE_ROUTE = "/_openlabel/image"  # served by app.py from the open document's a
 PLACEHOLDER_MODULES = 21  # size of a barcode that cannot be encoded, in modules
 
 
-def _barcode(element: BarcodeElement, values: Mapping[str, Value], dpi: float | None) -> Node:
+def _barcode(
+    element: BarcodeElement, values: Mapping[str, Value], dpi: float | None, fonts: FontLibrary
+) -> Node:
     data = barcode_data(element, values)
     module = snap_module(element.module_size, dpi)
+    bar_height = snap_module(element.bar_height, dpi)  # whole dots too (ADR-0029)
     node = Node(
         id=element.id,
         kind="barcode",
@@ -151,14 +155,38 @@ def _barcode(element: BarcodeElement, values: Mapping[str, Value], dpi: float | 
             data,
             error_correction=element.error_correction,
             allow_rectangle=element.allow_rectangle,
+            bar_height=round(bar_height / module, 6),
+            show_text=element.show_text,
+            wide_ratio=element.wide_ratio,
+            narrow_dots=round(module * dpi / 25.4) if dpi else None,
         )
-        columns, rows = node.symbol.columns, node.symbol.rows
+        columns, rows = node.symbol.width, node.symbol.height
     except BarcodeError as error:
         node.error = str(error)
         columns = rows = PLACEHOLDER_MODULES
     node.width = (columns + 2 * element.quiet_zone) * module
     node.height = (rows + 2 * element.quiet_zone) * module
+    if node.symbol is not None and node.symbol.texts:
+        node.text = _symbol_text(node.symbol.texts, module, element.quiet_zone, fonts)
     return node
+
+
+def _symbol_text(
+    texts: Sequence[SymbolText], module: float, quiet_zone: int, fonts: FontLibrary
+) -> TextLayout:
+    """The readable line of a 1D symbol as glyphs in node coordinates (mm)."""
+    lines = []
+    for item in texts:
+        size = item.size * module / PT_TO_MM  # em height in modules, to pt
+        placed = layout([Span(item.text, Style(size=size))], fonts, 1000.0, wrap=False)
+        (line,) = placed.lines
+        anchor = (quiet_zone + item.x) * module
+        left = {"left": anchor, "center": anchor - line.width / 2, "right": anchor - line.width}
+        dx = left[item.align] - line.x
+        dy = (quiet_zone + item.y) * module - line.baseline
+        glyphs = [replace(g, x=g.x + dx, y=g.y + dy) for g in line.glyphs]
+        lines.append(replace(line, glyphs=glyphs))
+    return TextLayout(" ".join(t.text for t in texts), lines, 0.0)
 
 
 def _image(element: ImageElement, document: LabelDocument, assets: Mapping[str, bytes]) -> Node:
@@ -195,7 +223,7 @@ def _node(
         ]
         return Node(kind="group", children=children, **common)
     if isinstance(element, BarcodeElement):
-        return _barcode(element, values, dpi)
+        return _barcode(element, values, dpi, fonts)
     if isinstance(element, TextElement):
         result = layout(
             text_spans(element, values),
@@ -276,6 +304,17 @@ def canvas_data(scene: Scene, fonts: FontLibrary) -> tuple[dict, dict[str, str]]
     """
     outlines: dict[str, str] = {}
 
+    def glyph_data(node: Node) -> list:
+        glyphs: list = []
+        for g in node.text.glyphs if node.text is not None else []:
+            key = f"{g.face}:{g.gid}"
+            if key not in outlines:
+                outlines[key] = fonts.by_key(g.face).outline(g.gid)
+            if outlines[key]:  # spaces have no outline
+                scale = g.size * PT_TO_MM / OUTLINE_EM
+                glyphs.append([key, round(g.x, 5), round(g.y, 5), scale, g.color])
+        return glyphs
+
     def convert(node: Node) -> dict:
         data: dict = {
             "id": node.id,
@@ -289,7 +328,8 @@ def canvas_data(scene: Scene, fonts: FontLibrary) -> tuple[dict, dict[str, str]]
         elif node.kind == "barcode":
             data.update(w=node.width, h=node.height, module=node.module, quiet=node.quiet_zone)
             if node.symbol is not None:
-                data["runs"] = node.symbol.runs()
+                data["bars"] = [[round(v, 5) for v in r] for r in node.symbol.rectangles()]
+                data["glyphs"] = glyph_data(node)
             else:
                 data["error"] = node.error
         elif node.kind == "shape":
@@ -311,15 +351,7 @@ def canvas_data(scene: Scene, fonts: FontLibrary) -> tuple[dict, dict[str, str]]
             assert node.end is not None
             data.update(dx=node.end[0], dy=node.end[1], ops=[op_data(op) for op in node.ops])
         elif node.text is not None:
-            glyphs = []
-            for g in node.text.glyphs:
-                key = f"{g.face}:{g.gid}"
-                if key not in outlines:
-                    outlines[key] = fonts.by_key(g.face).outline(g.gid)
-                if outlines[key]:  # spaces have no outline
-                    scale = g.size * PT_TO_MM / OUTLINE_EM
-                    glyphs.append([key, round(g.x, 5), round(g.y, 5), scale, g.color])
-            data.update(w=node.width, h=node.height, glyphs=glyphs)
+            data.update(w=node.width, h=node.height, glyphs=glyph_data(node))
             if node.missing:
                 data["missing"] = [family for family, _ in node.missing]
         return data

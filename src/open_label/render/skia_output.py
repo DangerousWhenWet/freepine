@@ -291,8 +291,8 @@ def _draw_barcode(canvas: skia.Canvas, node: Node, antialias: bool) -> None:
     assert node.symbol is not None
     m, q = node.module, node.quiet_zone
     path = skia.Path()
-    for row, column, length in node.symbol.runs():
-        path.addRect(skia.Rect.MakeXYWH((q + column) * m, (q + row) * m, length * m, m))
+    for x, y, w, h in node.symbol.rectangles():
+        path.addRect(skia.Rect.MakeXYWH((q + x) * m, (q + y) * m, w * m, h * m))
     canvas.drawPath(path, skia.Paint(Color=skia.ColorBLACK, AntiAlias=antialias))
 
 
