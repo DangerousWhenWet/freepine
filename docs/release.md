@@ -63,7 +63,10 @@ published release to GitHub comes later (issue #184).
 - The automatic token of the job makes the release. No other token is necessary.
 - If you run the workflow again for the same tag, its draft is replaced. A published
   release is never replaced: the job stops.
-- To redo a tag before you publish, delete the draft and the tag, then tag again:
+- To redo a tag before you publish, delete the draft first, then the tag, then tag
+  again. The order is important: when you push a tag that has a draft release, Gitea
+  publishes that draft at once. Then the new run stops, because the tag has a published
+  release.
 
   ```sh
   git push origin :refs/tags/v1.2.0
