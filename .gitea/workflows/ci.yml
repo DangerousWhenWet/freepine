@@ -46,11 +46,11 @@ jobs:
         run: |
           apt-get update
           # Skia, fonts, Ghostscript (dot test), CUPS and the ptouch driver (driver
-          # test), and Qt WebEngine (browser tests).
+          # test), minisign (release test), and Qt WebEngine (browser tests).
           apt-get install -y --no-install-recommends \
             git nodejs postgresql-client mariadb-client \
             libgl1 libegl1 libfontconfig1 libglib2.0-0 fontconfig fonts-dejavu-core \
-            ghostscript cups cups-client printer-driver-ptouch \
+            ghostscript cups cups-client printer-driver-ptouch minisign \
             libnss3 libxkbcommon0 libxkbfile1 libxcomposite1 libxdamage1 libxfixes3 \
             libxrandr2 libxtst6 libasound2t64
 

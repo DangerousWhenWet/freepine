@@ -190,7 +190,7 @@ If a job fails, open it on the Actions tab. Each step has its own log.
 | `ci.yml`, job `test` (required) | Each push to `main` and each pull request | ruff, ruff format, pytest with Postgres and MariaDB, and the driver test: CUPS and the ptouch driver print to a file; later also pytest on the Windows runner |
 | `ci.yml`, job `package` | The same | The PyInstaller folder, its self-test, and the AppImage on Debian 12. The AppImage is kept as an artifact for 3 days |
 | `ci.yml`, job `appimage` | After `package` | The AppImage's self-test on Ubuntu 24.04 and Debian 13 |
-| `release.yml` (later) | A tag `vX.Y.Z` | The AppImage and wheel on the Linux runner; the signed installer on the Windows VM; a draft release on Gitea |
+| `release.yml` | A tag `vX.Y.Z` | The AppImage, wheel and sdist on the Linux runner, `SHA256SUMS` signed with minisign, and a draft release on Gitea ([`release.md`](release.md)). Later also the signed installer from the Windows VM |
 | `publish.yml` (later) | A Gitea release is published | Copies the release to GitHub |
 
 ## Part 3: the GitHub mirror
@@ -363,3 +363,5 @@ self-signed certificate only on the VM where you add it.
 | Checkout fails with a certificate error | The job container does not trust your CA. Check the `options` and `valid_volumes` lines. |
 | The runner registers again at each start | The `data` folder is not kept. Check the `./data:/data` volume. |
 | Services cannot be reached | `container.network` is not empty. Set it to `""`. |
+| The release upload fails with HTTP 413 | A file is too large for Gitea or for a reverse proxy in front of it. The AppImage is about 240 MB. Increase `MAX_SIZE` (in MB) in the `[attachment]` section of `app.ini`, and the body size limit of the proxy (for nginx, `client_max_body_size`). |
+| The release upload fails with HTTP 400 for a file type | `ALLOWED_TYPES` in the `[repository.release]` section of `app.ini` does not have the extension. Leave it empty to allow all types. |

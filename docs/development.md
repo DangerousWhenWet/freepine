@@ -197,7 +197,7 @@ To fix lint and format problems automatically:
 
 Gitea Actions runs ruff and pytest on each push to `main` and each pull request. The
 workflows are in `.gitea/workflows/`. [`ci-setup.md`](ci-setup.md) describes the runner
-setup.
+setup. A tag `vX.Y.Z` makes a draft release: see [`release.md`](release.md).
 
 ### Driver test
 
