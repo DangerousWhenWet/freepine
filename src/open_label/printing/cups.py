@@ -149,10 +149,14 @@ def model_from_uri(uri: str) -> str:
 
 
 def _lpstat(*args: str) -> str:
+    """The output of lpstat. Empty when lpstat is missing or does not answer."""
     environment = {**os.environ, "LC_ALL": "C"}
-    result = subprocess.run(
-        ["lpstat", *args], capture_output=True, text=True, env=environment, timeout=10
-    )
+    try:
+        result = subprocess.run(
+            ["lpstat", *args], capture_output=True, text=True, env=environment, timeout=10
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
     return result.stdout
 
 

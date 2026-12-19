@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -170,8 +171,16 @@ class UnavailableBackend:
         return None
 
 
+NO_CUPS = (
+    "CUPS is not installed, so OpenLabel cannot print. Install the CUPS client (the "
+    "cups-client package on Debian and Ubuntu). Use Preview to save a PDF."
+)
+
+
 def make_backend():
     if sys.platform.startswith("linux"):
+        if shutil.which("lpstat") is None or shutil.which("lp") is None:
+            return UnavailableBackend(NO_CUPS)
         return CupsBackend()
     return UnavailableBackend(
         "Printing on this system is not ready yet. Use Preview to save a PDF and print it."
