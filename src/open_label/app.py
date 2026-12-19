@@ -17,7 +17,7 @@ from fastapi import Response
 from nicegui import Client, app, background_tasks, context, ui
 from nicegui import run as nicegui_run
 
-from open_label import __version__, files, recovery
+from open_label import files, recovery
 from open_label.canvas import LabelCanvas
 from open_label.data import credentials, sql_source, trust
 from open_label.data.dataset import Value
@@ -45,6 +45,7 @@ from open_label.printing.settings import PrintSettings
 from open_label.properties import PropertiesPanel
 from open_label.render import images
 from open_label.render.scene import IMAGE_ROUTE, Scene, build_scene, canvas_data
+from open_label.revision import display_version
 from open_label.session import DocumentSession
 from open_label.sql_dialog import SqlDialog
 from open_label.text.fonts import default_library
@@ -1247,7 +1248,7 @@ class LabelView:
                 self.context_menu()
 
         with ui.footer().classes("py-0 px-2 bg-grey-2 text-grey-8 text-xs gap-4"):
-            ui.label(f"{TITLE} {__version__}")
+            ui.label(f"{TITLE} {display_version()}").mark("app-version")
             self.footer_messages()
 
         self.load(self.session, self.open_error)
