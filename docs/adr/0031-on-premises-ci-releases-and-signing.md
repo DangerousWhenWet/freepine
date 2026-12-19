@@ -1,6 +1,6 @@
 # ADR-0031: On-premises CI, releases and code signing
 
-- Status: Accepted
+- Status: Accepted, partly superseded by [ADR-0032](0032-windows-build-runner.md)
 - Date: 2026-12-19
 - Source: decision issue #152
 - Refines: [ADR-0030](0030-packaging-installers-and-updates.md)

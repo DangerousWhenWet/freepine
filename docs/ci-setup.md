@@ -1,8 +1,8 @@
 # CI setup
 
 This guide sets up the on-premises CI of [ADR-0031](adr/0031-on-premises-ci-releases-and-signing.md).
-Do part 1 now. Do part 3 when the project goes public, and part 4 when the Certum card
-arrives.
+Do part 1 now and part 4 when the Windows VM exists. Do part 3 when the project goes
+public, and part 5 when the Certum card arrives.
 
 ## How it works
 
@@ -153,8 +153,8 @@ If a job fails, open it on the Actions tab. Each step has its own log.
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `ci.yml` | Each push to `main` and each pull request | ruff, ruff format, pytest with Postgres and MariaDB |
-| `release.yml` (later) | A tag `vX.Y.Z` | Packages, signatures, a draft release on Gitea |
+| `ci.yml` | Each push to `main` and each pull request | ruff, ruff format, pytest with Postgres and MariaDB; later also pytest on the Windows runner |
+| `release.yml` (later) | A tag `vX.Y.Z` | The AppImage and wheel on the Linux runner host; the signed installer on the Windows VM; a draft release on Gitea |
 | `publish.yml` (later) | A Gitea release is published | Copies the release to GitHub |
 
 ## Part 3: the GitHub mirror
@@ -181,35 +181,105 @@ Do this when you want the source to be public.
 The publish workflow needs a second token, with **Contents: Read and write**, as the
 Gitea Actions secret `GITHUB_RELEASE_TOKEN` (**Settings → Actions → Secrets**).
 
-## Part 4: the Certum card (later)
+## Part 4: the Windows runner
 
-This part is a plan. Check the paths again when the card arrives, because Certum's
-software changes.
+[ADR-0032](adr/0032-windows-build-runner.md): a small Windows VM builds, tests and
+signs the Windows packages. Here `act_runner` runs in host mode: jobs run directly on
+the VM, not in containers.
 
-1. **Host:** plug the card reader into the host. Open the Linux runner host, then
+### 1. The VM
+
+Make a VM with:
+
+- **System:** machine `q35`, BIOS `OVMF (UEFI)`, an EFI disk, and **Add TPM** (v2.0).
+  Windows 11 needs the TPM and Secure Boot.
+- **Hardware:** 2 cores, 4 to 6 GB of memory, a 64 GB disk on VirtIO SCSI, and a
+  VirtIO network card.
+- A second CD drive with the `virtio-win` driver ISO. Windows setup needs it to see
+  the disk: choose **Load driver** and the `vioscsi` folder.
+
+After setup, install the VirtIO guest tools from the same ISO, and the QEMU guest
+agent.
+
+**Licence.** Every Windows installation needs a licence. These are the choices:
+
+- A Windows 11 Pro licence that you do not use elsewhere. A retail licence can move
+  to a new machine; a licence that came with a PC cannot.
+- Windows 11 Enterprise evaluation, from the Microsoft Evaluation Center: 90 days,
+  then you install it again.
+- Windows Server 2025 evaluation, with the Desktop Experience: 180 days. It can be
+  extended with `slmgr /rearm`; `slmgr /dlv` shows how many times are left. Install
+  the WebView2 runtime on Server.
+
+Keep notes of the steps in this part, so an evaluation VM is quick to install again.
+The final test before a release stays on a real Windows 11.
+
+### 2. Software
+
+Install, for all users:
+
+- Python 3.13 from python.org: select **Add python.exe to PATH**.
+- Git for Windows: select **Use the native Windows Secure Channel library**, so Git
+  trusts the certificates that Windows trusts.
+- Node.js LTS. Actions such as `actions/checkout` are JavaScript programs.
+- Inno Setup 6. Add `C:\Program Files (x86)\Inno Setup 6` to the system `PATH`.
+
+If Gitea uses a certificate from your own CA, import the CA certificate into **Local
+Computer → Trusted Root Certification Authorities**. Also set the system environment
+variable `NODE_EXTRA_CA_CERTS` to the path of the CA certificate as a PEM file.
+
+### 3. A user for the runner
+
+Make a local standard user, for example `runner`. The runner runs as this user in a
+logged-in session. Card software and windows that tests open work best in a session.
+
+- Use Sysinternals **Autologon** to log in `runner` at each start.
+- Lock the screen after login if other people can see the VM console.
+
+### 4. Install and register `act_runner`
+
+As `runner`, in PowerShell:
+
+```powershell
+mkdir C:\act-runner; cd C:\act-runner
+# Download act_runner-<version>-windows-amd64.exe from https://dl.gitea.com/act_runner/
+# and save it as C:\act-runner\act_runner.exe
+.\act_runner.exe generate-config > config.yaml
+.\act_runner.exe register --no-interactive --instance https://gitea.example.com `
+  --token PASTE-THE-TOKEN-HERE --name windows-runner --labels "windows:host,windows-signing:host"
+```
+
+Get the token as in part 1, step 2. In `config.yaml`, set `runner.capacity: 1`, so
+only one job uses the VM at a time.
+
+### 5. Start the runner at login
+
+Use Task Scheduler: **Create Task**, run as `runner`, trigger **At log on** of
+`runner`, action `C:\act-runner\act_runner.exe daemon --config config.yaml`, start in
+`C:\act-runner`. Clear **Stop the task if it runs longer than**.
+
+Restart the VM. The runner shows as **Idle** in **Settings → Actions → Runners**.
+
+## Part 5: the Certum card (later)
+
+This part is a plan. Check it again when the card arrives.
+
+1. **Host:** plug the card reader into the host. Open the Windows VM, then
    **Hardware → Add → USB Device → Use USB Vendor/Device ID**, and choose the reader.
-   The VM keeps the reader after a restart.
-2. **Linux runner host:** install the smart card service and check that it sees the card:
+2. **Windows VM:** install proCertum CardManager from Certum and the Windows SDK
+   signing tools (`signtool.exe`). Install the certificate from the card into the
+   `runner` user's personal store, as Certum describes.
+3. **Test by hand first,** as `runner`:
 
-   ```sh
-   sudo apt install pcscd pcsc-tools
-   pcsc_scan          # shows the reader and the card; Ctrl+C to stop
+   ```powershell
+   signtool sign /fd SHA256 /tr http://time.certum.pl /td SHA256 /sha1 CERT-THUMBPRINT some.exe
+   signtool verify /pa some.exe
    ```
 
-3. **Test by hand first.** Install Certum's proCertum CardManager for Linux. Then list
-   the card objects with `pkcs11-tool` and Certum's PKCS#11 module. The PIN is locked
-   after a few wrong tries, so test with care and outside CI.
-4. **A second runner for signing**, in its own folder, for example
-   `~/act-runner-signing`. Use the same steps as part 1, but with:
-   - the label `signing:docker://debian:trixie`;
-   - in `config.yaml`, `container.options` that also contain
-     `-v /run/pcscd:/run/pcscd`, and `/run/pcscd` in `valid_volumes`.
-
-   Only the release workflow asks for `signing`. Normal CI jobs never see the card.
-   The pcsc-lite version in the job container must work with the `pcscd` of the VM.
-   Use the same Debian release in both.
-5. **Secrets** (**Settings → Actions → Secrets**): `CERTUM_PIN` for the card PIN.
-   `MINISIGN_KEY` and `MINISIGN_PASSWORD` for the checksum signing key.
+   The card locks after a few wrong PINs. Test with care, outside CI.
+4. **Secrets** (**Settings → Actions → Secrets**): `CERTUM_PIN` for the card PIN, if
+   the card software can take it without a prompt. `MINISIGN_KEY` and
+   `MINISIGN_PASSWORD` for the checksum signing key.
 
 ## Troubleshooting
 
