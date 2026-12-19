@@ -226,6 +226,9 @@ PyInstaller builds OpenLabel as a folder that runs without Python (ADR-0030):
 .venv/bin/python packaging/build.py
 ```
 
+For the exact packages of the CI build, install from the pinned files instead (see
+"Pinned build packages").
+
 The result is `dist/open-label/` (`dist/OpenLabel/` on Windows). The script then runs
 `open-label --self-test`, which checks the package without a window: the native
 libraries, the shipped fonts, the data files, a test label rendered to PDF and PNG in
@@ -302,3 +305,40 @@ systems, and runs its self-test on Ubuntu 24.04 and Debian 13.
 The AppImage uses the graphics and desktop libraries of the system: Mesa (EGL, GBM),
 Wayland and X11 client libraries, NSS, ALSA and D-Bus. Desktop installations have them.
 Without FUSE, run it with `APPIMAGE_EXTRACT_AND_RUN=1` or `--appimage-extract-and-run`.
+
+### Pinned build packages
+
+The package builds in CI and in the release do not install from the version ranges in
+`pyproject.toml`. They install from `packaging/requirements/linux.txt` or
+`windows.txt`. These files pin every package of the build with the hash of its file:
+pip, setuptools, OpenLabel's dependencies and the `[build]` extra, with all their
+dependencies. So a tag decides the versions, and two builds of one commit install the
+same packages. The test job still installs from the ranges, so it finds problems with
+new versions early.
+
+```sh
+.venv/bin/python packaging/lock.py install  # the pins, then OpenLabel without dependencies
+.venv/bin/python packaging/lock.py check    # the installed packages are exactly the pins
+```
+
+`install` builds the packages that have no wheel with the pinned setuptools
+(`--no-build-isolation`), and the release builds the sdist and wheel of OpenLabel the
+same way. `check` also fails when a package is installed that is not pinned.
+
+pip resolves for the system and Python it runs on. Each file is made on its platform:
+Linux in the `python:3.13-slim-bookworm` image of the builds, Windows on the Windows
+runner. To refresh the versions:
+
+1. Run the workflow **Lock build packages** (Actions, `lock.yml`) on a branch. Each job
+   runs `packaging/lock.py update`, which takes the newest versions in the ranges of
+   `pyproject.toml`. It prints its file in the log and uploads it.
+2. Commit both files in a PR. CI builds with them.
+3. Check `THIRD-PARTY-NOTICES.txt` of the new build for new components.
+
+On Linux you can also run `update` in the same image:
+
+```sh
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/src -w /src \
+  python:3.13-slim-bookworm \
+  sh -c "python -m venv /tmp/v && /tmp/v/bin/python packaging/lock.py update"
+```
