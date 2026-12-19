@@ -77,11 +77,11 @@ def example(tmp_path) -> Path:
 
 @pytest.fixture
 def run_steps():
-    def run(url: str, steps: list[str]) -> list:
+    def run(url: str, steps: list[str], *, width: int = 1280) -> list:
         env = {**_clean_env(), "QT_QPA_PLATFORM": "offscreen"}
         env["QTWEBENGINE_CHROMIUM_FLAGS"] = "--disable-gpu"
         result = subprocess.run(
-            [sys.executable, str(DRIVER), url, json.dumps(steps)],
+            [sys.executable, str(DRIVER), url, json.dumps(steps), str(width)],
             capture_output=True,
             text=True,
             timeout=120,

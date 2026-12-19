@@ -281,13 +281,17 @@ def test_snapping_guides_and_zoom(serve, example, run_steps):
             ),
             # drag a guide out of the left ruler to x = 25 mm
             """
+            // The canvas shows the guide immediately. Wait for Python to send the new
+            // scene so its redraw cannot interrupt the next drag.
+            const original = canvas.scene;
             const v = canvas.viewState();
             const from = {x: 10, y: v.y + 20};
             await canvas.pointerDrag(from, {x: v.x + 25 * v.zoom, y: v.y + 20});
-            for (let i = 0; i < 80 && !(canvas.scene.guides.vertical || []).length; i++) {
+            for (let i = 0; i < 80 && canvas.scene === original; i++) {
               await new Promise((r) => setTimeout(r, 50));
             }
-            await new Promise((r) => setTimeout(r, 300));
+            if (canvas.scene === original) throw Error("No scene after adding the guide");
+            canvas.layer.draw();
             return canvas.scene.guides;
             """,
             # move the QR code so its left edge comes near the guide: it snaps to it
@@ -446,3 +450,113 @@ def test_right_click_selects_and_brackets_restack(serve, example, run_steps):
     assert state["menuClosed"] and state["keptSelection"] == ["part-number-qr"]
     assert state["prevented"] is True
     assert state["order"][0] == "part-number-qr"  # Ctrl+Shift+[ sent it to the back
+
+
+def test_inspector_in_narrow_windows(serve, example, run_steps):
+    url = serve(example)
+    for width in (960, 1023, 1024):
+        (result,) = run_steps(
+            url,
+            [
+                KEYS
+                + """
+                canvas.select(["part-number-text"]);
+                await pause();
+                const button = [...document.querySelectorAll("button")]
+                    .find(b => b.innerText.includes("Inspector"));
+                const visible = () => document.querySelector("aside").getBoundingClientRect().x
+                    < innerWidth;
+                const initial = visible();
+                button.click();
+                await pause(500);
+                const closed = !visible() && document.activeElement === button;
+                const key = press("F4");
+                await pause(500);
+                const focused = document.activeElement.innerText;
+                const tabs = document.querySelectorAll("aside .q-tab");
+                tabs[1].click();
+                await pause();
+                const data = document.querySelector("aside").innerText.includes("Sources");
+                press("F4");
+                await pause(500);
+                button.click();
+                await pause(500);
+                return [innerWidth, initial, closed, key, focused, data, visible(),
+                        document.activeElement.innerText, canvas.selectedIds()];
+                """
+            ],
+            width=width,
+        )
+        assert result == [
+            width,
+            True,
+            True,
+            True,
+            "Properties",
+            True,
+            True,
+            "Data",
+            ["part-number-text"],
+        ]
+
+
+def test_add_text_ready_to_type_from_hidden_data_tab(serve, example, run_steps):
+    (result,) = run_steps(
+        serve(example),
+        [
+            KEYS
+            + """
+            document.querySelectorAll("aside .q-tab")[1].click();
+            await pause();
+            press("F4");
+            await pause(500);
+            const click = icon => [...document.querySelectorAll("button")]
+                .find(b => b.innerText.trim() === icon).click();
+            click("text_fields");
+            await pause(700);
+            const field = document.activeElement;
+            if (field.tagName !== "TEXTAREA") return field.outerHTML.slice(0, 100);
+            const initial = field.value.substring(field.selectionStart, field.selectionEnd);
+            const deleted = press("Delete", {}, field);
+            document.execCommand("insertText", false, "M3 \u00d7 8");
+            await pause();
+            const typed = field.value;
+            click("undo");
+            await pause();
+            return [initial, deleted, typed, field.value, canvas.scene.nodes.length];
+            """
+        ],
+        width=960,
+    )
+    assert result == ["Text", False, "M3 \u00d7 8", "Text", 4]
+
+
+def test_text_inspector_field_order(serve, example, run_steps):
+    (order,) = run_steps(
+        serve(example),
+        [
+            KEYS
+            + """
+            canvas.select(["part-number-text"]);
+            const fields = () => [...document.querySelectorAll(
+                "aside .text-inspector :is(input, textarea)[aria-label]"
+            )].filter(field => field.offsetWidth);
+            for (let i = 0; i < 80 && !fields().length; i++) await pause(50);
+            return fields().map(field => field.getAttribute("aria-label"));
+            """
+        ],
+        width=960,
+    )
+    assert order == [
+        "Text",
+        "Field",
+        "Font",
+        "Size",
+        "Color",
+        "X",
+        "Y",
+        "Width",
+        "Height",
+        "Rotation",
+        "Name",
+    ]
