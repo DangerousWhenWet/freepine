@@ -22,9 +22,13 @@ open-label: an open-source desktop label designer and printing tool. Read
 
 ## Version control and tracking
 
-- Host: Gitea, `REPOSITORY-URL` (`origin`).
-- Work is tracked in Gitea issues and milestones. Use `tea` with
-  the flags from `AGENTS.local.md`.
+- Host: the maintainer's Gitea server (`origin`). Its address, the `tea` flags and
+  other local details are in `AGENTS.local.md`. That file is not in git: read it if it
+  exists, and ask the maintainer if it does not.
+- Work is tracked in Gitea issues and milestones. Use `tea` with the flags from
+  `AGENTS.local.md`.
+- Tracked files must not name the maintainer's hosts, addresses, ports, server layout
+  or private CA. A public mirror shows them. Put such details in `AGENTS.local.md`.
 - One branch and one PR per issue. The PR description says `Closes #N`.
 - Run all tests before a merge. Merge only tested work: the local checks and the Gitea
   CI check `CI / test (pull_request)` must both pass.

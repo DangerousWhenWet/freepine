@@ -1,5 +1,6 @@
 # Lint and tests on each push to main and each pull request (ADR-0031).
-# Runner setup: docs/ci-setup.md.
+# Runner setup: docs/ci-setup.md. A runner with a private CA names its certificate
+# in NODE_EXTRA_CA_CERTS (ci-setup.md, part 1, step 5).
 name: CI
 
 on:
@@ -36,8 +37,8 @@ jobs:
     steps:
       - name: Trust the runner's CA
         run: |
-          if [ -f /etc/ssl/private-ca.crt ]; then
-            cp /etc/ssl/private-ca.crt /usr/local/share/ca-certificates/private-ca.crt
+          if [ -f "${NODE_EXTRA_CA_CERTS:-}" ]; then
+            cp "$NODE_EXTRA_CA_CERTS" /usr/local/share/ca-certificates/runner-ca.crt
             update-ca-certificates
           fi
 
@@ -97,8 +98,8 @@ jobs:
     steps:
       - name: Trust the runner's CA
         run: |
-          if [ -f /etc/ssl/private-ca.crt ]; then
-            cp /etc/ssl/private-ca.crt /usr/local/share/ca-certificates/private-ca.crt
+          if [ -f "${NODE_EXTRA_CA_CERTS:-}" ]; then
+            cp "$NODE_EXTRA_CA_CERTS" /usr/local/share/ca-certificates/runner-ca.crt
             update-ca-certificates
           fi
 
@@ -149,8 +150,8 @@ jobs:
             libgl1 libegl1 libegl-mesa0 libgbm1 libwayland-server0 libfontconfig1 libglib2.0-0t64 \
             libnss3 libxkbcommon0 libxkbfile1 libxcomposite1 libxdamage1 libxfixes3 \
             libxrandr2 libxtst6 libasound2t64 libdbus-1-3
-          if [ -f /etc/ssl/private-ca.crt ]; then
-            cp /etc/ssl/private-ca.crt /usr/local/share/ca-certificates/private-ca.crt
+          if [ -f "${NODE_EXTRA_CA_CERTS:-}" ]; then
+            cp "$NODE_EXTRA_CA_CERTS" /usr/local/share/ca-certificates/runner-ca.crt
             update-ca-certificates
           fi
 

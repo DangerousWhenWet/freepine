@@ -18,17 +18,18 @@ public, and part 5 when the Certum card arrives.
   pull request.
 
 ```
- Gitea (gitea.example.com)  <── asks for jobs ──  act_runner (Linux runner host)
+ Gitea  <── asks for jobs ──  act_runner (Linux host)
                                                  │ starts
                                                  ▼
                                     job container + service containers
 ```
 
-## Part 1: the runner on the Linux runner host
+## Part 1: the Linux runner
 
-The runner gets the Docker socket of the VM, so a job can control Docker on that VM.
+The runner runs on a Linux host with Docker, for example a VM. It gets the Docker
+socket of that host, so a job can control Docker there.
 This is acceptable because only you can push to this Gitea. Do not give outside users
-write access while the runner is on this VM.
+write access while the runner is on this host.
 
 ### 1. Check that Actions is on
 
@@ -75,7 +76,7 @@ runner:
 
 container:
   network: ""            # a new network for each job, so services work
-  # Only if Gitea uses a certificate from your own CA (see step 5):
+  # Only if Gitea uses a certificate from a private CA (see step 5):
   options: "-v /etc/ssl/private-ca.crt:/etc/ssl/private-ca.crt:ro -e NODE_EXTRA_CA_CERTS=/etc/ssl/private-ca.crt"
   valid_volumes:
     - /etc/ssl/private-ca.crt
@@ -88,13 +89,13 @@ with `container:`, but it still needs a runner with the `ubuntu-latest` label.
 
 ### 5. Your CA certificate (if needed)
 
-A Gitea server that is only on a private network often has a
-certificate from your own CA, and containers do not trust it. Your computer trusts it,
-so the CA is already installed there.
+A Gitea server that is only on a private network often has a certificate from a
+private CA. Containers do not trust that CA.
 
 1. Copy the CA certificate (PEM) to the Linux runner host as `/etc/ssl/private-ca.crt`.
 2. Keep the `options` and `valid_volumes` lines of step 4. They give each job container
-   the file. The workflow adds it to the trusted certificates in its first step.
+   the file and name it in `NODE_EXTRA_CA_CERTS`. The workflow adds that file to the
+   trusted certificates in its first step.
 3. The runner itself also needs it. That is in the `SSL_CERT_DIR` line of step 6.
 
 If Gitea has a public certificate, skip this step and delete the `options` and
@@ -102,7 +103,8 @@ If Gitea has a public certificate, skip this step and delete the `options` and
 
 ### 6. Start the runner
 
-Make `~/act-runner/compose.yaml`:
+Make `~/act-runner/compose.yaml`. Replace `https://gitea.example.com` with the address
+of your Gitea.
 
 ```yaml
 services:
@@ -114,12 +116,12 @@ services:
       GITEA_INSTANCE_URL: https://gitea.example.com
       GITEA_RUNNER_REGISTRATION_TOKEN: ${RUNNER_TOKEN}
       GITEA_RUNNER_NAME: linux-runner
-      SSL_CERT_DIR: /etc/ssl/certs:/private-ca   # only with your own CA
+      SSL_CERT_DIR: /etc/ssl/certs:/private-ca   # only with a private CA
     volumes:
       - ./config.yaml:/config.yaml
       - ./data:/data                             # keeps the registration
       - /var/run/docker.sock:/var/run/docker.sock
-      - /etc/ssl/private-ca.crt:/private-ca/private-ca.crt:ro   # only with your own CA
+      - /etc/ssl/private-ca.crt:/private-ca/private-ca.crt:ro   # only with a private CA
 ```
 
 Then:
@@ -135,7 +137,7 @@ from `.env`.
 
 ### 6b. Or: in the compose file of Gitea
 
-If Gitea runs in Docker Compose on the same VM, add the runner to that compose file
+If Gitea runs in Docker Compose on the same host, add the runner to that compose file
 instead of making `~/act-runner/compose.yaml`. Keep `config.yaml` and `data` in a
 `runner` folder next to it, and put `RUNNER_TOKEN=...` in the `.env` file of that
 compose project.
@@ -159,7 +161,7 @@ compose project.
       - /etc/ssl/private-ca.crt:/private-ca/private-ca.crt:ro
 ```
 
-Use the public address `https://gitea.example.com`, not the address of the Gitea container
+Use the address of Gitea that your computers use, not the address of the Gitea container
 on the compose network. The job containers run on networks of their own, and they
 reach Gitea through the address that the runner gives them.
 
@@ -188,7 +190,7 @@ If a job fails, open it on the Actions tab. Each step has its own log.
 | `ci.yml`, job `test` (required) | Each push to `main` and each pull request | ruff, ruff format, pytest with Postgres and MariaDB, and the driver test: CUPS and the ptouch driver print to a file; later also pytest on the Windows runner |
 | `ci.yml`, job `package` | The same | The PyInstaller folder, its self-test, and the AppImage on Debian 12. The AppImage is kept as an artifact for 3 days |
 | `ci.yml`, job `appimage` | After `package` | The AppImage's self-test on Ubuntu 24.04 and Debian 13 |
-| `release.yml` (later) | A tag `vX.Y.Z` | The AppImage and wheel on the Linux runner host; the signed installer on the Windows VM; a draft release on Gitea |
+| `release.yml` (later) | A tag `vX.Y.Z` | The AppImage and wheel on the Linux runner; the signed installer on the Windows VM; a draft release on Gitea |
 | `publish.yml` (later) | A Gitea release is published | Copies the release to GitHub |
 
 ## Part 3: the GitHub mirror
@@ -223,7 +225,8 @@ the VM, not in containers.
 
 ### 1. The VM
 
-Make a VM with:
+Make a VM with these settings. The names are those of QEMU/KVM; other hypervisors
+have the same options under other names.
 
 - **System:** machine `q35`, BIOS `OVMF (UEFI)`, an EFI disk, and **Add TPM** (v2.0).
   Windows 11 needs the TPM and Secure Boot.
@@ -258,7 +261,7 @@ Install, for all users:
 - Node.js LTS. Actions such as `actions/checkout` are JavaScript programs.
 - Inno Setup 6. Add `C:\Program Files (x86)\Inno Setup 6` to the system `PATH`.
 
-If Gitea uses a certificate from your own CA, import the CA certificate into **Local
+If Gitea uses a certificate from a private CA, import the CA certificate into **Local
 Computer → Trusted Root Certification Authorities**. Also set the system environment
 variable `NODE_EXTRA_CA_CERTS` to the path of the CA certificate as a PEM file.
 
@@ -298,8 +301,9 @@ Restart the VM. The runner shows as **Idle** in **Settings → Actions → Runne
 
 This part is a plan. Check it again when the card arrives.
 
-1. **Host:** plug the card reader into the host. Open the Windows VM, then
-   **Hardware → Add → USB Device → Use USB Vendor/Device ID**, and choose the reader.
+1. **Host:** plug the card reader into the host of the Windows VM. Pass it through to
+   the VM by its USB vendor and device ID, not by its port, so that it survives a
+   replug. A VM with a USB device cannot move to another host while it runs.
 2. **Windows VM:** install proCertum CardManager from Certum and the Windows SDK
    signing tools (`signtool.exe`). Install the certificate from the card into the
    `runner` user's personal store, as Certum describes.

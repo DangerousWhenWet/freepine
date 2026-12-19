@@ -8,7 +8,7 @@
 ## Set up
 
 ```sh
-git clone REPOSITORY-URL
+git clone REPOSITORY-URL open-label
 cd open-label
 python3.13 -m venv .venv
 .venv/bin/pip install --upgrade pip
