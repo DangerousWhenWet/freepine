@@ -167,8 +167,12 @@ def test_vendored_library_names():
     dist = metadata.distribution("packaging")  # any distribution: only the name is used
     c.add_distribution(dist, "x.libs/libpq-2d6290c1.so.5.18", "libpq-2d6290c1.so.5.18")
     c.add_distribution(dist, "x.libs/libssl-3-x64-1a2b3c4d.dll", "libssl-3-x64-1a2b3c4d.dll")
+    windows = "x.libs/libcrypto-3-x64-eca894ffde4e51e10363e5502ebbd31d.dll"
+    c.add_distribution(dist, windows, Path(windows).name)
+    runtime = "x.libs/msvcp140-a4c2229bdc2a2a630acdc095b4d86008.dll"
+    c.add_distribution(dist, runtime, Path(runtime).name)
     names = {component.name for component in c.components.values()}
-    assert names == {"PostgreSQL libpq", "OpenSSL"}
+    assert names == {"PostgreSQL libpq", "OpenSSL", "Microsoft Visual C++ runtime"}
     c.add_distribution(dist, "x.libs/libother-0123abcd.so.1", "libother-0123abcd.so.1")
     assert c.unknown == ["x.libs/libother-0123abcd.so.1 (a library bundled by packaging)"]
 

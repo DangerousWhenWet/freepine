@@ -39,8 +39,9 @@ TITLE = "THIRD-PARTY-NOTICES.txt"
 SKIPPED_TYPES = {"SYMLINK", "DEPENDENCY", "OPTION", "SPLASH"}
 # Licence-like files in a distribution's metadata folder.
 LICENCE_FILE = re.compile(r"(LICEN[CS]E|COPYING|NOTICE|AUTHORS|COPYRIGHT)", re.IGNORECASE)
-# The libraries of a wheel's .libs folder carry a hash: libpq-2d6290c1.so.5.18
-HASHED = re.compile(r"^(?P<stem>.+?)-[0-9a-f]{8}(?=\.)")
+# The libraries of a wheel's .libs folder carry a hash: libpq-2d6290c1.so.5.18 (Linux,
+# auditwheel), libpq-e09bc336009703346a155214d71a699c.dll (Windows, delvewheel).
+HASHED = re.compile(r"^(?P<stem>.+?)-[0-9a-f]{8,}(?=\.)")
 
 
 @dataclass
@@ -485,7 +486,7 @@ class Collector:
         dist_name = dist.metadata["Name"]
         folder = Path(dest).parts[0] if Path(dest).parts else ""
         if folder.endswith(".libs") or "/.libs/" in dest.replace("\\", "/"):
-            for known in VENDORED:
+            for known in VENDORED + EXTRA:
                 if HASHED.match(name) and any(fnmatch.fnmatch(name, p) for p in known.patterns):
                     part = self.known(known)
                     part.note = part.note or f"Bundled in the {dist_name} wheel."
