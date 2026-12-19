@@ -133,6 +133,38 @@ In **Settings → Actions → Runners**, the runner shows as **Idle**. After the
 start, `data/.runner` holds the runner's own credentials. You can delete the token line
 from `.env`.
 
+### 6b. Or: in the compose file of Gitea
+
+If Gitea runs in Docker Compose on the same VM, add the runner to that compose file
+instead of making `~/act-runner/compose.yaml`. Keep `config.yaml` and `data` in a
+`runner` folder next to it, and put `RUNNER_TOKEN=...` in the `.env` file of that
+compose project.
+
+```yaml
+  runner:
+    image: gitea/act_runner:latest
+    restart: unless-stopped
+    depends_on:
+      - gitea                                    # the name of your Gitea service
+    environment:
+      CONFIG_FILE: /config.yaml
+      GITEA_INSTANCE_URL: https://gitea.example.com
+      GITEA_RUNNER_REGISTRATION_TOKEN: ${RUNNER_TOKEN}
+      GITEA_RUNNER_NAME: linux-runner
+      SSL_CERT_DIR: /etc/ssl/certs:/private-ca
+    volumes:
+      - ./runner/config.yaml:/config.yaml
+      - ./runner/data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /etc/ssl/private-ca.crt:/private-ca/private-ca.crt:ro
+```
+
+Use the public address `https://gitea.example.com`, not the address of the Gitea container
+on the compose network. The job containers run on networks of their own, and they
+reach Gitea through the address that the runner gives them.
+
+Start only the new service: `docker compose up -d runner`. Gitea keeps running.
+
 ### 7. Check
 
 Push any commit, or re-run the latest workflow on the **Actions** tab. The `CI`
