@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenLabel · Compact study</title>
+<style>
+*{box-sizing:border-box}
+body{max-width:1540px;padding:22px 4vw 50px;margin:auto;background:#f4f6f9;color:#192d46;font:16px/1.5 system-ui,sans-serif}
+header,nav,.bar,.row,.tabs,footer{display:flex;align-items:center;gap:12px}
+header{border-bottom:1px solid #c8d1df;padding-bottom:14px}
+a{color:#244d85}small{font:600 12px monospace;letter-spacing:.09em;color:#506581}
+h1{letter-spacing:-.04em;font-size:clamp(28px,3vw,46px);margin:22px 0 4px}
+p{margin:5px 0 14px;max-width:86ch}
+nav{flex-wrap:wrap;gap:6px;margin:20px 0 12px}
+button{font:inherit;background:white;border:1px solid #bdc9da;color:inherit;padding:6px 12px;border-radius:4px;cursor:pointer}
+button[aria-pressed=true]{color:white;background:#234d81;border-color:#234d81}
+button:hover{box-shadow:inset 0 0 0 2px #74abed}
+button:focus-visible{outline:3px solid #ec9819;outline-offset:1px}
+.fill{flex:1}
+#stage{overflow:hidden;margin:auto;box-shadow:0 5px 18px #273e5e22;outline:1px solid #aab8ca}
+#app{width:1366px;height:768px;transform-origin:top left;background:white;font:14px/1.3 system-ui,sans-serif;display:flex;flex-direction:column;color:#20344d}
+#app button{padding:4px 9px;font-size:14px;min-height:28px}
+.bar,footer{padding:0 12px;white-space:nowrap;flex:none}
+.bar{height:39px;border-bottom:1px solid #c5cfdb;gap:16px}
+.head{background:#233952;color:white;border:0;height:42px}
+.head b{font-size:16px;letter-spacing:-.3px}
+.brand{display:inline-block;width:19px;height:15px;background:#bddaff;clip-path:polygon(0 0,70% 0,100% 50%,70% 100%,0 100%);margin-right:7px;vertical-align:-1px}
+.sep{height:19px;border-left:1px solid #96a9c380}
+.head button{background:#344e6c;color:white;border-color:#6f839a}
+.print{background:#fff;color:#1f3654;padding:5px 16px;border-radius:3px;font-weight:650}
+.tools{font-weight:550}
+#app .active,.badge{color:#174d86;border:1px solid #b2cde9;background:#e5f0fd;border-radius:3px;padding:4px 8px}
+#format{background:#f4f7fb;gap:9px}
+#main{display:flex;flex:1;min-height:0;position:relative}
+#workspace{flex:1;min-width:0;position:relative;overflow:hidden;background:#eceff3}
+#canvas{position:absolute;inset:0;background:url(selected.png) no-repeat 0 77.36%;background-size:128.143% auto}
+#canvas.second{background-image:url(record.png)}
+#canvas.second:after{content:"";position:absolute;left:7.9%;width:71.1%;top:241px;height:100px;outline:1px solid #38a8ff}
+aside{width:300px;overflow:auto;border-left:1px solid #bcc9d9;flex:none;padding:0 14px 12px;background:white}
+.tabs{height:42px;gap:4px;position:sticky;top:0;background:white;border-bottom:1px solid #dce3ec;z-index:1}
+#app .tabs button{flex:1;border:0;border-radius:0}
+#app .tabs button[aria-pressed=true]{background:#fff;color:#154f90;box-shadow:0 3px #245c99;font-weight:650}
+.row{gap:7px;margin:7px 0}
+h3{margin:14px 0 8px;font-size:15px}
+.field{background:white;border:1px solid #bfccdc;border-radius:3px;flex:1;display:flex;gap:9px;align-items:center;padding:5px 8px;min-height:30px}
+.muted{color:#50647d;font-size:13px}
+.group{border-top:1px solid #d4deea;margin-top:13px}
+#format .field{flex:none}
+footer{background:#f5f7fa;border-top:1px solid #c3cfdc;height:29px;font-size:13px}
+.narrow .optional{display:none}
+.narrow .bar{gap:11px}
+.narrow aside{width:286px}
+[hidden]{display:none!important}
+#caption{padding:18px 0 0;max-width:95ch}
+.help{font-size:14px;color:#465d76}
+@media(max-width:850px){nav .fill{display:none}nav button{font-size:14px}}
+</style>
+<header><b>OpenLabel</b><small>DESIGN STUDY / 02</small><span class="fill"></span><a href="editor-audit.html">First audit</a></header>
+<h1>Compact, three ways</h1>
+<p>Where should the controls go when you select text? Compare one change at a time on the same 50 × 12 mm label.</p>
+<nav aria-label="Design and viewport">
+<button data-mode="0">A　Precision</button>
+<button data-mode="1">B　Content</button>
+<button data-mode="2">C　Format bar</button>
+<span class="fill"></span>
+<button data-width="1366">1366 × 768</button>
+<button data-width="960">960 × 680</button>
+</nav>
+<div id="stage"><div id="app">
+<div class="bar head">
+<b><i class="brand"></i>OpenLabel</b><span class="sep"></span>
+<span>New</span><span>Open</span><span>Save</span><span class="optional">Save as</span>
+<span class="sep"></span><span>↶　↷</span>
+<span class="fill"></span><strong>part-label.olabel</strong><span class="fill"></span>
+<button id="next" title="Switch between the two captured records">Record 1 / 4　›</button>
+<span class="sep"></span>Preview / PDF <span class="print">Print…</span>
+</div>
+<div class="bar tools">
+<span>＋ Text</span><span>Barcode ⌄</span><span>Image</span><span>Shape ⌄</span>
+<span class="sep"></span><span>Duplicate</span><span class="optional">Cut　 Copy　 Paste　 Group</span>
+<span>Arrange ⌄</span><span class="fill"></span>
+<span class="active">✓ Snap</span><span class="optional">Printable area</span><span class="sep"></span>
+<span>−　 <span id="zoom">528%</span>　＋　 Fit</span><button id="toggle">Inspector</button>
+</div>
+<div class="bar" id="format" hidden>
+<strong>Text</strong><span class="field">Noto Sans　　　　 ⌄</span><span class="field">9 pt　⌄</span>
+<span class="field"><b>B</b>　<i>I</i>　◼</span><span class="sep"></span>
+<span class="active">Left</span> Center　Right <span class="sep"></span> Top　Middle　Bottom
+<span class="sep"></span>☑ Wrap lines
+</div>
+<div id="main">
+<div id="workspace"><div id="canvas" role="img" aria-label="Sample tape label with the part number selected"></div></div>
+<aside id="panel">
+<div class="tabs"><button id="props">Properties</button><button id="data">Data</button></div>
+<div id="sections"></div>
+</aside>
+</div>
+<footer><b>50 × 12 mm</b><span>Tape</span><span class="sep"></span>Text selected <span class="fill"></span><span id="status"></span><span class="sep"></span>parts.csv　·　4 records</footer>
+</div></div>
+<p id="caption" aria-live="polite"></p>
+<p class="help">Try the two window sizes, Inspector, Properties, Data and the record switch. The switch cycles through two captured records. Other controls illustrate placement only. The mockups scale to your browser width.</p>
+<script>
+const el = id => document.getElementById(id);
+let mode = 1, width = 1366, record = 1, data = false;
+const notes = [
+  "<b>A · Precision.</b> The closest match to the first Compact concept. X, Y and dimensions stay in the same place across object types. Try positioning a text box, then finding the literal prefix.",
+  "<b>B · Content.</b> The same panel puts words and field bindings first. This shortens the path from selection to editing, but moves geometry down. Try changing a prefix, then finding the rotation field.",
+  "<b>C · Format bar.</b> Typography moves above the canvas. Position and content stay in the inspector. This frees inspector space and costs 39 pixels of canvas height. Check whether that trade works at 960 pixels."
+];
+function field(label, value, unit = "") {
+  return `<div class="field"><span class="muted">${label}</span>${value}<span class="fill"></span><span class="muted">${unit}</span></div>`;
+}
+const geometry = `<section class="group"><h3>Position and size</h3>
+<div class="row">${field("X","2.00","mm")}${field("Y","1.00","mm")}</div>
+<div class="row">${field("W","38.00","mm")}${field("H","5.00","mm")}</div>
+<div class="row">${field("Rotation","0.0","°")}</div></section>`;
+const type = `<section class="group"><h3>Typography</h3>
+<div class="row"><div class="field">Noto Sans <span class="fill"></span>⌄</div><span class="field" style="flex:none">9 pt　⌄</span></div>
+<div class="row"><span class="field"><b>B</b>　<i>I</i></span><span class="field">◼　Black　⌄</span></div>
+<div class="row"><span class="badge">Left</span>　 Center　 Right</div>
+<div class="row">Top　 Middle　 Bottom</div><div class="row">☑　Wrap lines</div></section>`;
+function fit() {
+  const canvas = el("canvas"), work = el("workspace");
+  const w = work.clientWidth, h = work.clientHeight;
+  const ratio = Math.min(w / 1066, h / 662);
+  // Use the same region of both source captures. Keep the rulers and label together.
+  Object.assign(canvas.style, {
+    width:"1066px",height:"662px",left:"50%",top:"50%",
+    transform:"translate(-50%,-50%) scale("+ratio+")"
+  });
+  el("zoom").textContent = Math.round(528 * ratio) + "%";
+  const factor = Math.min(1, (document.body.clientWidth - 2 * parseFloat(getComputedStyle(document.body).paddingLeft)) / width);
+  el("app").style.transform = "scale("+factor+")";
+  el("stage").style.width = width * factor+"px";
+  el("stage").style.height = el("app").offsetHeight * factor+"px";
+}
+function draw() {
+  const pn = "PN-000"+record;
+  const content = `<section class="group"><h3>Content</h3>
+    <div class="row"><div class="field"><b>Part Number:</b><span class="badge">PartNumber ⌄</span></div></div>
+    <div class="row"><span class="muted">Field value　${pn}</span><span class="fill"></span><b>＋ Field</b></div></section>`;
+  const source = `<h3>Sources</h3><div class="field"><b>Parts</b>　parts.csv</div><p class="muted">4 records　 ·　 Record ${record}</p>
+    <div class="group"><h3>Fields</h3>PartNumber<div class="row">${field("",pn)}</div><p class="muted">Used by text and QR Code</p>
+    Description<div class="row">${field("",record===1?"Hex bolt M6 x 20":"Hex nut M6")}</div><p class="muted">Used by text</p></div>`;
+  el("sections").innerHTML = data ? source : '<h3>Text</h3>' + [geometry+content+type,content+type+geometry,geometry+content][mode] + '<div class="group"><h3>▸　More options</h3></div>';
+  el("app").classList.toggle("narrow",width===960);
+  el("app").style.width = width+"px";
+  el("app").style.height = (width===960 ? 680 : 768)+"px";
+  el("format").hidden = mode !== 2;
+  el("canvas").classList.toggle("second",record===2);
+  el("status").textContent = pn;
+  el("next").textContent = "Record "+record+" / 4　"+(record===1?"›":"‹");
+  el("caption").innerHTML = notes[mode];
+  el("toggle").setAttribute("aria-expanded",!el("panel").hidden);
+  el("toggle").textContent = el("panel").hidden ? "Show inspector" : "Hide inspector";
+  el("props").setAttribute("aria-pressed",!data);
+  el("data").setAttribute("aria-pressed",data);
+  document.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.mode===mode));
+  document.querySelectorAll("[data-width]").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.width===width));
+  fit();
+}
+document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{
+  mode=+b.dataset.mode;data=false;el("panel").hidden=false;el("panel").scrollTop=0;draw();
+});
+document.querySelectorAll("[data-width]").forEach(b=>b.onclick=()=>{width=+b.dataset.width;draw()});
+el("next").onclick=()=>{record=3-record;draw()};
+el("toggle").onclick=()=>{el("panel").hidden=!el("panel").hidden;draw()};
+el("props").onclick=()=>{data=false;draw()};
+el("data").onclick=()=>{data=true;draw()};
+window.onresize=fit;
+draw();
+</script></html>
