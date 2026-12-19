@@ -29,6 +29,7 @@ const NUDGE = 0.1; // mm per arrow key press; 1 mm with Shift
 
 // Shortcuts that Python carries out: [ctrl, shift, key] -> action. Ctrl is Cmd on macOS.
 const SHORTCUTS = [
+  [false, false, "f4", "inspector"],
   [true, false, "z", "undo"], [true, true, "z", "redo"], [true, false, "y", "redo"],
   [true, false, "s", "save"], [true, true, "s", "save-as"],
   [true, false, "n", "new"], [true, false, "o", "open"],
@@ -41,7 +42,7 @@ const SHORTCUTS = [
   [true, true, "]", "front"], [true, true, "[", "back"],
 ];
 // Shortcuts that work while typing in a field too.
-const ANYWHERE = new Set(["save", "save-as", "print", "preview"]);
+const ANYWHERE = new Set(["inspector", "save", "save-as", "print", "preview"]);
 // Brackets by position, so Shift (which turns "]" into "}") and other layouts work.
 const KEY_CODES = { BracketRight: "]", BracketLeft: "[" };
 const SNAP_LINE = "#e91e63";
@@ -917,6 +918,7 @@ export default {
       const key = KEY_CODES[ev.code] || ev.key.toLowerCase();
       const inField = this.editing(ev.target);
       const found = SHORTCUTS.find(([c, sh, k]) => c === ctrl && sh === ev.shiftKey && k === key);
+      if (key === "f4" && (ev.altKey || ev.repeat)) return;
       if (found && (!inField || ANYWHERE.has(found[3]))) {
         ev.preventDefault();
         this.$emit("shortcut", { action: found[3] });

@@ -446,3 +446,51 @@ def test_right_click_selects_and_brackets_restack(serve, example, run_steps):
     assert state["menuClosed"] and state["keptSelection"] == ["part-number-qr"]
     assert state["prevented"] is True
     assert state["order"][0] == "part-number-qr"  # Ctrl+Shift+[ sent it to the back
+
+
+def test_inspector_in_narrow_windows(serve, example, run_steps):
+    url = serve(example)
+    for width in (960, 1023, 1024):
+        (result,) = run_steps(
+            url,
+            [
+                KEYS
+                + """
+                canvas.select(["part-number-text"]);
+                await pause();
+                const button = [...document.querySelectorAll("button")]
+                    .find(b => b.innerText.includes("Inspector"));
+                const visible = () => document.querySelector("aside").getBoundingClientRect().x
+                    < innerWidth;
+                const initial = visible();
+                button.click();
+                await pause(500);
+                const closed = !visible() && document.activeElement === button;
+                const key = press("F4");
+                await pause(500);
+                const focused = document.activeElement.innerText;
+                const tabs = document.querySelectorAll("aside .q-tab");
+                tabs[1].click();
+                await pause();
+                const data = document.querySelector("aside").innerText.includes("Sources");
+                press("F4");
+                await pause(500);
+                button.click();
+                await pause(500);
+                return [innerWidth, initial, closed, key, focused, data, visible(),
+                        document.activeElement.innerText, canvas.selectedIds()];
+                """
+            ],
+            width=width,
+        )
+        assert result == [
+            width,
+            True,
+            True,
+            True,
+            "Properties",
+            True,
+            True,
+            "Data",
+            ["part-number-text"],
+        ]
