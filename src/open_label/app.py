@@ -17,7 +17,7 @@ from fastapi import Response
 from nicegui import Client, app, background_tasks, context, ui
 from nicegui import run as nicegui_run
 
-from open_label import files, recovery
+from open_label import files, recovery, theme
 from open_label.canvas import LabelCanvas
 from open_label.data import credentials, sql_source, trust
 from open_label.data.dataset import Value
@@ -1141,6 +1141,7 @@ class LabelView:
 
     def build(self) -> None:
         self.client = context.client
+        ui.add_css(theme.COMPACT + theme.CONTROLS)
         flat = "flat dense color=white"
         with ui.header().classes("items-center gap-2 py-1"):
             ui.label(TITLE).classes("text-lg font-medium").mark("app-title")

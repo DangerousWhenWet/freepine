@@ -15,6 +15,7 @@ from typing import Any
 
 from nicegui import ui
 
+from open_label import theme
 from open_label.barcode import gs1
 from open_label.barcode.encode import (
     DEFAULT_QUIET_ZONES,
@@ -140,43 +141,13 @@ class BoundFields:
         self._typing.end()
 
     def _field(self, widget: Any, get: Callable[[], Any], make: Callable[[Any], Command]) -> Any:
+        theme.style_control(widget)
         if hasattr(widget, "without_auto_validation"):
             widget.without_auto_validation()  # the command checks the value
         widget.on_value_change(lambda e: self._commit(widget, make, e.value, get()))
         widget.on("blur", self._end_merge)
         self._fields.append((widget, get))
         return widget
-
-
-# Compact B uses inline labels. Keep textareas free to grow with their contents.
-_TEXT_INSPECTOR_CSS = """
-.text-inspector .q-field, .text-inspector .q-checkbox { font-size: 13px; }
-.text-inspector .q-field__input { min-height: 18px; line-height: 18px; }
-.text-inspector .q-field__prefix { margin-inline-end: 5px; }
-.text-inspector .q-textarea .q-field__control-container { padding-block: 0; }
-.text-inspector .q-field__control { padding: 0 8px; min-height: 30px; height: auto; }
-.text-inspector .q-field__marginal { height: 30px; font-size: 18px; }
-.text-inspector .q-field__native,
-.text-inspector .q-field__prefix,
-.text-inspector .q-field__suffix {
-    min-height: 30px;
-    padding-block: 6px;
-    line-height: 18px;
-}
-.text-inspector .q-field__prefix,
-.text-inspector .q-field__suffix { font-size: 12px; color: #50647d; }
-.text-inspector .q-field__control:before { border-color: #bfccdc; }
-.text-inspector .bound-field .q-field__control {
-    background: #244e83;
-    border-radius: 5px;
-}
-.text-inspector .bound-field .q-field__native,
-.text-inspector .bound-field .q-field__marginal { color: white; font-weight: 600; }
-.text-inspector .bound-field.q-field--focused .q-field__control {
-    outline: 2px solid #3478bd;
-    outline-offset: 1px;
-}
-"""
 
 
 class PropertiesPanel(BoundFields):
@@ -208,8 +179,7 @@ class PropertiesPanel(BoundFields):
     # ------------------------------------------------------------ state
 
     def build(self) -> None:
-        ui.add_css(_TEXT_INSPECTOR_CSS)
-        self.container = ui.column().classes("w-full gap-2").mark("properties")
+        self.container = ui.column().classes("w-full ol-inspector").mark("properties")
         self.refresh()
 
     def show(self, ids: list[str]) -> None:
@@ -294,14 +264,14 @@ class PropertiesPanel(BoundFields):
         decimals: int = 2,
         minimum: float | None = None,
     ) -> ui.number:
-        compact = isinstance(self.element(), TextElement)
+        compact = name in {"x", "y", "width", "height", "rotation"}
         widget = ui.number(
             None if compact else label, step=step, min=minimum, format=f"%.{decimals}f"
         )
         widget.props(f'dense suffix="{suffix}"').classes("flex-1 min-w-0").mark(f"prop-{name}")
         if compact:
             prefix = {"Width": "W", "Height": "H"}.get(label, label)
-            widget.props(f'outlined prefix="{prefix}" aria-label="{label}"')
+            widget.props(f'prefix="{prefix}" aria-label="{label}"')
         return self._field(
             widget, self._attr(name), lambda v: self._set(f"Change {label.lower()}", **{name: v})
         )
@@ -310,6 +280,9 @@ class PropertiesPanel(BoundFields):
 
     def _build_fields(self) -> None:
         element = self.element()
+        self.container.classes(remove="text-inspector")
+        if isinstance(element, TextElement):
+            self.container.classes("text-inspector")
         if element is None:
             if len(self.ids) > 1:
                 ui.label(f"{len(self.ids)} elements selected.").classes("text-grey-7")
@@ -324,18 +297,10 @@ class PropertiesPanel(BoundFields):
             "shape": getattr(element, "shape", "").capitalize(),
             "line": "Line",
         }.get(element.type, element.type)
-        ui.label(kind).classes("text-sm font-medium").mark("prop-kind")
+        ui.label(kind).classes("ol-heading").mark("prop-kind")
         if isinstance(element, TextElement):
-            with ui.column().classes("w-full gap-1 text-inspector"):
-                self._text_fields(element)
-                self._text_section("Position and size")
-                self._geometry_fields(element)
-                self._name_field(compact=True)
-        else:
-            self._name_field()
-            self._geometry_fields(element)
-
-        if isinstance(element, ImageElement):
+            self._text_fields(element)
+        elif isinstance(element, ImageElement):
             self._image_fields(element)
         elif isinstance(element, ShapeElement):
             self._shape_fields(element)
@@ -344,20 +309,26 @@ class PropertiesPanel(BoundFields):
         elif isinstance(element, BarcodeElement):
             self._barcode_fields(element)
         elif isinstance(element, GroupElement):
-            ui.label(f"{len(element.children)} elements. Double-click to edit them.").classes(
-                "text-xs text-grey-7"
-            )
-        ui.label(f"ID {element.id}").classes("text-xs text-grey-6").mark("prop-id")
+            count = len(element.children)
+            noun = "element" if count == 1 else "elements"
+            ui.label(f"{count} {noun}. Double-click to edit the group.").classes("ol-note")
+        if isinstance(element, LineElement):
+            theme.section("Endpoints")
+        elif isinstance(element, GroupElement):
+            theme.section("Position and rotation")
+        else:
+            theme.section("Position and size")
+        self._geometry_fields(element)
+        self._name_field()
+        ui.label(f"ID {element.id}").classes("ol-note").mark("prop-id")
 
-    def _name_field(self, *, compact: bool = False) -> None:
+    def _name_field(self) -> None:
         name = (
-            ui.input(None if compact else "Name")
-            .props("dense clearable")
+            ui.input()
+            .props("clearable prefix=Name aria-label=Name")
             .classes("w-full")
             .mark("prop-name")
         )
-        if compact:
-            name.props("outlined prefix=Name aria-label=Name")
         self._field(
             name,
             lambda: self.element().name or "",
@@ -376,9 +347,9 @@ class PropertiesPanel(BoundFields):
                 self._number("Width", "width", minimum=0.01)
                 self._number("Height", "height", minimum=0.01)
         elif isinstance(element, BarcodeElement):
-            size = ui.label().classes("text-xs text-grey-7").mark("prop-size")
+            size = ui.label().classes("ol-note").mark("prop-size")
             self._fields.append((_TextProxy(size), self._barcode_size))
-            prints = ui.label().classes("text-xs text-grey-7").mark("prop-prints")
+            prints = ui.label().classes("ol-note").mark("prop-prints")
             self._fields.append((_TextProxy(prints), self._barcode_prints))
         if not isinstance(element, LineElement):  # a line turns with its end points
             self._number("Rotation", "rotation", suffix="°", step=1, decimals=1)
@@ -425,7 +396,8 @@ class PropertiesPanel(BoundFields):
             options = {NOT_IN_LIBRARY: "Not in the library", **options}
         with ui.row().classes("w-full items-center no-wrap gap-1"):
             choice = ui.select(options, label="From the library", with_input=True)
-            choice.props("dense").classes("flex-1 min-w-0").mark("media-library")
+            theme.style_control(choice)
+            choice.classes("flex-1 min-w-0").mark("media-library")
             self._fields.append((choice, lambda: entry.id if entry else NOT_IN_LIBRARY))
             choice.on_value_change(lambda e: self._use_entry(e.value))
             ui.button(icon="bookmark_add", on_click=self._save_to_library).props(
@@ -493,7 +465,7 @@ class PropertiesPanel(BoundFields):
 
     def _label_fields(self) -> None:
         media = self.document().media
-        ui.label("Label").classes("text-sm font-medium").mark("prop-kind")
+        ui.label("Label").classes("ol-heading").mark("prop-kind")
         library = self.library()
         if library is not None:
             self._library_fields(library)
@@ -510,7 +482,7 @@ class PropertiesPanel(BoundFields):
             if not tape:
                 self._media_number("Columns", "columns", minimum=1, whole=True)
         if media.kind == "sheet":
-            ui.label("Sheet").classes("text-xs text-grey-7")
+            theme.section("Sheet")
             with ui.row().classes("w-full no-wrap gap-2"):
                 self._page_number("Page width", "width")
                 self._page_number("Page height", "height")
@@ -518,7 +490,7 @@ class PropertiesPanel(BoundFields):
                 self._media_number("Rows", "rows", minimum=1, whole=True)
                 ui.element("div").classes("flex-1")
         if media.kind == "sheet" or media.columns > 1:
-            ui.label("Placement").classes("text-xs text-grey-7")
+            theme.section("Placement")
             with ui.row().classes("w-full no-wrap gap-2"):
                 self._media_number("Left margin", "margin_left")
                 self._media_number("Top margin", "margin_top")
@@ -531,8 +503,9 @@ class PropertiesPanel(BoundFields):
                 self._media_value("slot_order"),
                 lambda v: self._set_media(slot_order=v),
             )
+        theme.section("Document")
         self._include_fonts_fields()
-        ui.label("Select an element to edit it.").classes("text-xs text-grey-7")
+        ui.label("Select an element to edit it.").classes("ol-note")
 
     def _include_fonts_fields(self) -> None:
         """The option to save the label's fonts in the file, and what it leaves out."""
@@ -571,28 +544,18 @@ class PropertiesPanel(BoundFields):
         style = {**self.element().style.model_dump(), **changes}
         return self._set("Change text style", style=style)
 
-    @staticmethod
-    def _text_section(title: str) -> None:
-        ui.label(title).classes(
-            "w-full text-sm font-medium text-slate-800 border-t border-slate-300 pt-1"
-        )
-
     def _text_fields(self, element: TextElement) -> None:
-        self._text_section("Content")
+        theme.section("Content")
         self._runs(element)
-        self._text_section("Typography")
+        theme.section("Typography")
 
         if self._family_options is None:
             self._family_options = GENERIC_FAMILIES + self.families()
         with ui.row().classes("w-full no-wrap gap-2 items-center"):
             family = ui.select(self._family_options, with_input=True, new_value_mode="add-unique")
-            family.props("dense outlined aria-label=Font").classes("flex-1 min-w-0").mark(
-                "prop-family"
-            )
+            family.props("aria-label=Font").classes("flex-1 min-w-0").mark("prop-family")
             size = ui.number(step=0.5, min=0.5, format="%.1f")
-            size.props('dense outlined aria-label=Size suffix="pt"').classes("w-20").mark(
-                "prop-font-size"
-            )
+            size.props('aria-label=Size suffix="pt"').classes("w-20").mark("prop-font-size")
             self._field(size, self._style("size"), lambda v: self._set_style(size=v))
 
         def current_family() -> str:
@@ -627,29 +590,17 @@ class PropertiesPanel(BoundFields):
             wrap = ui.checkbox("Wrap lines").props("dense").mark("prop-wrap")
             self._field(wrap, self._attr("wrap"), lambda v: self._set("Change wrapping", wrap=v))
 
-        color = (
-            ui.color_input()
-            .props("dense outlined prefix=Color aria-label=Color")
-            .classes("w-full")
-            .mark("prop-color")
-        )
-        color.button.props("dense size=sm aria-label=Palette")
+        color = theme.color_control().mark("prop-color")
         self._field(color, self._style("color"), lambda v: self._set_style(color=v.lower()))
 
         with ui.row().classes("w-full no-wrap gap-2 items-center"):
-            align = (
-                ui.toggle({"left": "Left", "center": "Center", "right": "Right"})
-                .props("dense no-caps spread unelevated toggle-color=blue-9 size=12px")
-                .classes("w-full bg-slate-100")
-                .mark("prop-align")
+            align = ui.toggle({"left": "Left", "center": "Center", "right": "Right"}).mark(
+                "prop-align"
             )
             self._field(align, self._attr("align"), lambda v: self._set("Align", align=v))
         with ui.row().classes("w-full no-wrap gap-2 items-center"):
-            valign = (
-                ui.toggle({"top": "Top", "middle": "Middle", "bottom": "Bottom"})
-                .props("dense no-caps spread unelevated toggle-color=blue-9 size=12px")
-                .classes("w-full bg-slate-100")
-                .mark("prop-vertical-align")
+            valign = ui.toggle({"top": "Top", "middle": "Middle", "bottom": "Bottom"}).mark(
+                "prop-vertical-align"
             )
             self._field(
                 valign,
@@ -674,16 +625,11 @@ class PropertiesPanel(BoundFields):
         for index, run in enumerate(element.runs):
             with ui.row().classes("w-full no-wrap gap-1 items-center").mark(f"run-{index}"):
                 if isinstance(run, VariableRun):
-                    widget = ui.select(variables).props("dense outlined aria-label=Field")
-                    widget.classes("bound-field").tooltip("Linked field")
-                    with widget.add_slot("prepend"):
-                        ui.icon("data_object", size="18px")
+                    widget = theme.binding(variables)
                     get = lambda i=index: self.element().runs[i].variable  # noqa: E731
                     make = lambda v, i=index: self._set_run(i, variable=v)  # noqa: E731
                 else:
-                    widget = ui.textarea().props(
-                        "dense outlined autogrow rows=1 aria-label=Text placeholder=Text"
-                    )
+                    widget = ui.textarea().props("autogrow rows=1 aria-label=Text placeholder=Text")
                     get = lambda i=index: self.element().runs[i].text  # noqa: E731
                     make = lambda v, i=index: self._set_run(i, text=v)  # noqa: E731
                 widget.classes("flex-1 min-w-0").mark(f"run-{index}-value")
@@ -734,11 +680,11 @@ class PropertiesPanel(BoundFields):
             except EditError as error:
                 ui.notify(str(error), type="negative")
 
-        button = ui.button(icon=icon, on_click=flip).props("flat dense round size=sm")
+        button = ui.button(icon=icon, on_click=flip, color=None).props("flat dense round size=sm")
         button.props(f'aria-label="{name.capitalize()} for run {index + 1}"').tooltip(
             name.capitalize()
         )
-        button.mark(f"run-{index}-{name}")
+        button.classes("ol-run-style").mark(f"run-{index}-{name}")
         self._fields.append((_ToggleProxy(button), active))
 
     def _set_run(self, index: int, **changes: Any) -> Command:
@@ -795,7 +741,7 @@ class PropertiesPanel(BoundFields):
         symbology = ui.select(SYMBOLOGY_NAMES, label="Symbology").props("dense").classes("w-full")
         symbology.mark("prop-symbology")
         self._field(symbology, self._attr("symbology"), self._change_symbology)
-        ui.label("Data").classes("text-sm font-medium")
+        theme.section("Data")
         self._parts(element)
         linear = element.symbology in LINEAR
         with ui.row().classes("w-full no-wrap gap-2"):
@@ -879,7 +825,7 @@ class PropertiesPanel(BoundFields):
         entry = next((a for a in self.document().assets if a.sha256 == element.asset), None)
         info = self._image_info(element)
         ui.separator()
-        ui.label(entry.name if entry else "Missing image").classes("text-sm font-medium").mark(
+        ui.label(entry.name if entry else "Missing image").classes("ol-heading").mark(
             "prop-image-name"
         )
         if info is None:
@@ -892,7 +838,7 @@ class PropertiesPanel(BoundFields):
             if info.media_type == "image/svg+xml"
             else f"{info.width:g} \u00d7 {info.height:g} pixels"
         )
-        ui.label(size).classes("text-xs text-grey-7").mark("prop-image-size")
+        ui.label(size).classes("ol-note").mark("prop-image-size")
 
         def restore() -> None:
             current = self.element()
@@ -951,7 +897,7 @@ class PropertiesPanel(BoundFields):
         )
 
     def _color(self, part: str) -> None:
-        color = ui.color_input("Color").props("dense").classes("flex-1 min-w-0")
+        color = theme.color_control()
         color.mark(f"prop-{part}-color")
         self._field(
             color,
@@ -969,22 +915,20 @@ class PropertiesPanel(BoundFields):
                 sides, self._attr("sides"), lambda v: self._set("Change sides", sides=int(v))
             )
 
-        ui.separator()
-        ui.label("Fill").classes("text-sm font-medium")
+        theme.section("Fill")
         kind = ui.toggle({"none": "None", "solid": "Solid", "hatch": "Hatch"})
-        kind.props("dense no-caps size=sm").mark("prop-fill-kind")
+        kind.mark("prop-fill-kind")
         self._field(
             kind,
             self._paint("fill", "kind"),
             lambda v: self._set_paint("fill", "Change fill", kind=v),
         )
         if element.fill.kind != "none":
-            with ui.row().classes("w-full no-wrap gap-2"):
-                self._color("fill")
-                self._percent("fill")
+            self._color("fill")
+            self._percent("fill")
         if element.fill.kind == "hatch":
             pattern = ui.toggle({"lines": "Lines", "cross": "Cross", "dots": "Dots"})
-            pattern.props("dense no-caps size=sm").mark("prop-hatch-pattern")
+            pattern.mark("prop-hatch-pattern")
             self._field(
                 pattern,
                 lambda: self.element().fill.hatch.pattern,
@@ -1020,8 +964,7 @@ class PropertiesPanel(BoundFields):
         self._stroke_fields("Outline")
 
     def _stroke_fields(self, title: str) -> None:
-        ui.separator()
-        ui.label(title).classes("text-sm font-medium")
+        theme.section(title)
         with ui.row().classes("w-full no-wrap gap-2"):
             self._number_field(
                 "Width",
@@ -1034,7 +977,7 @@ class PropertiesPanel(BoundFields):
             self._percent("stroke")
         self._color("stroke")
         pattern = ui.toggle({"solid": "Solid", "dashed": "Dashed", "dotted": "Dotted"})
-        pattern.props("dense no-caps size=sm").mark("prop-stroke-pattern")
+        pattern.mark("prop-stroke-pattern")
         self._field(
             pattern,
             self._paint("stroke", "pattern"),
@@ -1083,8 +1026,7 @@ class PropertiesPanel(BoundFields):
 
     def _line_fields(self) -> None:
         self._stroke_fields("Stroke")
-        ui.separator()
-        ui.label("Arrowheads").classes("text-sm font-medium")
+        theme.section("Arrowheads")
         with ui.row().classes("w-full no-wrap gap-2 items-center"):
             for name, text in (("start_arrow", "Start"), ("end_arrow", "End")):
                 box = ui.checkbox(text).props("dense").mark(f"prop-{name}")
@@ -1100,7 +1042,7 @@ class PropertiesPanel(BoundFields):
         for index, part in enumerate(element.data):
             with ui.row().classes("w-full no-wrap gap-1 items-center").mark(f"part-{index}"):
                 if isinstance(part, VariablePart):
-                    widget = ui.select(variables, label="Field").props("dense")
+                    widget = theme.binding(variables)
                     get = lambda i=index: self.element().data[i].variable  # noqa: E731
                     make = lambda v, i=index: self._set_part(i, variable=v)  # noqa: E731
                 elif isinstance(part, AiPart):
@@ -1113,7 +1055,7 @@ class PropertiesPanel(BoundFields):
                     get = lambda i=index: self.element().data[i].ai  # noqa: E731
                     make = lambda v, i=index: self._set_part(i, ai=str(v))  # noqa: E731
                 else:
-                    widget = ui.input("Text").props("dense")
+                    widget = ui.input().props("aria-label=Text placeholder=Text")
                     get = lambda i=index: self.element().data[i].text  # noqa: E731
                     make = lambda v, i=index: self._set_part(i, text=v)  # noqa: E731
                 widget.classes("flex-1 min-w-0").mark(f"part-{index}-value")
@@ -1218,7 +1160,6 @@ class _ToggleProxy:
     @value.setter
     def value(self, on: bool) -> None:
         self._value = on
-        self.button.props["color"] = "blue-9" if on else "grey-7"
         self.button.props["aria-pressed"] = str(on).lower()
 
 

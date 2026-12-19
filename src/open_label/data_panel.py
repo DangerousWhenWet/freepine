@@ -97,7 +97,7 @@ class DataPanel(BoundFields):
         self._shape: tuple | None = None
 
     def build(self) -> None:
-        self.container = ui.column().classes("w-full gap-2").mark("data-panel")
+        self.container = ui.column().classes("w-full ol-inspector").mark("data-panel")
         self.refresh()
 
     def shape(self) -> tuple:
@@ -148,7 +148,7 @@ class DataPanel(BoundFields):
     def _sources(self) -> None:
         sources, _ = self._shape
         with ui.row().classes("w-full items-center"):
-            ui.label("Sources").classes("text-sm font-medium")
+            ui.label("Sources").classes("ol-heading")
             ui.space()
             ui.button("Link CSV", icon="add_link", on_click=self.link).props(
                 "flat dense no-caps size=sm"
@@ -197,7 +197,7 @@ class DataPanel(BoundFields):
         session = self.session()
         document = session.document
         with ui.row().classes("w-full items-center"):
-            ui.label("Fields").classes("text-sm font-medium")
+            ui.label("Fields").classes("ol-heading")
             ui.space()
             columns = [(s, c) for s in document.sources for c in session.data.columns(s.id)]
             button = ui.button("Field", icon="add").props("flat dense no-caps size=sm")
@@ -223,9 +223,9 @@ class DataPanel(BoundFields):
         sources = {s.id: s.name for s in document.sources}
         for index, variable in enumerate(document.variables):
             uses = variable_uses(document, {variable.id})
-            with ui.column().classes("w-full gap-0").mark(f"field-{index}"):
+            with ui.column().classes("w-full ol-field-card").mark(f"field-{index}"):
                 with ui.row().classes("w-full items-center no-wrap gap-1"):
-                    name = ui.input("Name").props("dense").classes("flex-1 min-w-0")
+                    name = ui.input().props("prefix=Name aria-label=Name").classes("flex-1 min-w-0")
                     self._field(
                         name.mark(f"field-{index}-name"),
                         lambda i=variable.id: self._variable(i).name,
@@ -253,9 +253,9 @@ class DataPanel(BoundFields):
                     kind = f"Column {variable.column!r} of {sources.get(variable.source, '?')}"
                 else:
                     kind = "Fixed value"
-                ui.label(kind).classes("text-xs text-grey-7")
+                ui.label(kind).classes("ol-note")
                 if uses:
-                    ui.label(f"Used by {uses_text(uses)}").classes("text-xs text-grey-7").mark(
+                    ui.label(f"Used by {uses_text(uses)}").classes("ol-note").mark(
                         f"field-{index}-uses"
                     )
                 if variable.clock == "date":
@@ -329,7 +329,7 @@ class DataPanel(BoundFields):
 
             return get, make
 
-        choice = ui.select(FORMAT_CHOICES, label="Format").props("dense")
+        choice = ui.select(FORMAT_CHOICES).props("prefix=Format aria-label=Format")
         self._field(choice.classes("w-full").mark(f"field-{index}-format"), get_choice, set_choice)
         if isinstance(variable.format, NumberFormat):
             with ui.row().classes("w-full no-wrap gap-2"):
