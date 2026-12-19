@@ -30,6 +30,9 @@ MODULES = [
 ]
 if sys.platform.startswith("linux"):
     MODULES.append("webview.platforms.qt")  # the desktop window on Linux
+elif sys.platform == "win32":
+    # The desktop window on Windows: pythonnet, WinForms and the WebView2 DLLs; and ODBC.
+    MODULES += ["clr", "webview.platforms.edgechromium", "webview.platforms.winforms", "pyodbc"]
 DATA_FILES = [
     ("open_label.canvas", "label_canvas.js"),
     ("open_label.canvas", "vendor/konva"),
@@ -132,10 +135,17 @@ WEB_PAGE = "<title>OpenLabel</title><script>document.title += ':' + (6 * 7)</scr
 
 
 def _web_engine() -> str:
-    """Load a page in the Qt web engine of the desktop window (Linux), without showing
-    it, and read a value that JavaScript set."""
-    if not sys.platform.startswith("linux"):
-        return "skipped: the window uses WebView2 on this system"
+    """Load a page in the web engine of the desktop window, without showing it, and read
+    a value that JavaScript set."""
+    if sys.platform.startswith("linux"):
+        return _qt_web_engine()
+    if sys.platform == "win32":
+        return _webview2()
+    return f"skipped: no check on {sys.platform}"
+
+
+def _qt_web_engine() -> str:
+    """Qt WebEngine, through pywebview's Qt backend (Linux)."""
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
     if os.geteuid() == 0:  # Chromium's sandbox does not run as root, as in containers
@@ -163,6 +173,35 @@ def _web_engine() -> str:
     if found != ["OpenLabel:42"]:
         raise RuntimeError(f"the page did not run: {found or 'no answer in 30 s'}")
     return "a page ran JavaScript"
+
+
+def _webview2() -> str:
+    """WebView2, through pywebview as the app uses it (Windows). The window is hidden."""
+    import webview
+    from webview.platforms import winforms  # it chooses the renderer
+
+    if winforms.renderer != "edgechromium":
+        raise RuntimeError(f"no WebView2 runtime: pywebview would use {winforms.renderer}")
+    try:
+        from Microsoft.Web.WebView2.Core import CoreWebView2Environment
+
+        version = f"WebView2 {CoreWebView2Environment.GetAvailableBrowserVersionString()}"
+    except Exception as error:
+        version = f"WebView2 (version unknown: {type(error).__name__})"
+    found: list[str] = []
+    window = webview.create_window("OpenLabel self-test", html=WEB_PAGE, hidden=True)
+
+    def check() -> None:
+        try:
+            if window.events.loaded.wait(30):
+                found.append(str(window.evaluate_js("document.title")))
+        finally:
+            window.destroy()
+
+    webview.start(check, gui="edgechromium", private_mode=True)
+    if found != ["OpenLabel:42"]:
+        raise RuntimeError(f"the page did not run: {found or 'not loaded in 30 s'}")
+    return f"a page ran JavaScript in {version}"
 
 
 def run(out: TextIO, out_dir: Path | None = None) -> int:
