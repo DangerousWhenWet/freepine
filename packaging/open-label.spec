@@ -1,6 +1,7 @@
 # PyInstaller spec for OpenLabel (ADR-0030). Build with: python packaging/build.py
 # A folder build (onedir): dist/open-label/ on Linux, dist/OpenLabel/ on Windows.
 import sys
+from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_all, collect_submodules, copy_metadata
 
@@ -68,6 +69,13 @@ def _unused_translation(dest: str) -> bool:
 
 
 analysis.datas = [entry for entry in analysis.datas if not _unused_translation(entry[0])]
+icon = None
+if WINDOWS:  # the program's icon, also shown for .olabel files
+    sys.path.insert(0, SPECPATH)
+    from icon import make_ico
+
+    icon = str(make_ico(Path(SPECPATH).parent / "build" / "open-label.ico"))
+
 pyz = PYZ(analysis.pure)
 exe = EXE(
     pyz,
@@ -76,6 +84,7 @@ exe = EXE(
     exclude_binaries=True,
     name=NAME,
     console=not WINDOWS,  # Windows: no console window; --self-test writes to a file
+    icon=icon,
     upx=False,
 )
 COLLECT(exe, analysis.binaries, analysis.datas, name=NAME, upx=False)
