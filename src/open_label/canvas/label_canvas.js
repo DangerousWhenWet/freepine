@@ -317,17 +317,27 @@ export default {
         return new Konva.Rect({ ...common, width: n.w, height: n.h, fill: "#ffebee",
           stroke: "#c62828", strokeWidth: 1, strokeScaleEnabled: false, dash: [4, 3] });
       }
-      // One path for all modules, so adjacent modules have no seams.
+      // One path for all bars and modules, so adjacent modules have no seams.
       const p = new Path2D();
       const m = n.module, q = n.quiet;
-      for (const [row, col, len] of n.runs) p.rect((q + col) * m, (q + row) * m, len * m, m);
+      for (const [x, y, w, h] of n.bars) p.rect((q + x) * m, (q + y) * m, w * m, h * m);
+      const glyphs = n.glyphs.map(([key, x, y, scale, color]) => [this.path(key), x, y, scale, color]);
       return new Konva.Shape({
         ...common,
         width: n.w,
         height: n.h,
         sceneFunc(ctx) {
-          ctx._context.fillStyle = "black";
-          ctx._context.fill(p);
+          const c = ctx._context;
+          c.fillStyle = "black";
+          c.fill(p);
+          for (const [g, x, y, scale, color] of glyphs) { // the readable line of 1D symbols
+            c.save();
+            c.translate(x, y);
+            c.scale(scale, scale);
+            c.fillStyle = color;
+            c.fill(g);
+            c.restore();
+          }
         },
         hitFunc: this.boxHit(n.w, n.h),
       });

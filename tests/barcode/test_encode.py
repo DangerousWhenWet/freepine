@@ -54,7 +54,7 @@ def test_runs_rebuild_the_matrix():
     ("symbology", "data", "message"),
     [
         ("qr", "", "no data"),
-        ("ean13", "1", "Unknown symbology"),
+        ("maxicode", "1", "Unknown symbology"),
         ("qr", "x" * 5000, "cannot encode"),
     ],
 )

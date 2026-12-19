@@ -15,6 +15,7 @@ from typing import Any
 
 from nicegui import ui
 
+from open_label.barcode.encode import DEFAULT_QUIET_ZONES, LINEAR, SYMBOLOGIES, WIDE_BARS
 from open_label.document.model import (
     BarcodeElement,
     ElementBase,
@@ -42,7 +43,10 @@ from open_label.render.scene import Scene
 from open_label.text.embedding import candidates
 from open_label.text.fonts import default_library
 
-SYMBOLOGY_NAMES = {"qr": "QR Code", "datamatrix": "Data Matrix"}
+SYMBOLOGY_NAMES = SYMBOLOGIES
+WIDE_RATIOS = {2.0: "2 : 1", 2.5: "2.5 : 1", 3.0: "3 : 1"}
+# Starting sizes when the symbology changes between 2D and 1D (ADR-0029).
+MODULE_2D, NARROW_1D = 0.5, 0.33
 ERROR_CORRECTION_NAMES = {
     "L": "L: 7 % recovery",
     "M": "M: 15 % recovery",
@@ -215,6 +219,18 @@ class PropertiesPanel(BoundFields):
         self._sync()
 
     # ------------------------------------------------------------ changes
+
+    def _change_symbology(self, symbology: str) -> Command:
+        """A change between a 2D and a 1D symbology also sets a starting module size and
+        quiet zone: a 0.5 mm module is too wide for bars, and 1D quiet zones are built in."""
+        element = self.element()
+        changes: dict[str, Any] = {"symbology": symbology}
+        if isinstance(element, BarcodeElement) and (element.symbology in LINEAR) != (
+            symbology in LINEAR
+        ):
+            changes["module_size"] = NARROW_1D if symbology in LINEAR else MODULE_2D
+            changes["quiet_zone"] = DEFAULT_QUIET_ZONES.get(symbology, 0)
+        return self._set("Change symbology", **changes)
 
     def _set(self, label: str, **changes: Any) -> Command:
         element = self.element()
@@ -658,14 +674,21 @@ class PropertiesPanel(BoundFields):
         ui.separator()
         symbology = ui.select(SYMBOLOGY_NAMES, label="Symbology").props("dense").classes("w-full")
         symbology.mark("prop-symbology")
-        self._field(
-            symbology, self._attr("symbology"), lambda v: self._set("Change symbology", symbology=v)
-        )
+        self._field(symbology, self._attr("symbology"), self._change_symbology)
         ui.label("Data").classes("text-sm font-medium")
         self._parts(element)
+        linear = element.symbology in LINEAR
         with ui.row().classes("w-full no-wrap gap-2"):
-            self._number("Module", "module_size", step=0.05, decimals=3, minimum=0.01)
-            quiet = ui.number("Quiet zone", step=1, min=0, max=100, format="%d")
+            self._number(
+                "Narrow bar" if linear else "Module",
+                "module_size",
+                step=0.05,
+                decimals=3,
+                minimum=0.01,
+            )
+            quiet = ui.number(
+                "Extra quiet zone" if linear else "Quiet zone", step=1, min=0, max=100, format="%d"
+            )
             quiet.props('dense suffix="modules"').classes("flex-1 min-w-0")
             quiet.mark("prop-quiet_zone")
             self._field(
@@ -673,6 +696,23 @@ class PropertiesPanel(BoundFields):
                 self._attr("quiet_zone"),
                 lambda v: self._set("Change quiet zone", quiet_zone=int(v)),
             )
+        if linear:
+            with ui.row().classes("w-full no-wrap gap-2 items-center"):
+                self._number("Bar height", "bar_height", step=1, decimals=2, minimum=0.1)
+                shown = ui.checkbox("Text").props("dense").mark("prop-show_text")
+                self._field(
+                    shown,
+                    self._attr("show_text"),
+                    lambda v: self._set("Change barcode text", show_text=v),
+                )
+            if element.symbology in WIDE_BARS:
+                ratio = ui.select(WIDE_RATIOS, label="Wide to narrow")
+                ratio.props("dense").classes("w-full").mark("prop-wide_ratio")
+                self._field(
+                    ratio,
+                    self._attr("wide_ratio"),
+                    lambda v: self._set("Change bar ratio", wide_ratio=float(v)),
+                )
         if element.symbology == "qr":
             level = ui.select(ERROR_CORRECTION_NAMES, label="Error correction")
             level.props("dense").classes("w-full").mark("prop-error_correction")
