@@ -57,8 +57,8 @@ machine that can be part of the build chain. Printer hardware is not always at h
 - Windows files are signed with a Certum Open Source Code Signing certificate on a
   Certum card, with `osslsigncode` and Certum's PKCS#11 library. Signatures get a
   timestamp, so they stay valid after the certificate expires.
-- The card reader is on the virtualisation host. USB passthrough gives it to the Linux runner host,
-  where `pcscd` serves it.
+- The card reader is on the virtualisation host. USB passthrough gives it to the
+  Linux runner host, where `pcscd` serves it.
 - A second runner, with the label `signing`, gives jobs the `pcscd` socket. Only the
   release workflow uses that label. The card PIN is a Gitea Actions secret.
 - The checksum file of each release is signed with an Ed25519 key in minisign format.
@@ -79,7 +79,7 @@ machine that can be part of the build chain. Printer hardware is not always at h
 ## Consequences
 
 - No hosted service has the source before it is public, or the signing key.
-- The runner has the Docker socket of the Linux runner host. A job can control that VM. This
+- The runner has the Docker socket of its host. A job can control that host. This
   is acceptable for a one-person Gitea with no outside pull requests. Workflows from
   forks must never run on these runners.
 - Windows builds depend on Wine. The spike decides whether that is reliable enough.
