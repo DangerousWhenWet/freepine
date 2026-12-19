@@ -16,7 +16,14 @@ from typing import Any
 from nicegui import ui
 
 from open_label.barcode import gs1
-from open_label.barcode.encode import DEFAULT_QUIET_ZONES, GS1, LINEAR, SYMBOLOGIES, WIDE_BARS
+from open_label.barcode.encode import (
+    DEFAULT_QUIET_ZONES,
+    GS1,
+    LINEAR,
+    SYMBOLOGIES,
+    WIDE_BARS,
+    snap_module,
+)
 from open_label.document.model import (
     AiPart,
     BarcodeElement,
@@ -153,8 +160,10 @@ class PropertiesPanel(BoundFields):
         families: Callable[[], list[str]],
         assets: Callable[[], Mapping[str, bytes]] = dict,
         library: Callable[[], MediaLibrary | None] = lambda: None,
+        dpi: Callable[[], float | None] = lambda: None,
     ) -> None:
         super().__init__(history)
+        self.dpi = dpi  # of the printer the editor shows (ADR-0029)
         self.document = document
         self.library = library
         self.assets = assets
@@ -297,6 +306,8 @@ class PropertiesPanel(BoundFields):
         elif isinstance(element, BarcodeElement):
             size = ui.label().classes("text-xs text-grey-7").mark("prop-size")
             self._fields.append((_TextProxy(size), self._barcode_size))
+            prints = ui.label().classes("text-xs text-grey-7").mark("prop-prints")
+            self._fields.append((_TextProxy(prints), self._barcode_prints))
         if not isinstance(element, LineElement):  # a line turns with its end points
             self._number("Rotation", "rotation", suffix="°", step=1, decimals=1)
 
@@ -666,6 +677,17 @@ class PropertiesPanel(BoundFields):
             ui.notify(str(error), type="negative")
 
     # ---- barcode
+
+    def _barcode_prints(self) -> str:
+        """The module or narrow bar after rounding to the dots of the printer."""
+        element, dpi = self.element(), self.dpi()
+        if not isinstance(element, BarcodeElement) or not dpi:
+            return ""
+        printed = snap_module(element.module_size, dpi)
+        what = "Narrow bar" if element.symbology in LINEAR else "Module"
+        dots = round(printed * dpi / 25.4)
+        unit = "dot" if dots == 1 else "dots"
+        return f"{what} prints as {printed:.3f} mm ({dots} {unit} at {dpi:g} dpi)"
 
     def _barcode_size(self) -> str:
         scene = self.scene()

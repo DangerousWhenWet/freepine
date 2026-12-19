@@ -676,6 +676,13 @@ class LabelView:
                 return queue
         return queues[0] if queues else None
 
+    def area_dpi(self) -> float | None:
+        """The resolution of the printer the editor shows, for barcode sizes."""
+        queue = self.area_printer()
+        if queue is None or self.print_backend.unavailable:
+            return None
+        return self.print_backend.resolution(queue)
+
     def area_profile(self) -> Profile | None:
         queue = self.area_printer()
         if queue is None or self.print_backend.unavailable:
@@ -1181,6 +1188,7 @@ class LabelView:
                         self.fonts.families,
                         lambda: self.session.package.assets,
                         lambda: self.library,
+                        self.area_dpi,
                     )
                     self.properties.build()
                 with ui.tab_panel("Data").classes("p-0 pt-2"):

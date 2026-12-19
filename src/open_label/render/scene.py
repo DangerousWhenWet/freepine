@@ -209,7 +209,7 @@ def _symbol_text(
         dx = left[item.align] - line.x
         dy = (quiet_zone + item.y) * module - line.baseline
         glyphs = [replace(g, x=g.x + dx, y=g.y + dy) for g in line.glyphs]
-        lines.append(replace(line, glyphs=glyphs))
+        lines.append(replace(line, x=line.x + dx, baseline=line.baseline + dy, glyphs=glyphs))
     return TextLayout(" ".join(t.text for t in texts), lines, 0.0)
 
 
