@@ -51,7 +51,7 @@ version = { attr = "open_label.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-open_label = ["canvas/*.js", "canvas/vendor/**/*", "canvas/vendor/*.md", "printing/*.json", "media/*.json", "fonts/*.md", "fonts/*/*"]
+open_label = ["assets/*", "canvas/*.js", "canvas/vendor/**/*", "canvas/vendor/*.md", "printing/*.json", "media/*.json", "fonts/*.md", "fonts/*/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

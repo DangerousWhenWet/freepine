@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- OpenLabel icon: a label tag with barcode bars. Apache-2.0, part of OpenLabel. -->
+  <path d="M60 40 H220 a20 20 0 0 1 20 20 V196 a20 20 0 0 1 -20 20 H60 L12 128 Z" fill="#5898d4"/>
+  <circle cx="58" cy="128" r="14" fill="#ffffff"/>
+  <g fill="#ffffff">
+    <rect x="96" y="76" width="10" height="104"/>
+    <rect x="114" y="76" width="4" height="104"/>
+    <rect x="126" y="76" width="14" height="104"/>
+    <rect x="148" y="76" width="4" height="104"/>
+    <rect x="160" y="76" width="8" height="104"/>
+    <rect x="176" y="76" width="4" height="104"/>
+    <rect x="188" y="76" width="14" height="104"/>
+    <rect x="210" y="76" width="6" height="104"/>
+  </g>
+</svg>

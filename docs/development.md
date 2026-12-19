@@ -217,3 +217,18 @@ PyInstaller needs a Python built with its shared library. The official Python
 installers and the `python` Docker images have it. A Python built from source without
 `--enable-shared` does not. On Linux, PyInstaller also needs `objdump` (the `binutils`
 package), and the Qt WebEngine libraries of the CI workflow must be installed.
+
+### AppImage
+
+```sh
+.venv/bin/python packaging/appimage.py
+```
+
+This wraps `dist/open-label/` as `dist/OpenLabel-<version>-x86_64.AppImage`. The script
+downloads `appimagetool` and the AppImage runtime once to `build/tools/` and checks
+their SHA-256. CI builds the AppImage on Debian 12 (glibc 2.36), so it runs on newer
+systems, and runs its self-test on Ubuntu 24.04 and Debian 13.
+
+The AppImage uses the graphics and desktop libraries of the system: Mesa (EGL, GBM),
+Wayland and X11 client libraries, NSS, ALSA and D-Bus. Desktop installations have them.
+Without FUSE, run it with `APPIMAGE_EXTRACT_AND_RUN=1` or `--appimage-extract-and-run`.

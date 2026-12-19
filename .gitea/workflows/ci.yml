@@ -82,10 +82,11 @@ jobs:
         run: .venv/bin/pytest
 
   package:
-    # The PyInstaller folder and its self-test (ADR-0030). Not a required check.
+    # The PyInstaller folder, its self-test, and the AppImage (ADR-0030). Built on
+    # Debian 12 (glibc 2.36), so it runs on newer systems too. Not a required check.
     runs-on: ubuntu-latest
     container:
-      image: python:3.13-slim  # Debian 13
+      image: python:3.13-slim-bookworm
     steps:
       - name: Trust the runner's CA
         run: |
@@ -96,12 +97,12 @@ jobs:
 
       - name: System packages
         run: |
-          # objdump for PyInstaller; Skia; and Qt WebEngine for the bundle and the self-test.
+          # objdump and file for the build; Skia; Qt WebEngine for the bundle and the self-test.
           apt-get update
-          apt-get install -y --no-install-recommends git nodejs binutils \
+          apt-get install -y --no-install-recommends git nodejs binutils file \
             libgl1 libegl1 libfontconfig1 libglib2.0-0 \
             libnss3 libxkbcommon0 libxkbfile1 libxcomposite1 libxdamage1 libxfixes3 \
-            libxrandr2 libxtst6 libasound2t64 libdbus-1-3
+            libxrandr2 libxtst6 libasound2 libdbus-1-3
 
       - uses: actions/checkout@v4
 
@@ -114,5 +115,43 @@ jobs:
       - name: Build and self-test
         run: .venv/bin/python packaging/build.py
 
-      - name: Size
-        run: du -sh dist/open-label
+      - name: AppImage
+        run: .venv/bin/python packaging/appimage.py
+
+      - uses: actions/upload-artifact@v3
+        with:
+          name: appimage
+          path: dist/*.AppImage
+          retention-days: 3
+
+  appimage:
+    # The AppImage on clean systems with the usual desktop libraries.
+    needs: package
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        system: ["ubuntu:24.04", "debian:13"]
+    container:
+      image: ${{ matrix.system }}
+    steps:
+      - name: Desktop libraries
+        run: |
+          apt-get update
+          # Graphics (Mesa, GBM, Wayland) come from the system, as on any desktop.
+          apt-get install -y --no-install-recommends ca-certificates nodejs \
+            libgl1 libegl1 libegl-mesa0 libgbm1 libwayland-server0 libfontconfig1 libglib2.0-0t64 \
+            libnss3 libxkbcommon0 libxkbfile1 libxcomposite1 libxdamage1 libxfixes3 \
+            libxrandr2 libxtst6 libasound2t64 libdbus-1-3
+          if [ -f /etc/ssl/private-ca.crt ]; then
+            cp /etc/ssl/private-ca.crt /usr/local/share/ca-certificates/private-ca.crt
+            update-ca-certificates
+          fi
+
+      - uses: actions/download-artifact@v3
+        with:
+          name: appimage
+
+      - name: Self-test
+        run: |
+          chmod +x OpenLabel-*-x86_64.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 ./OpenLabel-*-x86_64.AppImage --self-test
