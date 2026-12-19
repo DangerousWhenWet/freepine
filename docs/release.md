@@ -60,6 +60,9 @@ published release to GitHub comes later (issue #184).
   gives `MINISIGN_PASSWORD` to minisign on standard input. Then it checks the signature
   with the key's own public key, and checks the trusted comment
   `OpenLabel <version> <date>`.
+- The build jobs install the pinned packages of `packaging/requirements/`, so the tag
+  decides the versions. See "Pinned build packages" in
+  [development.md](development.md).
 - The automatic token of the job makes the release. No other token is necessary.
 - If you run the workflow again for the same tag, its draft is replaced. A published
   release is never replaced: the job stops.
