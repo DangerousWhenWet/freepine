@@ -45,6 +45,7 @@ from open_label.properties import PropertiesPanel
 from open_label.render import images
 from open_label.render.scene import IMAGE_ROUTE, Scene, build_scene, canvas_data
 from open_label.session import DocumentSession
+from open_label.sql_dialog import SqlDialog
 from open_label.text.fonts import default_library
 from open_label.text.missing import missing_fonts, missing_message
 from open_label.window_guard import UNSAVED_MARK, guard_window
@@ -1083,6 +1084,7 @@ class LabelView:
                 "Ctrl+P"
             ).mark("open-print")
 
+        self.sql_dialog = SqlDialog(lambda: self.session, self.files.pick_sqlite)
         with ui.right_drawer(fixed=True, bordered=True).props("width=300").mark("properties-panel"):
             with ui.tabs().props("dense no-caps align=left").classes("w-full") as tabs:
                 properties_tab = ui.tab("Properties").mark("tab-properties")
@@ -1105,6 +1107,7 @@ class LabelView:
                         self.files.pick_csv,
                         self.source_read,
                         self.ask_trust,
+                        lambda source_id: self.sql_dialog.open(source_id),
                     )
                     self.data_panel.build()
 

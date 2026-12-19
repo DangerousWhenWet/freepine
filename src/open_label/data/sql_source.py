@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import time
 from collections.abc import Sequence
@@ -12,6 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 from urllib.parse import quote
 
+from open_label.data import paths
 from open_label.data.csv_source import SourceUnavailable, Table, _column_names
 from open_label.document.model import SqlSource
 
@@ -109,6 +111,25 @@ def read_sqlite(
     finally:
         connection.close()
     return table(names, rows, source.row_limit)
+
+
+def run(source: SqlSource, document_dir: str | os.PathLike | None) -> tuple[Result, Path | None]:
+    """Run the query of a source: the result and the SQLite file. Raise
+    SourceUnavailable with a message for the user."""
+    if source.driver != "sqlite":
+        raise SourceUnavailable(f"{DRIVER_NAMES[source.driver]} is not supported yet.")
+    file = paths.resolve(source, document_dir)
+    if file is None:
+        raise SourceUnavailable(f"{Path(source.path or '').name} was not found.")
+    return read_sqlite(source, file), file
+
+
+def query_parameters(query: str) -> list[str]:
+    """The `:name` parameters of a query, in order, without `::` casts and quoted text."""
+    unquoted = re.sub(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"", "", query)
+    unquoted = re.sub(r"--[^\n]*|/\*.*?\*/", "", unquoted, flags=re.DOTALL)
+    names = re.findall(r"(?<![:\w]):([A-Za-z_]\w*)", unquoted)
+    return list(dict.fromkeys(names))
 
 
 def place(source: SqlSource) -> str:
