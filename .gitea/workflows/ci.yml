@@ -1,0 +1,75 @@
+# Lint and tests on each push to main and each pull request (ADR-0031).
+# Runner setup: docs/ci-setup.md.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container:
+      image: python:3.13-slim  # Debian 13
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: labels
+          POSTGRES_PASSWORD: labels
+          POSTGRES_DB: stock
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_USER: labels
+          MARIADB_PASSWORD: labels
+          MARIADB_DATABASE: stock
+          MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    env:
+      OPEN_LABEL_TEST_POSTGRES: labels:labels@postgres:5432/stock
+      OPEN_LABEL_TEST_MYSQL: labels:labels@mariadb:3306/stock
+    steps:
+      - name: Trust the runner's CA
+        run: |
+          if [ -f /etc/ssl/private-ca.crt ]; then
+            cp /etc/ssl/private-ca.crt /usr/local/share/ca-certificates/private-ca.crt
+            update-ca-certificates
+          fi
+
+      - name: System packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            git nodejs postgresql-client mariadb-client \
+            libgl1 libegl1 libfontconfig1 libglib2.0-0
+
+      - uses: actions/checkout@v4
+
+      - name: Install OpenLabel
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -e ".[dev]"
+
+      - name: Ruff
+        run: |
+          .venv/bin/ruff check .
+          .venv/bin/ruff format --check .
+
+      - name: Test data on the database servers
+        run: |
+          for i in $(seq 60); do
+            pg_isready -h postgres -U labels -d stock && break
+            sleep 2
+          done
+          for i in $(seq 60); do
+            mariadb-admin ping -h mariadb -u labels -plabels --skip-ssl && break
+            sleep 2
+          done
+          PGPASSWORD=labels psql -h postgres -U labels -d stock -v ON_ERROR_STOP=1 \
+            -f tests/servers/postgres-init.sql
+          mariadb -h mariadb -u labels -plabels --skip-ssl stock < tests/servers/mariadb-init.sql
+
+      - name: Pytest
+        run: .venv/bin/pytest
