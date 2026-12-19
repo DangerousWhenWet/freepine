@@ -190,7 +190,7 @@ If a job fails, open it on the Actions tab. Each step has its own log.
 | `ci.yml`, job `test` (required) | Each push to `main` and each pull request | ruff, ruff format, pytest with Postgres and MariaDB, and the driver test: CUPS and the ptouch driver print to a file |
 | `ci.yml`, job `package` | The same | The PyInstaller folder, its self-test, and the AppImage on Debian 12. The AppImage is kept as an artifact for 3 days |
 | `ci.yml`, job `appimage` | After `package` | The AppImage's self-test on Ubuntu 24.04 and Debian 13 |
-| `ci.yml`, job `windows` | Each push to `main` and each pull request | pytest, the PyInstaller folder and its self-test on the Windows runner. The folder is kept as a zip for 3 days |
+| `ci.yml`, job `windows` | Each push to `main` and each pull request | pytest, the PyInstaller folder and its self-test, the installer and the portable zip on the Windows runner. Then it installs the installer for the runner user, runs the self-test of the installed program, and uninstalls it. The installer and the zip are kept for 3 days |
 | `release.yml` | A tag `vX.Y.Z` | The AppImage, wheel and sdist on the Linux runner, `SHA256SUMS` signed with minisign, and a draft release on Gitea ([`release.md`](release.md)). Later also the signed installer from the Windows VM |
 | `publish.yml` (later) | A Gitea release is published | Copies the release to GitHub |
 
@@ -261,8 +261,11 @@ Install, for all users:
   trusts the certificates that Windows trusts.
 - Node.js LTS. Actions such as `actions/checkout` are JavaScript programs.
 - The Microsoft Visual C++ runtime (`winget install --id Microsoft.VCRedist.2015+.x64 -e`).
-  Skia needs it.
-- Inno Setup 6. Add `C:\Program Files (x86)\Inno Setup 6` to the system `PATH`.
+  Skia needs it. PyInstaller copies its DLLs into the package, so users do not need it.
+- Inno Setup 6. Add `C:\Program Files (x86)\Inno Setup 6` to the system `PATH`. It is
+  free for non-commercial use. Its author asks commercial users (more than USD 5000 a
+  year, donations included) to buy a licence. Check this again if the project gets
+  donations.
 
 If Gitea uses a certificate from a private CA, import the CA certificate into **Local
 Computer → Trusted Root Certification Authorities**. Also set the system environment

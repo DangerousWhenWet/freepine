@@ -77,7 +77,7 @@ def check_microsoft_signature(path: Path) -> str:
 def webview2_setup() -> Path:
     if not WEBVIEW2_SETUP.exists():
         TOOLS.mkdir(parents=True, exist_ok=True)
-        print(f"Downloading {WEBVIEW2_URL}")
+        print(f"Downloading {WEBVIEW2_URL}", flush=True)
         with urllib.request.urlopen(WEBVIEW2_URL, timeout=120) as response:
             WEBVIEW2_SETUP.write_bytes(response.read())
     try:
@@ -85,7 +85,7 @@ def webview2_setup() -> Path:
     except SystemExit:
         WEBVIEW2_SETUP.unlink()  # download it again next time
         raise
-    print(f"WebView2 bootstrapper signed by {signer}")
+    print(f"WebView2 bootstrapper signed by {signer}", flush=True)
     return WEBVIEW2_SETUP
 
 
@@ -94,7 +94,7 @@ def build() -> None:
     if not (APP_DIR / "OpenLabel.exe").exists():
         raise SystemExit(f"{APP_DIR} is missing: run packaging/build.py first.")
     zip_base = DIST / f"OpenLabel-{version}-windows-x64"
-    print(shutil.make_archive(str(zip_base), "zip", DIST, "OpenLabel"))
+    print(shutil.make_archive(str(zip_base), "zip", DIST, "OpenLabel"), flush=True)
     icon = make_ico(ROOT / "build" / "open-label.ico")
     subprocess.run(
         [
