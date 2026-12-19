@@ -154,6 +154,7 @@ def test() -> int:
         for name, ok in (
             ("OpenLabel.exe", (target / "OpenLabel.exe").exists()),
             ("LICENSE.txt", (target / "LICENSE.txt").exists()),
+            ("THIRD-PARTY-NOTICES.txt", (target / "THIRD-PARTY-NOTICES.txt").exists()),
             ("Start menu shortcut", shortcut.exists()),
             (".olabel", _registry_value(r"Software\Classes\.olabel") == "OpenLabel.Document"),
             ("open command", f'"{target / "OpenLabel.exe"}" "%1"' == command),

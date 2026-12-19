@@ -238,6 +238,27 @@ installers and the `python` Docker images have it. A Python built from source wi
 `--enable-shared` does not. On Linux, PyInstaller also needs `objdump` (the `binutils`
 package), and the Qt WebEngine libraries of the CI workflow must be installed.
 
+### Third-party notices
+
+The build puts `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` in the folder, so every
+package has them. `packaging/notices.py` writes the notices from the files that
+PyInstaller collects. It traces each file to its component:
+
+- a Python distribution, through its installed metadata;
+- Python itself;
+- a library that a wheel bundles, a known file such as the Microsoft runtime DLLs, or a
+  part of OpenLabel from others (Konva, Noto Sans): see the tables in `notices.py`;
+- on Linux, a Debian package, through `dpkg`.
+
+The build stops when a file has no component, when a component has no licence text, or
+when a component is GPL without an exception. To fix it, add the component to
+`notices.py` and its text to `packaging/licenses/`. Ask the maintainer about any new
+licence.
+
+LGPL Python packages (psycopg, PySide6, Shiboken) are plain `.py` files in the folder,
+not in PyInstaller's archive, so that a user can replace them. PyInstaller, docutils
+and GNU readline are GPL and are excluded.
+
 ### Windows installer
 
 On Windows, after `build.py`, with [Inno Setup](https://jrsoftware.org/isinfo.php) 6
