@@ -1,0 +1,14 @@
+Microsoft Visual C++ runtime and Universal C Runtime files
+
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+The Windows package contains runtime DLLs of Microsoft Visual C++ (for example
+msvcp140.dll and vcruntime140.dll) and, where present, of the Universal C Runtime
+(ucrtbase.dll and api-ms-win-*.dll). They are Microsoft's files. OpenLabel
+redistributes them unchanged, next to the program, as "Distributable Code" under the
+Microsoft Visual Studio license terms. They are not covered by OpenLabel's licence,
+and the Apache License 2.0 grants no rights in them.
+
+Microsoft's terms for these files:
+https://visualstudio.microsoft.com/license-terms/
+https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files

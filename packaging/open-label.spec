@@ -1,5 +1,6 @@
 # PyInstaller spec for OpenLabel (ADR-0030). Build with: python packaging/build.py
 # A folder build (onedir): dist/open-label/ on Linux, dist/OpenLabel/ on Windows.
+import shutil
 import sys
 from pathlib import Path
 
@@ -15,6 +16,9 @@ for package in ("open_label", "nicegui", "zint", "uharfbuzz", "webview", "psycop
     datas += package_datas
     binaries += package_binaries
     hiddenimports += package_imports
+# pywebview's PyInstaller hook is a build-time file. It imports PyInstaller, whose modules
+# are GPL and must not be in the package (issue #182).
+hiddenimports = [name for name in hiddenimports if "__pyinstaller" not in name]
 hiddenimports += collect_submodules("uvicorn")
 hiddenimports += ["keyring.backends", "pymysql"]
 # Packages that read their own metadata (version, entry points) at run time.
@@ -31,7 +35,9 @@ else:
         "PySide6.QtNetwork",
     ]
 
-excludes = ["tkinter", "pytest", "PyQt5", "PyQt6"]
+# PyInstaller, docutils (NiceGUI's unused ui.restructured_text) and readline (GNU
+# readline, through Python's optional readline module) are GPL: keep them out (#182).
+excludes = ["tkinter", "pytest", "PyQt5", "PyQt6", "PyInstaller", "docutils", "readline"]
 if not WINDOWS:
     # Only the Qt modules of pywebview's Qt backend (through qtpy). The others bring
     # QML, 3D, charts and more: hundreds of MB that OpenLabel does not use. Qt WebEngine
@@ -51,12 +57,16 @@ if not WINDOWS:
         if m.name.startswith("Qt") and m.name not in QT_MODULES
     ]
 
+# LGPL packages: their Python modules are plain files in the folder, not in the archive,
+# so that a user can replace them (#182). Their native libraries are files anyway.
+LGPL_PACKAGES = ["psycopg", "psycopg_binary", "PySide6", "shiboken6"]
 analysis = Analysis(
     ["launcher.py"],
     datas=datas,
     binaries=binaries,
     hiddenimports=hiddenimports,
     excludes=excludes,
+    module_collection_mode={name: "py" for name in LGPL_PACKAGES},
 )
 
 
@@ -88,3 +98,15 @@ exe = EXE(
     upx=False,
 )
 COLLECT(exe, analysis.binaries, analysis.datas, name=NAME, upx=False)
+
+# Licences: OpenLabel's own, and the notices of every bundled component (#182).
+sys.path.insert(0, SPECPATH)
+import notices  # noqa: E402
+
+from open_label import __version__  # noqa: E402
+
+folder = Path(DISTPATH) / NAME
+shutil.copyfile(Path(SPECPATH).parent / "LICENSE", folder / "LICENSE.txt")
+entries = [(name, src, kind) for name, src, kind in analysis.pure]
+entries += list(analysis.binaries) + list(analysis.datas) + list(analysis.scripts)
+notices.write(entries, folder / notices.TITLE, __version__, bootloader=Path(exe.name).name)

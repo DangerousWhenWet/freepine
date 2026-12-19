@@ -29,3 +29,6 @@ Apache License 2.0. See [LICENSE](LICENSE).
 
 The shipped Noto Sans font is under the SIL Open Font License 1.1. See
 [src/open_label/fonts/](src/open_label/fonts/README.md).
+
+The packages also contain third-party components under their own licences. Each
+package lists them, with the licence texts, in `THIRD-PARTY-NOTICES.txt`.
