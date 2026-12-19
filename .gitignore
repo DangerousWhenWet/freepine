@@ -14,5 +14,5 @@ htmlcov/
 .vscode/
 .DS_Store
 .claude/settings.local.json
-# Local details for agents: hosts and logins (AGENTS.md)
-AGENTS.local.md
+# Local notes for agents: hosts, logins, handoffs (AGENTS.md)
+*.local.md
