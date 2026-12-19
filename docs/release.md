@@ -26,7 +26,8 @@ and [ADR-0033](adr/0033-release-signing-keys.md).
      [`release-keys.md`](release-keys.md#check-a-download). The trusted comment must
      show the version.
    - Start the AppImage on a desktop.
-   - Test the Windows installer on a real Windows 11 (ADR-0031), when there is one.
+   - Install the Windows installer on a real Windows 11 (ADR-0031). Open a `.olabel`
+     file from Explorer.
 6. Write the release notes in the draft, then click **Publish**.
 7. Set the next development version, for example `1.3.0.dev0`, and merge it.
 
@@ -36,10 +37,11 @@ and [ADR-0033](adr/0033-release-signing-keys.md).
 | --- | --- |
 | `linux` | Checks that the tag is `v` plus `__version__`. Builds the PyInstaller folder and its self-test, the AppImage, the wheel and the sdist on Debian 12. |
 | `appimage` | The AppImage's self-test on Ubuntu 24.04 and Debian 13. |
+| `windows` | On the Windows runner: the PyInstaller folder and its self-test, the installer and the portable zip. Installs the installer, runs the self-test of the installed program, and uninstalls it. |
 | `publish` | Writes `SHA256SUMS`, signs it as `SHA256SUMS.minisig`, and makes the draft release with all files. |
 
-The Windows installer and the portable zip join the release with issue #155. A copy of
-each published release to GitHub comes later (ADR-0031).
+The Windows files are not signed with Authenticode yet (issue #161). A copy of each
+published release to GitHub comes later (issue #184).
 
 `packaging/release.py` does the steps of the `publish` job. You can run them by hand;
 `python packaging/release.py` shows the usage.
