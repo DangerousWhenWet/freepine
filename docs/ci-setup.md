@@ -312,8 +312,43 @@ This part is a plan. Check it again when the card arrives.
 
    The card locks after a few wrong PINs. Test with care, outside CI.
 4. **Secrets** (**Settings → Actions → Secrets**): `CERTUM_PIN` for the card PIN, if
-   the card software can take it without a prompt. `MINISIGN_KEY` and
-   `MINISIGN_PASSWORD` for the checksum signing key.
+   the card software can take it without a prompt. The checksum signing key
+   (`MINISIGN_KEY`, `MINISIGN_PASSWORD`) is separate: see
+   [`release-keys.md`](release-keys.md).
+
+### Rehearse with a self-signed certificate (now)
+
+You can test every step except the card before it arrives. Windows trusts a
+self-signed certificate only on the VM where you add it.
+
+1. As `runner`, in PowerShell, make a code signing certificate in the user's store:
+
+   ```powershell
+   $cert = New-SelfSignedCertificate -Type CodeSigningCert `
+     -Subject "CN=OpenLabel Test Signing" -CertStoreLocation Cert:\CurrentUser\My
+   Export-Certificate -Cert $cert -FilePath C:\Users\Public\test-signing.cer
+   $cert.Thumbprint
+   ```
+
+   Then trust it on this VM only. In a PowerShell **as administrator** (the user's
+   own root store asks for confirmation in a window; the machine store does not):
+
+   ```powershell
+   Import-Certificate -FilePath C:\Users\Public\test-signing.cer `
+     -CertStoreLocation Cert:\LocalMachine\Root
+   ```
+
+2. Sign and verify any program with that thumbprint, with a timestamp:
+
+   ```powershell
+   signtool sign /fd SHA256 /tr http://time.certum.pl /td SHA256 /sha1 THUMBPRINT some.exe
+   signtool verify /pa /v some.exe
+   ```
+
+3. Do the same from a CI job on the `windows-signing` label. This shows that
+   `signtool` works in the runner's session, without a window.
+4. When the card arrives, only the thumbprint changes. The PIN prompt is the one part
+   that this rehearsal cannot test.
 
 ## Troubleshooting
 

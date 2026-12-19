@@ -43,3 +43,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0030](0030-packaging-installers-and-updates.md) | Packaging, installers and updates | Accepted |
 | [0031](0031-on-premises-ci-releases-and-signing.md) | On-premises CI, releases and code signing | Partly superseded by 0032 |
 | [0032](0032-windows-build-runner.md) | A Windows VM builds, tests and signs the Windows packages | Accepted |
+| [0033](0033-release-signing-keys.md) | Release signing keys: two minisign keys, stored offline | Accepted |
