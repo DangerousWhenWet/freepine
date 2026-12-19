@@ -40,3 +40,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0027](0027-first-data-manager.md) | The first version of the data manager | Accepted |
 | [0028](0028-sql-sources.md) | SQL sources | Accepted |
 | [0029](0029-symbologies-gs1-and-dot-rounding.md) | Symbologies, GS1 and dot rounding | Accepted |
+| [0030](0030-packaging-installers-and-updates.md) | Packaging, installers and updates | Accepted |
