@@ -43,3 +43,18 @@ Use Compact B for the text inspector prototype (#201). Put content and typograph
 Compare the same document at both sizes. Check keyboard order and mixed
 literal and variable runs. Keep direct editing of mixed runs separate from
 initial focus on a new literal. See [ADR-0004](../adr/0004-direct-editing-and-persistent-properties-panel.md).
+
+## Compact B text inspector (#201)
+
+These captures show the first record of `examples/part-label.olabel` in Qt
+WebEngine. Select the part number to compare its literal prefix and linked
+field. Both versions include the Inspector button from #195.
+
+| Window | Previous inspector | Compact B |
+| --- | --- | --- |
+| 1366 × 768 | [Before](text-inspector/before1366.png) | [After](text-inspector/after1366.png) |
+| 960 × 680 | [Before](text-inspector/before960.png) | [After](text-inspector/after960.png) |
+
+The linked field has a blue background and the label Field. Its value comes
+from the current record. The first controls edit the content. Typography
+follows. Position and size come next. At 960 × 680, scroll to see Name and ID.
