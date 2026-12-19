@@ -199,6 +199,24 @@ Gitea Actions runs ruff and pytest on each push to `main` and each pull request.
 workflows are in `.gitea/workflows/`. [`ci-setup.md`](ci-setup.md) describes the runner
 setup.
 
+### Driver test
+
+`tests/printing/driver/` prints a label through CUPS and the real ptouch driver without a
+printer. `setup-queue.sh` makes a queue that looks like a USB PT-D600, but writes each
+job to a file. The test decodes the PT raster in that file, reads the barcodes back with
+zxing-cpp, and compares the dots with the design. It runs in CI. Locally it is skipped,
+because the script replaces the CUPS `usb` backend: run it only in a throwaway container.
+
+```sh
+docker run --rm -it -v "$PWD":/src:ro python:3.13-slim bash
+# in the container:
+apt-get update && apt-get install -y cups cups-client printer-driver-ptouch ghostscript \
+  libgl1 libegl1 libfontconfig1 libglib2.0-0 fontconfig
+cp -r /src /work && cd /work && tests/printing/driver/setup-queue.sh
+python -m venv /venv && /venv/bin/pip install -e ".[dev]"
+OPEN_LABEL_TEST_PTOUCH_QUEUE=PT-D600-test /venv/bin/pytest tests/printing/driver
+```
+
 ## Build a package
 
 PyInstaller builds OpenLabel as a folder that runs without Python (ADR-0030):

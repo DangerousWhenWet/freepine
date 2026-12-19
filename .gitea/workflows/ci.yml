@@ -31,6 +31,8 @@ jobs:
       OPEN_LABEL_TEST_MYSQL: labels:labels@mariadb:3306/stock
       # The browser tests run Qt WebEngine; its sandbox does not run as root.
       QTWEBENGINE_DISABLE_SANDBOX: "1"
+      # The driver test (issue #159) prints to this queue; see the step below.
+      OPEN_LABEL_TEST_PTOUCH_QUEUE: PT-D600-test
     steps:
       - name: Trust the runner's CA
         run: |
@@ -42,12 +44,12 @@ jobs:
       - name: System packages
         run: |
           apt-get update
-          # Skia, fonts, Ghostscript (dot test), and Qt WebEngine (browser tests).
-          # No CUPS client: the tests use a fake printing system.
+          # Skia, fonts, Ghostscript (dot test), CUPS and the ptouch driver (driver
+          # test), and Qt WebEngine (browser tests).
           apt-get install -y --no-install-recommends \
             git nodejs postgresql-client mariadb-client \
             libgl1 libegl1 libfontconfig1 libglib2.0-0 fontconfig fonts-dejavu-core \
-            ghostscript \
+            ghostscript cups cups-client printer-driver-ptouch \
             libnss3 libxkbcommon0 libxkbfile1 libxcomposite1 libxdamage1 libxfixes3 \
             libxrandr2 libxtst6 libasound2t64
 
@@ -77,6 +79,11 @@ jobs:
           PGPASSWORD=labels psql -h postgres -U labels -d stock -v ON_ERROR_STOP=1 \
             -f tests/servers/postgres-init.sql
           mariadb -h mariadb -u labels -plabels --skip-ssl stock < tests/servers/mariadb-init.sql
+
+      - name: Driver test queue
+        # A queue that looks like a USB PT-D600 and writes each job to a file. The other
+        # tests use a fake printing system and do not see it.
+        run: tests/printing/driver/setup-queue.sh "$OPEN_LABEL_TEST_PTOUCH_QUEUE"
 
       - name: Pytest
         run: .venv/bin/pytest
