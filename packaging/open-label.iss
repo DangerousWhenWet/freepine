@@ -34,6 +34,11 @@ Compression=lzma2
 SolidCompression=yes
 OutputDir={#OutputDir}
 OutputBaseFilename=OpenLabel-{#AppVersion}-setup
+#ifdef Sign
+; installer.py defines Sign and the sign tool "signtool" when WINDOWS_SIGNING_SHA1 is set.
+SignTool=signtool
+SignedUninstaller=yes
+#endif
 
 [Tasks]
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

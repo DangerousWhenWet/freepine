@@ -64,3 +64,53 @@ def test_inno_setup_script_gets_every_define():
     }
     for name in used:
         assert f'"/D{name}=' in source
+
+
+signing = load("signing")
+THUMB = "0123456789ABCDEF0123456789ABCDEF01234567"
+
+
+def test_no_thumbprint_means_no_signing():
+    assert signing.thumbprint({}) is None
+    assert signing.thumbprint({"WINDOWS_SIGNING_SHA1": ""}) is None
+
+
+def test_thumbprint_is_normalized_and_checked():
+    spaced = "01 23 45 67 89 ab cd ef 01 23 45 67 89 ab cd ef 01 23 45 67"
+    assert signing.thumbprint({"WINDOWS_SIGNING_SHA1": spaced}) == THUMB
+    with pytest.raises(SystemExit, match="not a SHA-1 thumbprint"):
+        signing.thumbprint({"WINDOWS_SIGNING_SHA1": "CN=OpenLabel"})
+
+
+def test_sign_command_uses_sha256_and_a_timestamp():
+    command = signing.sign_command("signtool", THUMB, "OpenLabel.exe")
+    assert command == [
+        "signtool", "sign", "/fd", "SHA256", "/tr", "http://time.certum.pl", "/td", "SHA256",
+        "/sha1", THUMB, "OpenLabel.exe",
+    ]  # fmt: skip
+
+
+def test_iscc_sign_tool_quotes_with_dollar_q():
+    """ISCC's command line does not accept escaped quotes: the path is quoted with $q."""
+    path = r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\signtool.exe"
+    option = signing.iscc_sign_tool(path, THUMB)
+    rest = f"sign /fd SHA256 /tr http://time.certum.pl /td SHA256 /sha1 {THUMB} $f"
+    assert option == f"/Ssigntool=$q{path}$q {rest}"
+    assert '"' not in option
+
+
+def test_self_signed_certificate_only_for_prereleases():
+    test_cert = "CN=OpenLabel Test Signing"
+    signing.refuse_self_signed(test_cert, test_cert, "v1.0.0rc1")
+    signing.refuse_self_signed(test_cert, test_cert, None)
+    signing.refuse_self_signed("CN=Open Source Developer", "CN=Certum Code Signing CA", "v1.0.0")
+    with pytest.raises(SystemExit, match=r"v1\.0\.0 is a release"):
+        signing.refuse_self_signed(test_cert, test_cert, "v1.0.0")
+
+
+def test_inno_setup_signs_only_when_asked():
+    script = (ROOT / "packaging" / "open-label.iss").read_text(encoding="utf-8")
+    start = script.index("#ifdef Sign")
+    block = script[start : script.index("#endif", start)]
+    assert "SignTool=signtool" in block
+    assert "SignedUninstaller=yes" in block
