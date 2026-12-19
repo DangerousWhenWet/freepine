@@ -54,7 +54,7 @@ def is_prerelease(tag: str) -> bool:
 def write_checksums(folder: Path) -> Path:
     """SHA256SUMS in the format of sha256sum, one line for each file, sorted by name."""
     lines = []
-    for path in sorted(folder.iterdir()):
+    for path in sorted(folder.iterdir(), key=lambda p: p.name):  # Windows ignores case
         if path.is_file() and path.name not in (SUMS, SIGNATURE):
             digest = hashlib.sha256()
             with path.open("rb") as file:
@@ -181,7 +181,7 @@ def draft(folder: Path, tag: str, gitea: Gitea) -> int:
             "prerelease": is_prerelease(tag),
         },
     )
-    for path in sorted(folder.iterdir()):
+    for path in sorted(folder.iterdir(), key=lambda p: p.name):  # Windows ignores case
         if path.is_file():
             print(f"Uploading {path.name} ({path.stat().st_size} bytes)")
             gitea.upload(release["id"], path)
