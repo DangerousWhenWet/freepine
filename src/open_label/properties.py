@@ -15,8 +15,10 @@ from typing import Any
 
 from nicegui import ui
 
-from open_label.barcode.encode import DEFAULT_QUIET_ZONES, LINEAR, SYMBOLOGIES, WIDE_BARS
+from open_label.barcode import gs1
+from open_label.barcode.encode import DEFAULT_QUIET_ZONES, GS1, LINEAR, SYMBOLOGIES, WIDE_BARS
 from open_label.document.model import (
+    AiPart,
     BarcodeElement,
     ElementBase,
     GroupElement,
@@ -654,6 +656,8 @@ class PropertiesPanel(BoundFields):
             del items[remove]
         if add == "literal":
             items.append({"type": "literal", "text": ""})
+        elif add == "ai":
+            items.append({"type": "ai", "ai": "01" if not items else "10"})
         elif add == "variable":
             items.append({"type": "variable", "variable": self.document().variables[0].id})
         try:
@@ -984,6 +988,15 @@ class PropertiesPanel(BoundFields):
                     widget = ui.select(variables, label="Field").props("dense")
                     get = lambda i=index: self.element().data[i].variable  # noqa: E731
                     make = lambda v, i=index: self._set_part(i, variable=v)  # noqa: E731
+                elif isinstance(part, AiPart):
+                    names = {ai: f"({ai}) {gs1.NAMED[ai].name}" for ai in gs1.NAMED}
+                    if part.ai not in names:
+                        names[part.ai] = gs1.name(part.ai)
+                    widget = ui.select(
+                        names, label="AI", with_input=True, new_value_mode="add-unique"
+                    ).props("dense")
+                    get = lambda i=index: self.element().data[i].ai  # noqa: E731
+                    make = lambda v, i=index: self._set_part(i, ai=str(v))  # noqa: E731
                 else:
                     widget = ui.input("Text").props("dense")
                     get = lambda i=index: self.element().data[i].text  # noqa: E731
@@ -1009,6 +1022,12 @@ class PropertiesPanel(BoundFields):
             if not variables:
                 field_button.disable()
                 field_button.tooltip("The document has no data fields.")
+            if element.symbology in GS1:
+                ui.button(
+                    "AI", icon="add", on_click=lambda: self._edit_runs("Add AI", None, "ai")
+                ).props("flat dense no-caps size=sm").tooltip(
+                    "Add a GS1 application identifier. The parts after it are its value."
+                ).mark("add-ai-part")
 
     def _set_part(self, index: int, **changes: Any) -> Command:
         data = [p.model_dump() for p in self.element().data]

@@ -25,8 +25,21 @@ SYMBOLOGIES: dict[str, str] = {
     "upca": "UPC-A",
     "upce": "UPC-E",
     "itf14": "ITF-14",
+    "gs1_128": "GS1-128",
+    "gs1_datamatrix": "GS1 DataMatrix",
+    "gs1_qr": "GS1 QR Code",
 }
-LINEAR = {"code128", "code39", "ean13", "ean8", "upca", "upce", "itf14"}  # 1D: bar height
+GS1 = {"gs1_128", "gs1_datamatrix", "gs1_qr"}  # data in zint's bracket syntax
+LINEAR = {
+    "code128",
+    "code39",
+    "ean13",
+    "ean8",
+    "upca",
+    "upce",
+    "itf14",
+    "gs1_128",
+}  # 1D: bar height
 WIDE_BARS = {"code39", "itf14"}  # narrow and wide bars: a wide-to-narrow ratio
 ZINT_SYMBOLOGIES = {
     "qr": zint.Symbology.QRCODE,
@@ -40,6 +53,9 @@ ZINT_SYMBOLOGIES = {
     "upca": zint.Symbology.UPCA,
     "upce": zint.Symbology.UPCE,
     "itf14": zint.Symbology.ITF14,
+    "gs1_128": zint.Symbology.GS1_128,
+    "gs1_datamatrix": zint.Symbology.DATAMATRIX,
+    "gs1_qr": zint.Symbology.QRCODE,
 }
 # Digits of the data without the check digit, which zint adds; the full length is checked.
 DIGITS = {"ean13": 12, "ean8": 7, "upca": 11, "upce": 7, "itf14": 13}
@@ -50,7 +66,14 @@ AZTEC_ERROR_CORRECTION = {"L": 1, "M": 2, "Q": 3, "H": 4}
 # In modules, from ISO/IEC 18004 and 16022. 1D symbols always include the quiet zones of
 # their standard (zint BARCODE_QUIET_ZONES); the element's quiet zone adds to them.
 # PDF417 from ISO/IEC 15438; Aztec needs none (ISO/IEC 24778), 1 helps readers.
-DEFAULT_QUIET_ZONES = {"qr": 4, "datamatrix": 1, "pdf417": 2, "aztec": 1} | dict.fromkeys(LINEAR, 0)
+DEFAULT_QUIET_ZONES = {
+    "qr": 4,
+    "datamatrix": 1,
+    "pdf417": 2,
+    "aztec": 1,
+    "gs1_qr": 4,
+    "gs1_datamatrix": 1,
+} | dict.fromkeys(LINEAR, 0)
 
 
 class BarcodeError(ValueError):
@@ -140,25 +163,24 @@ def encode(
         return _encode_linear(symbology, data, bar_height, show_text, wide_ratio, narrow_dots)
     symbol = zint.Symbol()
     symbol.warn_level = zint.WarningLevel.FAIL_ALL
-    symbol.input_mode = zint.InputMode.UNICODE
-    if any(ord(c) > 255 for c in data):
-        symbol.eci = 26  # UTF-8
+    if symbology in GS1:
+        symbol.input_mode = _gs1_mode(data)
+    else:
+        symbol.input_mode = zint.InputMode.UNICODE
+        if any(ord(c) > 255 for c in data):
+            symbol.eci = 26  # UTF-8
     symbol.symbology = ZINT_SYMBOLOGIES[symbology]
-    if symbology in ("qr", "aztec"):
+    if symbology in ("qr", "aztec", "gs1_qr"):
         if error_correction not in QR_ERROR_CORRECTION:
             raise BarcodeError(f"Unknown error correction level {error_correction!r}.")
         symbol.option_1 = QR_ERROR_CORRECTION[error_correction]
     elif symbology == "pdf417":
         symbol.option_2 = data_columns
         symbol.scale = 0.5  # one vector unit per module
-    else:
-        symbol.symbology = zint.Symbology.DATAMATRIX
+    else:  # Data Matrix
         if not allow_rectangle:
             symbol.option_3 = int(zint.DataMatrixOptions.SQUARE)
-    try:
-        symbol.encode(data)
-    except RuntimeError as error:
-        raise BarcodeError(f"{SYMBOLOGIES[symbology]} cannot encode the data: {error}") from error
+    _run_zint(symbol, symbology, data)
     raw = np.array(symbol.encoded_data, dtype=np.uint8)[: symbol.rows]
     modules = np.unpackbits(raw, axis=1, bitorder="little")[:, : symbol.width].astype(bool)
     modules.flags.writeable = False
@@ -168,6 +190,24 @@ def encode(
         bars = tuple(sorted((r.x, r.y, r.width, r.height) for r in vector.rectangles))
         return Symbol(symbology, modules, bars, (), (float(vector.width), float(vector.height)))
     return Symbol(symbology, modules)
+
+
+def _gs1_mode(data: str) -> zint.InputMode:
+    """GS1 data in brackets, `[01]…`, or as printed, `(01)…`."""
+    if data.startswith("("):
+        return zint.InputMode.GS1 | zint.InputMode.GS1PARENS
+    return zint.InputMode.GS1
+
+
+def _run_zint(symbol: zint.Symbol, symbology: str, data: str) -> None:
+    try:
+        symbol.encode(data)
+    except RuntimeError as error:
+        if symbology in GS1:
+            from open_label.barcode.gs1 import zint_message
+
+            raise BarcodeError(zint_message(str(error))) from error
+        raise BarcodeError(f"{SYMBOLOGIES[symbology]} cannot encode the data: {error}") from error
 
 
 def _check_digits(symbology: str, data: str) -> None:
@@ -193,18 +233,15 @@ def _encode_linear(
     symbol = zint.Symbol()
     symbol.symbology = ZINT_SYMBOLOGIES[symbology]
     symbol.warn_level = zint.WarningLevel.FAIL_ALL
-    symbol.input_mode = zint.InputMode.UNICODE
+    symbol.input_mode = _gs1_mode(data) if symbology in GS1 else zint.InputMode.UNICODE
     symbol.scale = 0.5  # one vector unit per module
     symbol.height = float(bar_height)
     symbol.show_hrt = show_text
     symbol.output_options = zint.OutputOptions.BARCODE_QUIET_ZONES
     if symbology == "upce" and len(data) in (7, 8) and data[0] not in "01":
         raise BarcodeError("UPC-E data starts with 0 or 1.")
-    try:
-        symbol.encode(data)
-        symbol.buffer_vector()
-    except RuntimeError as error:
-        raise BarcodeError(f"{SYMBOLOGIES[symbology]} cannot encode the data: {error}") from error
+    _run_zint(symbol, symbology, data)
+    symbol.buffer_vector()
     vector = symbol.vector
     bars = sorted((r.x, r.y, r.width, r.height) for r in vector.rectangles)
     texts = [

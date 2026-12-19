@@ -232,7 +232,15 @@ class VariablePart(Model):
     variable: Id
 
 
-Part = Annotated[LiteralPart | VariablePart, Field(discriminator="type")]
+class AiPart(Model):
+    """Starts a GS1 element string: the parts after it, up to the next AI part, are its
+    value (ADR-0029). Only GS1 symbologies use it."""
+
+    type: Literal["ai"] = "ai"
+    ai: Annotated[str, Field(pattern=r"^\d{2,4}$")]
+
+
+Part = Annotated[LiteralPart | VariablePart | AiPart, Field(discriminator="type")]
 
 
 # ---------------------------------------------------------------- elements

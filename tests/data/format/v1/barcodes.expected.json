@@ -1,0 +1,120 @@
+{
+  "format": "open-label",
+  "format_version": 1,
+  "media": {
+    "name": "",
+    "kind": "roll",
+    "width": 100.0,
+    "height": 30.0,
+    "corner_radius": 0.0,
+    "columns": 1,
+    "margin_left": 0.0,
+    "margin_top": 0.0,
+    "pitch_x": 100.0,
+    "pitch_y": 30.0,
+    "slot_order": "rows"
+  },
+  "sources": [],
+  "variables": [
+    {
+      "id": "lot",
+      "name": "Lot",
+      "provisional": "LOT-7"
+    }
+  ],
+  "elements": [
+    {
+      "type": "barcode",
+      "id": "gs1",
+      "x": 2.0,
+      "y": 2.0,
+      "rotation": 0.0,
+      "symbology": "gs1_128",
+      "data": [
+        {
+          "type": "ai",
+          "ai": "01"
+        },
+        {
+          "type": "literal",
+          "text": "9501101530003"
+        },
+        {
+          "type": "ai",
+          "ai": "17"
+        },
+        {
+          "type": "literal",
+          "text": "2027-01-31"
+        },
+        {
+          "type": "ai",
+          "ai": "10"
+        },
+        {
+          "type": "variable",
+          "variable": "lot"
+        }
+      ],
+      "module_size": 0.25,
+      "quiet_zone": 0,
+      "error_correction": "M",
+      "allow_rectangle": false,
+      "bar_height": 8.0,
+      "show_text": true,
+      "wide_ratio": 3.0,
+      "data_columns": 0
+    },
+    {
+      "type": "barcode",
+      "id": "pdf",
+      "x": 2.0,
+      "y": 16.0,
+      "rotation": 0.0,
+      "symbology": "pdf417",
+      "data": [
+        {
+          "type": "literal",
+          "text": "PN-0042"
+        }
+      ],
+      "module_size": 0.25,
+      "quiet_zone": 2,
+      "error_correction": "M",
+      "allow_rectangle": false,
+      "bar_height": 10.0,
+      "show_text": true,
+      "wide_ratio": 3.0,
+      "data_columns": 4
+    },
+    {
+      "type": "barcode",
+      "id": "c39",
+      "x": 50.0,
+      "y": 16.0,
+      "rotation": 0.0,
+      "symbology": "code39",
+      "data": [
+        {
+          "type": "literal",
+          "text": "A1"
+        }
+      ],
+      "module_size": 0.25,
+      "quiet_zone": 0,
+      "error_correction": "M",
+      "allow_rectangle": false,
+      "bar_height": 10.0,
+      "show_text": false,
+      "wide_ratio": 2.5,
+      "data_columns": 0
+    }
+  ],
+  "assets": [],
+  "guides": {
+    "vertical": [],
+    "horizontal": []
+  },
+  "include_fonts": false,
+  "fonts": []
+}

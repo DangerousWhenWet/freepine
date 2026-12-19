@@ -94,7 +94,7 @@ the group.
 | `type` | Other keys |
 | --- | --- |
 | `text` | `width`, `height`, `style` (`family`, `size`, `weight`, `italic`, `color`), `align`, `vertical_align`, `wrap`, `runs` |
-| `barcode` | `symbology` (`qr`, `datamatrix`, `pdf417`, `aztec`, `code128`, `code39`, `ean13`, `ean8`, `upca`, `upce` or `itf14`), `data`, `module_size` (the narrow bar of 1D symbols), `quiet_zone` (in modules, default 4; 1D symbols always include the quiet zones of their standard, and this adds to them), `error_correction` (QR and Aztec: `L`, `M`, `Q` or `H`, default `M`; for Aztec 10, 23, 36 or 50 %), `allow_rectangle` (Data Matrix, default `false`), `bar_height` (1D, mm, default 10), `show_text` (1D readable line, default `true`), `wide_ratio` (Code 39 and ITF-14, 2 to 3, default 3), `data_columns` (PDF417, 0 to 30, 0 is automatic) |
+| `barcode` | `symbology` (`qr`, `datamatrix`, `pdf417`, `aztec`, `code128`, `code39`, `ean13`, `ean8`, `upca`, `upce`, `itf14`, `gs1_128`, `gs1_datamatrix` or `gs1_qr`), `data`, `module_size` (the narrow bar of 1D symbols), `quiet_zone` (in modules, default 4; 1D symbols always include the quiet zones of their standard, and this adds to them), `error_correction` (QR and Aztec: `L`, `M`, `Q` or `H`, default `M`; for Aztec 10, 23, 36 or 50 %), `allow_rectangle` (Data Matrix, default `false`), `bar_height` (1D, mm, default 10), `show_text` (1D readable line, default `true`), `wide_ratio` (Code 39 and ITF-14, 2 to 3, default 3), `data_columns` (PDF417, 0 to 30, 0 is automatic) |
 | `image` | `width`, `height`, `asset` (SHA-256 of an entry in `assets`) |
 | `shape` | `shape` (`rectangle`, `ellipse` or `polygon`), `width`, `height`, `corner_radius` (rectangle), `sides` (polygon, 3 to 12), `fill`, `stroke` |
 | `line` | `dx`, `dy` (the end point, relative to `x`, `y` before rotation), `stroke`, `start_arrow`, `end_arrow`, `arrow_size` |
@@ -103,6 +103,14 @@ the group.
 A text run is `{"type": "literal", "text": ...}` or `{"type": "variable", "variable": <id>}`.
 A run can have a `style` with the keys it changes. Barcode `data` uses the same two part
 types, without `style`. A barcode's `x` and `y` are the top-left corner of its quiet zone.
+
+GS1 barcodes can also have `{"type": "ai", "ai": "01"}` parts (2 to 4 digits). Each AI
+part starts a GS1 element string, and the parts after it, up to the next AI part, are
+its value. OpenLabel converts some values: a GTIN-8, -12 or -13 gets leading zeros, an
+SSCC or GLN without its check digit gets one, an ISO date (`2027-01-31`) becomes
+`YYMMDD`, and a decimal weight gets the decimals of its AI. Without AI parts, the text
+is the GS1 data, such as `(01)09501101530003(17)270131`. Other symbologies encode an
+AI part as `(01)`.
 
 A shape's `fill` has `kind` (`none`, `solid` or `hatch`), `color`, `opacity` (0 to 1) and
 `hatch`: `pattern` (`lines`, `cross` or `dots`), `angle`, `spacing` and `width` (line
