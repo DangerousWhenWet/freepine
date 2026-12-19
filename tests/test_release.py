@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import json
 import shutil
+import ssl
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -124,7 +125,7 @@ def test_sign_with_a_wrong_passphrase_fails(tmp_path):
 class FakeGitea:
     """An HTTP server with the release endpoints of the Gitea API. It records requests."""
 
-    def __init__(self, releases, get_status=200):
+    def __init__(self, releases, get_status=200, tls=None):
         self.releases = releases
         self.requests = []
         fake = self
@@ -159,8 +160,11 @@ class FakeGitea:
                 self.answer(201, {"id": 9})
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        if tls:
+            self.server.socket = tls.wrap_socket(self.server.socket, server_side=True)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/"
+        scheme = "https" if tls else "http"
+        self.url = f"{scheme}://localhost:{self.server.server_address[1]}/"
 
     def close(self):
         self.server.shutdown()
@@ -171,8 +175,8 @@ class FakeGitea:
 def fake_gitea():
     servers = []
 
-    def start(releases, get_status=200):
-        servers.append(FakeGitea(releases, get_status))
+    def start(releases, get_status=200, tls=None):
+        servers.append(FakeGitea(releases, get_status, tls))
         return servers[-1]
 
     yield start
@@ -242,3 +246,89 @@ def test_api_errors_name_the_request(tmp_path, fake_gitea):
     gitea = fake_gitea([], get_status=401)
     with pytest.raises(release.ReleaseError, match=r"GET /releases\?limit=50: HTTP 401 .*no"):
         release.draft(files(tmp_path), "v1.0.0", release.Gitea(gitea.url, "o/r", "t"))
+
+
+def make_ca_and_server_cert(folder, ca_name, host):
+    """A CA whose Basic Constraints are not marked critical, as some private CAs have, and
+    a server certificate from it."""
+    x509 = pytest.importorskip("cryptography.x509")
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+    def name(text):
+        return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, text)])
+
+    now = datetime.datetime.now(datetime.UTC)
+    ca_key, key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
+    ca = (
+        x509.CertificateBuilder()
+        .subject_name(name(ca_name))
+        .issuer_name(name(ca_name))
+        .public_key(ca_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=30))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=False)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True, key_cert_sign=True, crl_sign=True, content_commitment=False,
+                key_encipherment=False, data_encipherment=False, key_agreement=False,
+                encipher_only=False, decipher_only=False,
+            ),
+            critical=True,
+        )
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), False)
+        .sign(ca_key, hashes.SHA256())
+    )  # fmt: skip
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name(host))
+        .issuer_name(ca.subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=30))
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName(host)]), critical=False)
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), False
+        )
+        .sign(ca_key, hashes.SHA256())
+    )
+    pem = serialization.Encoding.PEM
+    (folder / "ca.pem").write_bytes(ca.public_bytes(pem))
+    (folder / "server.pem").write_bytes(
+        cert.public_bytes(pem)
+        + key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    )
+    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.load_cert_chain(folder / "server.pem")
+    return str(folder / "ca.pem"), server
+
+
+def test_tls_accepts_a_ca_without_critical_basic_constraints(tmp_path, fake_gitea):
+    """Issue #178: Python 3.13 refuses such a CA by default; the release upload must not."""
+    cafile, server = make_ca_and_server_cert(tmp_path, "Test Root CA", "localhost")
+    gitea = fake_gitea([], tls=server)
+    if ssl.create_default_context().verify_flags & ssl.VERIFY_X509_STRICT:
+        strict = release.Gitea(gitea.url, "o/r", "t", ssl.create_default_context(cafile=cafile))
+        with pytest.raises(OSError, match="not marked critical"):
+            strict.releases()
+    assert release.Gitea(gitea.url, "o/r", "t", release.tls_context(cafile)).releases() == []
+
+
+def test_tls_still_checks_the_chain_and_the_host_name(tmp_path, fake_gitea):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    _, server = make_ca_and_server_cert(tmp_path / "a", "Test Root CA", "localhost")
+    other_ca, _ = make_ca_and_server_cert(tmp_path / "b", "Other CA", "localhost")
+    gitea = fake_gitea([], tls=server)
+    with pytest.raises(OSError, match="CERTIFICATE_VERIFY_FAILED"):
+        release.Gitea(gitea.url, "o/r", "t", release.tls_context(other_ca)).releases()
+
+    (tmp_path / "c").mkdir()
+    cafile, wrong_host = make_ca_and_server_cert(tmp_path / "c", "Test Root CA", "example.org")
+    gitea = fake_gitea([], tls=wrong_host)
+    with pytest.raises(OSError, match="mismatch"):
+        release.Gitea(gitea.url, "o/r", "t", release.tls_context(cafile)).releases()
