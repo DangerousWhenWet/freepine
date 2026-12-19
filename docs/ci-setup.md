@@ -191,7 +191,7 @@ If a job fails, open it on the Actions tab. Each step has its own log.
 | `ci.yml`, job `package` | The same | The PyInstaller folder, its self-test, and the AppImage on Debian 12. The AppImage is kept as an artifact for 3 days |
 | `ci.yml`, job `appimage` | After `package` | The AppImage's self-test on Ubuntu 24.04 and Debian 13 |
 | `ci.yml`, job `windows` | Each push to `main` and each pull request | pytest, the PyInstaller folder and its self-test, the installer and the portable zip on the Windows runner. Then it installs the installer for the runner user, runs the self-test of the installed program, and uninstalls it. The installer and the zip are kept for 3 days |
-| `release.yml` | A tag `vX.Y.Z` | The AppImage, wheel and sdist on the Linux runner, `SHA256SUMS` signed with minisign, and a draft release on Gitea ([`release.md`](release.md)). Later also the signed installer from the Windows VM |
+| `release.yml` | A tag `vX.Y.Z` | The AppImage, wheel and sdist on the Linux runner, the installer and the zip on the Windows VM, `SHA256SUMS` signed with minisign, and a draft release on Gitea ([`release.md`](release.md)) |
 | `publish.yml` (later) | A Gitea release is published | Copies the release to GitHub |
 
 ## Part 3: the GitHub mirror

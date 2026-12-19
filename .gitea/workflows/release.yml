@@ -1,6 +1,7 @@
-# A draft release on each tag vX.Y.Z (ADR-0031, ADR-0033). Steps: docs/release.md.
-# The Linux files are built and tested here, SHA256SUMS is signed with minisign, and a
-# draft Gitea release gets all files. The maintainer checks the draft and publishes it.
+# A draft release on each tag vX.Y.Z (ADR-0031, ADR-0032, ADR-0033). Steps:
+# docs/release.md. The Linux and Windows files are built and tested here, SHA256SUMS is
+# signed with minisign, and a draft Gitea release gets all files. The maintainer checks
+# the draft and publishes it.
 # Secrets: MINISIGN_KEY and MINISIGN_PASSWORD (docs/release-keys.md).
 name: Release
 
@@ -90,9 +91,53 @@ jobs:
           chmod +x OpenLabel-*-x86_64.AppImage
           APPIMAGE_EXTRACT_AND_RUN=1 ./OpenLabel-*-x86_64.AppImage --self-test
 
+  windows:
+    # As the windows job in ci.yml, without pytest: the folder, the installer and the zip,
+    # and the self-tests of the folder and of the installed program. Only release jobs
+    # use the label windows-signing (ADR-0032).
+    runs-on: windows-signing
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: cmd  # see ci.yml
+    env:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: "false"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag and version
+        run: python packaging\release.py check-tag %GITHUB_REF_NAME%
+
+      - name: Install OpenLabel and PyInstaller
+        run: |
+          python -m venv --clear .venv || exit /b 1
+          .venv\Scripts\python -m pip install --upgrade pip || exit /b 1
+          .venv\Scripts\python -m pip install -e .[build]
+
+      - name: Build and self-test
+        run: .venv\Scripts\python packaging\build.py
+
+      - name: Installer and zip
+        run: .venv\Scripts\python packaging\installer.py
+
+      - name: Install, self-test and uninstall
+        run: |
+          .venv\Scripts\python packaging\installer.py --test || exit /b 1
+          mkdir dist\release || exit /b 1
+          copy dist\OpenLabel-*-setup.exe dist\release\ || exit /b 1
+          copy dist\OpenLabel-*-windows-x64.zip dist\release\ || exit /b 1
+          dir dist\release
+
+      - uses: actions/upload-artifact@v3
+        with:
+          name: windows
+          path: dist/release/
+          retention-days: 7
+
   publish:
-    # The Windows job joins "needs" with issue #155.
-    needs: [linux, appimage]
+    needs: [linux, appimage, windows]
     runs-on: ubuntu-latest
     container:
       image: python:3.13-slim-bookworm
@@ -114,6 +159,11 @@ jobs:
       - uses: actions/download-artifact@v3
         with:
           name: linux
+          path: release
+
+      - uses: actions/download-artifact@v3
+        with:
+          name: windows
           path: release
 
       - name: Checksums and signature
