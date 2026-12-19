@@ -1,6 +1,6 @@
 """Run JavaScript steps in a page with Qt WebEngine and print the results as JSON.
 
-Usage: python driver.py URL STEPS_JSON
+Usage: python driver.py URL STEPS_JSON [WIDTH]
 
 STEPS_JSON is a list of JavaScript function bodies. Each runs as an async function with
 `canvas` (the label canvas component) in scope. Its return value, or its error, is
@@ -78,7 +78,7 @@ def loaded(ok: bool) -> None:
 app = QApplication(sys.argv)
 view = QWebEngineView()
 view.setPage(Page(view))
-view.resize(QSize(1280, 800))
+view.resize(QSize(int(sys.argv[3]) if len(sys.argv) > 3 else 1280, 800))
 view.show()
 view.loadFinished.connect(loaded)
 view.page().setUrl(QUrl(url))

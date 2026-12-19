@@ -601,6 +601,7 @@ class LabelView:
     def shortcut(self, action: str) -> None:
         """Carry out a keyboard shortcut from the canvas."""
         actions = {
+            "inspector": self.toggle_inspector,
             "undo": self.session_undo,
             "redo": self.session_redo,
             "save": self.save,
@@ -1060,6 +1061,12 @@ class LabelView:
             )
         self.update_tools()
 
+    def toggle_inspector(self) -> None:
+        self.inspector.toggle()
+        self.inspector_button.props["aria-expanded"] = str(self.inspector.value).lower()
+        if not self.inspector.value:
+            self.client.run_javascript(f"getHtmlElement({self.inspector_button.id}).focus()")
+
     def toolbar(self) -> None:
         def tool(icon: str, tip: str, action: Callable, marker: str) -> ui.button:
             button = ui.button(icon=icon, on_click=action).props("flat dense color=grey-9")
@@ -1118,6 +1125,12 @@ class LabelView:
             ui.button("1:1", on_click=self.zoom_actual).props(
                 "flat dense no-caps color=grey-9"
             ).tooltip("Actual size, 100 % (Ctrl+1)").mark("zoom-100")
+            self.inspector_button = (
+                ui.button("Inspector", icon="view_sidebar", on_click=self.toggle_inspector)
+                .props("dense flat no-caps color=grey-9 aria-expanded=true")
+                .tooltip("Show or hide Properties and Data (F4)")
+                .mark("toggle-inspector")
+            )
         self.update_tools()
 
     def build(self) -> None:
@@ -1174,10 +1187,17 @@ class LabelView:
             ).mark("open-print")
 
         self.sql_dialog = SqlDialog(lambda: self.session, self.files.pick_sqlite)
-        with ui.right_drawer(fixed=True, bordered=True).props("width=300").mark("properties-panel"):
+        # Keep the editor docked when the window crosses Quasar's mobile breakpoint.
+        self.inspector = ui.right_drawer(value=True, fixed=True, bordered=True)
+        with self.inspector.props("width=300 behavior=desktop").mark("properties-panel"):
             with ui.tabs().props("dense no-caps align=left").classes("w-full") as tabs:
                 properties_tab = ui.tab("Properties").mark("tab-properties")
                 ui.tab("Data").mark("tab-data")
+            self.inspector.on(
+                "show",
+                js_handler=f"""() => getHtmlElement({tabs.id})
+                    .querySelector('[aria-selected="true"]')?.focus()""",
+            )
             panels = ui.tab_panels(tabs, value=properties_tab).classes("w-full")
             with panels.props("animated=false"):
                 with ui.tab_panel("Properties").classes("p-0 pt-2"):
