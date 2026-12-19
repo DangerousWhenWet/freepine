@@ -1,7 +1,7 @@
 import pytest
 import uharfbuzz as hb
 
-from open_label.text.fonts import FontLibrary
+from open_label.text.fonts import DEFAULT_FAMILY, FontLibrary
 from open_label.text.layout import Span, Style, layout
 
 BOLD = Style(weight=700)
@@ -70,7 +70,7 @@ def test_line_height_follows_the_largest_font(fonts):
 
 
 def test_font_size_is_in_points(fonts):
-    face = fonts.face("sans-serif")
+    face = fonts.face(DEFAULT_FAMILY)  # the family that layout uses by default
     result = layout([Span("x", Style(size=72))], fonts, 100)
     assert result.lines[0].ascent == pytest.approx(face.ascender * 25.4)
 
@@ -99,7 +99,7 @@ def test_kerning_is_applied(fonts):
 
 
 def test_ligatures_are_kept(fonts):
-    face = fonts.face("sans-serif")
+    face = fonts.face(DEFAULT_FAMILY)  # the family that layout uses by default
     buffer = hb.Buffer()
     buffer.add_str("ffi")
     buffer.guess_segment_properties()
@@ -111,7 +111,7 @@ def test_ligatures_are_kept(fonts):
 
 
 def test_missing_characters_use_a_fallback_font(fonts):
-    face = fonts.face("sans-serif")
+    face = fonts.face(DEFAULT_FAMILY)  # the family that layout uses by default
     char = next((c for c in "漢ก∰🙂" if not face.has_char(c)), None)
     if char is None or fonts.fallback(face, char) is None:
         pytest.skip("no font without and with a test character")
@@ -143,7 +143,7 @@ def test_same_input_gives_same_glyphs(fonts):
 
 
 def test_glyph_outlines(fonts):
-    face = fonts.face("sans-serif")
+    face = fonts.face(DEFAULT_FAMILY)  # the family that layout uses by default
     gid = layout([Span("H ", REGULAR)], fonts, 50).glyphs[0].gid
     outline = face.outline(gid)
     assert outline.startswith("M") and outline.endswith("Z")

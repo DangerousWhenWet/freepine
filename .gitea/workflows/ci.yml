@@ -29,6 +29,8 @@ jobs:
     env:
       OPEN_LABEL_TEST_POSTGRES: labels:labels@postgres:5432/stock
       OPEN_LABEL_TEST_MYSQL: labels:labels@mariadb:3306/stock
+      # The browser tests run Qt WebEngine; its sandbox does not run as root.
+      QTWEBENGINE_DISABLE_SANDBOX: "1"
     steps:
       - name: Trust the runner's CA
         run: |
@@ -40,9 +42,14 @@ jobs:
       - name: System packages
         run: |
           apt-get update
+          # Skia, fonts, Ghostscript (dot test), and Qt WebEngine (browser tests).
+          # No CUPS client: the tests use a fake printing system.
           apt-get install -y --no-install-recommends \
             git nodejs postgresql-client mariadb-client \
-            libgl1 libegl1 libfontconfig1 libglib2.0-0
+            libgl1 libegl1 libfontconfig1 libglib2.0-0 fontconfig fonts-dejavu-core \
+            ghostscript \
+            libnss3 libxkbcommon0 libxkbfile1 libxcomposite1 libxdamage1 libxfixes3 \
+            libxrandr2 libxtst6 libasound2t64
 
       - uses: actions/checkout@v4
 
