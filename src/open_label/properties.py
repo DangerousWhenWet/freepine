@@ -148,6 +148,37 @@ class BoundFields:
         return widget
 
 
+# Compact B uses inline labels. Keep textareas free to grow with their contents.
+_TEXT_INSPECTOR_CSS = """
+.text-inspector .q-field, .text-inspector .q-checkbox { font-size: 13px; }
+.text-inspector .q-field__input { min-height: 18px; line-height: 18px; }
+.text-inspector .q-field__prefix { margin-inline-end: 5px; }
+.text-inspector .q-textarea .q-field__control-container { padding-block: 0; }
+.text-inspector .q-field__control { padding: 0 8px; min-height: 30px; height: auto; }
+.text-inspector .q-field__marginal { height: 30px; font-size: 18px; }
+.text-inspector .q-field__native,
+.text-inspector .q-field__prefix,
+.text-inspector .q-field__suffix {
+    min-height: 30px;
+    padding-block: 6px;
+    line-height: 18px;
+}
+.text-inspector .q-field__prefix,
+.text-inspector .q-field__suffix { font-size: 12px; color: #50647d; }
+.text-inspector .q-field__control:before { border-color: #bfccdc; }
+.text-inspector .bound-field .q-field__control {
+    background: #244e83;
+    border-radius: 5px;
+}
+.text-inspector .bound-field .q-field__native,
+.text-inspector .bound-field .q-field__marginal { color: white; font-weight: 600; }
+.text-inspector .bound-field.q-field--focused .q-field__control {
+    outline: 2px solid #3478bd;
+    outline-offset: 1px;
+}
+"""
+
+
 class PropertiesPanel(BoundFields):
     """Build with `build()` inside a container. Call `show(ids)` when the selection changes
     and `refresh()` after every history change."""
@@ -177,6 +208,7 @@ class PropertiesPanel(BoundFields):
     # ------------------------------------------------------------ state
 
     def build(self) -> None:
+        ui.add_css(_TEXT_INSPECTOR_CSS)
         self.container = ui.column().classes("w-full gap-2").mark("properties")
         self.refresh()
 
@@ -262,10 +294,14 @@ class PropertiesPanel(BoundFields):
         decimals: int = 2,
         minimum: float | None = None,
     ) -> ui.number:
-        widget = ui.number(label, step=step, min=minimum, format=f"%.{decimals}f")
+        compact = isinstance(self.element(), TextElement)
+        widget = ui.number(
+            None if compact else label, step=step, min=minimum, format=f"%.{decimals}f"
+        )
         widget.props(f'dense suffix="{suffix}"').classes("flex-1 min-w-0").mark(f"prop-{name}")
-        if isinstance(self.element(), TextElement):
-            widget.props("outlined")
+        if compact:
+            prefix = {"Width": "W", "Height": "H"}.get(label, label)
+            widget.props(f'outlined prefix="{prefix}" aria-label="{label}"')
         return self._field(
             widget, self._attr(name), lambda v: self._set(f"Change {label.lower()}", **{name: v})
         )
@@ -294,7 +330,7 @@ class PropertiesPanel(BoundFields):
                 self._text_fields(element)
                 self._text_section("Position and size")
                 self._geometry_fields(element)
-                self._name_field()
+                self._name_field(compact=True)
         else:
             self._name_field()
             self._geometry_fields(element)
@@ -313,8 +349,15 @@ class PropertiesPanel(BoundFields):
             )
         ui.label(f"ID {element.id}").classes("text-xs text-grey-6").mark("prop-id")
 
-    def _name_field(self) -> None:
-        name = ui.input("Name").props("dense clearable").classes("w-full").mark("prop-name")
+    def _name_field(self, *, compact: bool = False) -> None:
+        name = (
+            ui.input(None if compact else "Name")
+            .props("dense clearable")
+            .classes("w-full")
+            .mark("prop-name")
+        )
+        if compact:
+            name.props("outlined prefix=Name aria-label=Name")
         self._field(
             name,
             lambda: self.element().name or "",
@@ -542,12 +585,14 @@ class PropertiesPanel(BoundFields):
         if self._family_options is None:
             self._family_options = GENERIC_FAMILIES + self.families()
         with ui.row().classes("w-full no-wrap gap-2 items-center"):
-            family = ui.select(
-                self._family_options, label="Font", with_input=True, new_value_mode="add-unique"
+            family = ui.select(self._family_options, with_input=True, new_value_mode="add-unique")
+            family.props("dense outlined aria-label=Font").classes("flex-1 min-w-0").mark(
+                "prop-family"
             )
-            family.props("dense outlined").classes("flex-1 min-w-0").mark("prop-family")
-            size = ui.number("Size", step=0.5, min=0.5, format="%.1f")
-            size.props('dense outlined suffix="pt"').classes("w-20").mark("prop-font-size")
+            size = ui.number(step=0.5, min=0.5, format="%.1f")
+            size.props('dense outlined aria-label=Size suffix="pt"').classes("w-20").mark(
+                "prop-font-size"
+            )
             self._field(size, self._style("size"), lambda v: self._set_style(size=v))
 
         def current_family() -> str:
@@ -582,7 +627,13 @@ class PropertiesPanel(BoundFields):
             wrap = ui.checkbox("Wrap lines").props("dense").mark("prop-wrap")
             self._field(wrap, self._attr("wrap"), lambda v: self._set("Change wrapping", wrap=v))
 
-        color = ui.color_input("Color").props("dense outlined").classes("w-full").mark("prop-color")
+        color = (
+            ui.color_input()
+            .props("dense outlined prefix=Color aria-label=Color")
+            .classes("w-full")
+            .mark("prop-color")
+        )
+        color.button.props("dense size=sm aria-label=Palette")
         self._field(color, self._style("color"), lambda v: self._set_style(color=v.lower()))
 
         with ui.row().classes("w-full no-wrap gap-2 items-center"):
@@ -623,15 +674,16 @@ class PropertiesPanel(BoundFields):
         for index, run in enumerate(element.runs):
             with ui.row().classes("w-full no-wrap gap-1 items-center").mark(f"run-{index}"):
                 if isinstance(run, VariableRun):
-                    widget = (
-                        ui.select(variables, label="Field")
-                        .props("dense outlined")
-                        .classes("bg-blue-1")
-                    )
+                    widget = ui.select(variables).props("dense outlined aria-label=Field")
+                    widget.classes("bound-field").tooltip("Linked field")
+                    with widget.add_slot("prepend"):
+                        ui.icon("data_object", size="18px")
                     get = lambda i=index: self.element().runs[i].variable  # noqa: E731
                     make = lambda v, i=index: self._set_run(i, variable=v)  # noqa: E731
                 else:
-                    widget = ui.textarea("Text").props("dense outlined autogrow rows=1")
+                    widget = ui.textarea().props(
+                        "dense outlined autogrow rows=1 aria-label=Text placeholder=Text"
+                    )
                     get = lambda i=index: self.element().runs[i].text  # noqa: E731
                     make = lambda v, i=index: self._set_run(i, text=v)  # noqa: E731
                 widget.classes("flex-1 min-w-0").mark(f"run-{index}-value")
