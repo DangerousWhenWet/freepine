@@ -281,13 +281,17 @@ def test_snapping_guides_and_zoom(serve, example, run_steps):
             ),
             # drag a guide out of the left ruler to x = 25 mm
             """
+            // The canvas shows the guide immediately. Wait for Python to send the new
+            // scene so its redraw cannot interrupt the next drag.
+            const original = canvas.scene;
             const v = canvas.viewState();
             const from = {x: 10, y: v.y + 20};
             await canvas.pointerDrag(from, {x: v.x + 25 * v.zoom, y: v.y + 20});
-            for (let i = 0; i < 80 && !(canvas.scene.guides.vertical || []).length; i++) {
+            for (let i = 0; i < 80 && canvas.scene === original; i++) {
               await new Promise((r) => setTimeout(r, 50));
             }
-            await new Promise((r) => setTimeout(r, 300));
+            if (canvas.scene === original) throw Error("No scene after adding the guide");
+            canvas.layer.draw();
             return canvas.scene.guides;
             """,
             # move the QR code so its left edge comes near the guide: it snaps to it
