@@ -185,7 +185,9 @@ If a job fails, open it on the Actions tab. Each step has its own log.
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `ci.yml` | Each push to `main` and each pull request | ruff, ruff format, pytest with Postgres and MariaDB; later also pytest on the Windows runner |
+| `ci.yml`, job `test` (required) | Each push to `main` and each pull request | ruff, ruff format, pytest with Postgres and MariaDB, and the driver test: CUPS and the ptouch driver print to a file; later also pytest on the Windows runner |
+| `ci.yml`, job `package` | The same | The PyInstaller folder, its self-test, and the AppImage on Debian 12. The AppImage is kept as an artifact for 3 days |
+| `ci.yml`, job `appimage` | After `package` | The AppImage's self-test on Ubuntu 24.04 and Debian 13 |
 | `release.yml` (later) | A tag `vX.Y.Z` | The AppImage and wheel on the Linux runner host; the signed installer on the Windows VM; a draft release on Gitea |
 | `publish.yml` (later) | A Gitea release is published | Copies the release to GitHub |
 
