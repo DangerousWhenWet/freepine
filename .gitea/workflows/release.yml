@@ -39,8 +39,8 @@ jobs:
       - name: Install OpenLabel, PyInstaller and build
         run: |
           python -m venv .venv
-          .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install -e ".[build]"
+          .venv/bin/python packaging/lock.py install
+          .venv/bin/python packaging/lock.py check
 
       - name: Build and self-test
         run: .venv/bin/python packaging/build.py
@@ -50,7 +50,7 @@ jobs:
 
       - name: Wheel and sdist
         run: |
-          .venv/bin/python -m build --outdir dist/release .
+          .venv/bin/python -m build --no-isolation --outdir dist/release .
           cp dist/OpenLabel-*-x86_64.AppImage dist/release/
           ls -l dist/release
 
@@ -116,8 +116,8 @@ jobs:
       - name: Install OpenLabel and PyInstaller
         run: |
           python -m venv --clear .venv || exit /b 1
-          .venv\Scripts\python -m pip install --upgrade pip || exit /b 1
-          .venv\Scripts\python -m pip install -e .[build]
+          .venv\Scripts\python packaging\lock.py install || exit /b 1
+          .venv\Scripts\python packaging\lock.py check
 
       - name: Build and self-test
         run: .venv\Scripts\python packaging\build.py
