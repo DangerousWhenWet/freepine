@@ -26,7 +26,8 @@ open-label: an open-source desktop label designer and printing tool. Read
 - Work is tracked in Gitea issues and milestones. Use `tea` with
   the flags from `AGENTS.local.md`.
 - One branch and one PR per issue. The PR description says `Closes #N`.
-- Run all tests before a merge. Merge only tested work.
+- Run all tests before a merge. Merge only tested work: the local checks and the Gitea
+  CI check `CI / test (pull_request)` must both pass.
 - Doc-only changes can go directly to `main`.
 - Commit messages: brief, one sentence. No `Co-Authored-By` or other agent trailers.
 - Issue and PR numbers share one sequence.
