@@ -85,12 +85,14 @@ class DataPanel(BoundFields):
         pick_csv: Callable[[], Awaitable[Path | None]],
         source_read: Callable[[], None],
         review: Callable[[str], None] = lambda source_id: None,
+        edit_sql: Callable[[str | None], None] = lambda source_id: None,
     ) -> None:
         super().__init__(lambda: session().history)
         self.session = session
         self.pick_csv = pick_csv
         self.source_read = source_read
         self.review = review  # ask whether a query that has not run may run (ADR-0028)
+        self.edit_sql = edit_sql  # open the SQL editor for a source, or for a new one
         self.container: ui.column | None = None
         self._shape: tuple | None = None
 
@@ -151,6 +153,9 @@ class DataPanel(BoundFields):
             ui.button("Link CSV", icon="add_link", on_click=self.link).props(
                 "flat dense no-caps size=sm"
             ).mark("link-csv")
+            ui.button("SQL", icon="add", on_click=lambda: self.edit_sql(None)).props(
+                "flat dense no-caps size=sm"
+            ).mark("add-sql")
         if not sources:
             ui.label("No data source. Link a CSV file to print one label for each row.").classes(
                 "text-xs text-grey-7"
@@ -161,6 +166,10 @@ class DataPanel(BoundFields):
             ):
                 with ui.row().classes("w-full items-center no-wrap gap-1"):
                     ui.label(name).classes("text-sm font-medium flex-1 min-w-0 truncate")
+                    if self._is_sql(source_id):
+                        ui.button(icon="edit", on_click=lambda i=source_id: self.edit_sql(i)).props(
+                            "flat dense round size=sm"
+                        ).tooltip("Change the query").mark(f"source-{index}-edit")
                     ui.button(
                         icon="refresh", on_click=lambda i=source_id: self.read_again(i)
                     ).props("flat dense round size=sm").tooltip("Read the file again").mark(
@@ -179,6 +188,9 @@ class DataPanel(BoundFields):
                     ui.label(warning).classes("text-xs text-orange-10").mark(
                         f"source-{index}-warning"
                     )
+
+    def _is_sql(self, source_id: str) -> bool:
+        return any(s.id == source_id and isinstance(s, SqlSource) for s in self.document().sources)
 
     def _variables(self) -> None:
         """All fields: column fields and counters (ADR-0026, ADR-0027)."""

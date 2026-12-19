@@ -23,6 +23,7 @@ from open_label.document.model import (
     Guides,
     LabelDocument,
     Media,
+    SqlSource,
     TextElement,
     Variable,
     VariablePart,
@@ -300,6 +301,29 @@ class AddSource(Command):
 
     def revert(self, document: LabelDocument) -> None:
         document.sources = [s for s in document.sources if s.id != self.source.id]
+
+
+@dataclass
+class SetSource(Command):
+    """Replace the definition of a source with the same ID (ADR-0028)."""
+
+    source: CsvSource | SqlSource
+    label: str = "Change data source"
+    _old: CsvSource | SqlSource | None = None
+
+    def apply(self, document: LabelDocument) -> None:
+        for index, old in enumerate(document.sources):
+            if old.id == self.source.id:
+                self._old = old.model_copy(deep=True)
+                document.sources[index] = self.source.model_copy(deep=True)
+                return
+        raise EditError("The source does not exist.")
+
+    def revert(self, document: LabelDocument) -> None:
+        assert self._old is not None
+        for index, old in enumerate(document.sources):
+            if old.id == self.source.id:
+                document.sources[index] = self._old.model_copy(deep=True)
 
 
 def variable_uses(document: LabelDocument, variable_ids: set[str]) -> list[ElementBase]:
