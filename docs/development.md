@@ -198,3 +198,22 @@ To fix lint and format problems automatically:
 Gitea Actions runs ruff and pytest on each push to `main` and each pull request. The
 workflows are in `.gitea/workflows/`. [`ci-setup.md`](ci-setup.md) describes the runner
 setup.
+
+## Build a package
+
+PyInstaller builds OpenLabel as a folder that runs without Python (ADR-0030):
+
+```sh
+.venv/bin/pip install -e ".[build]"
+.venv/bin/python packaging/build.py
+```
+
+The result is `dist/open-label/` (`dist/OpenLabel/` on Windows). The script then runs
+`open-label --self-test`, which checks the package without a window: the native
+libraries, the shipped fonts, the data files, and a test label rendered to PDF and
+PNG in `build/self-test/`.
+
+PyInstaller needs a Python built with its shared library. The official Python
+installers and the `python` Docker images have it. A Python built from source without
+`--enable-shared` does not. On Linux, PyInstaller also needs `objdump` (the `binutils`
+package), and the Qt WebEngine libraries of the CI workflow must be installed.

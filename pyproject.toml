@@ -31,6 +31,8 @@ dependencies = [
 
 [project.optional-dependencies]
 odbc = ["pyodbc>=5"]
+# Packages for users without Python (ADR-0030): python packaging/build.py
+build = ["pyinstaller>=6.16"]
 dev = [
     "pypdfium2>=5",
     "pytest>=9",
