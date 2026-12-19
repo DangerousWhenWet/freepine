@@ -14,7 +14,10 @@ from open_label.__main__ import main
 def test_self_test_passes_and_keeps_its_output(tmp_path):
     """The whole self-test in its own process, as CI runs it on a package. The web engine
     check starts Qt, which must not stay in the test process."""
-    pytest.importorskip("PySide6.QtWebEngineWidgets")
+    if sys.platform == "win32":
+        pytest.importorskip("webview.platforms.winforms")
+    else:
+        pytest.importorskip("PySide6.QtWebEngineWidgets")
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
     result = subprocess.run(
         [sys.executable, "-m", "open_label", "--self-test", str(tmp_path / "out")],
@@ -62,6 +65,17 @@ def test_without_a_console_the_report_goes_to_a_file(monkeypatch, tmp_path):
     assert main(["--self-test", str(tmp_path / "out")]) == 0
     report = tmp_path / "out" / "self-test.txt"
     assert report.read_text(encoding="utf-8") == "Self-test passed.\n"
+
+
+def test_the_web_engine_check_for_each_system(monkeypatch):
+    """Issue #180: Linux checks Qt WebEngine, Windows checks WebView2."""
+    monkeypatch.setattr(selftest, "_qt_web_engine", lambda: "qt")
+    monkeypatch.setattr(selftest, "_webview2", lambda: "webview2")
+    for platform, expected in (("linux", "qt"), ("win32", "webview2")):
+        monkeypatch.setattr(sys, "platform", platform)
+        assert selftest._web_engine() == expected
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert selftest._web_engine() == "skipped: no check on darwin"
 
 
 def test_the_command_line_option_runs_it(monkeypatch, tmp_path):

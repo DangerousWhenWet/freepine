@@ -228,8 +228,9 @@ PyInstaller builds OpenLabel as a folder that runs without Python (ADR-0030):
 
 The result is `dist/open-label/` (`dist/OpenLabel/` on Windows). The script then runs
 `open-label --self-test`, which checks the package without a window: the native
-libraries, the shipped fonts, the data files, and a test label rendered to PDF and
-PNG in `build/self-test/`. The Windows program has no console: it writes its report to
+libraries, the shipped fonts, the data files, a test label rendered to PDF and PNG in
+`build/self-test/`, and a page in a hidden window of the web engine: Qt WebEngine on
+Linux, WebView2 on Windows. The Windows program has no console: it writes its report to
 `self-test.txt` in that folder, and the script prints it.
 
 PyInstaller needs a Python built with its shared library. The official Python
