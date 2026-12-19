@@ -29,6 +29,8 @@ open-label: an open-source desktop label designer and printing tool. Read
   `AGENTS.local.md`.
 - Tracked files must not name the maintainer's hosts, addresses, ports, server layout
   or private CA. A public mirror shows them. Put such details in `AGENTS.local.md`.
+- Merges in the Gitea web UI use the templates in `.gitea/default_merge_message/`.
+  Without them, Gitea adds a `Reviewed-on:` line with the server address.
 - One branch and one PR per issue. The PR description says `Closes #N`.
 - Run all tests before a merge. Merge only tested work: the local checks and the Gitea
   CI check `CI / test (pull_request)` must both pass.
