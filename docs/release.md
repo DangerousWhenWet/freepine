@@ -40,7 +40,10 @@ and [ADR-0033](adr/0033-release-signing-keys.md).
 | `windows` | On the Windows runner: the PyInstaller folder and its self-test, the installer and the portable zip. Installs the installer, runs the self-test of the installed program, and uninstalls it. |
 | `publish` | Writes `SHA256SUMS`, signs it as `SHA256SUMS.minisig`, and makes the draft release with all files. |
 
-The Windows files are not signed with Authenticode yet (issue #161). A copy of each
+If the Actions variable `WINDOWS_SIGNING_SHA1` is set, the `windows` job signs
+`OpenLabel.exe`, the installer and its uninstaller with Authenticode
+([`ci-setup.md`](ci-setup.md), part 5). Until the Certum card arrives (issue #161), only
+a self-signed test certificate exists, and a release tag refuses it. A copy of each
 published release to GitHub comes later (issue #184).
 
 `packaging/release.py` does the steps of the `publish` job. You can run them by hand;

@@ -6,7 +6,9 @@ Usage, on Windows, after packaging/build.py:
   python packaging/installer.py --test   install the installer silently for the current
                                           user, self-test the installed program, uninstall
 
-Needs Inno Setup 6 or later (ISCC.exe on PATH or in Program Files).
+Needs Inno Setup 6 or later (ISCC.exe on PATH or in Program Files). With
+WINDOWS_SIGNING_SHA1 set, OpenLabel.exe, the installer and its uninstaller are signed
+(packaging/signing.py).
 """
 
 import os
@@ -22,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 
+import signing  # noqa: E402
 from build import self_test  # noqa: E402
 from icon import make_ico  # noqa: E402
 
@@ -93,6 +96,13 @@ def build() -> None:
     version = package_version()
     if not (APP_DIR / "OpenLabel.exe").exists():
         raise SystemExit(f"{APP_DIR} is missing: run packaging/build.py first.")
+    sign_options = []
+    if thumb := signing.thumbprint():
+        signtool = signing.find_signtool()
+        subject = signing.check_certificate(thumb, os.environ.get("GITHUB_REF_NAME"))
+        print(f"Signing with {subject}", flush=True)
+        signing.sign(signtool, thumb, APP_DIR / "OpenLabel.exe")
+        sign_options = ["/DSign", signing.iscc_sign_tool(signtool, thumb)]
     zip_base = DIST / f"OpenLabel-{version}-windows-x64"
     print(shutil.make_archive(str(zip_base), "zip", DIST, "OpenLabel"), flush=True)
     icon = make_ico(ROOT / "build" / "open-label.ico")
@@ -105,10 +115,13 @@ def build() -> None:
             f"/DIconFile={icon}",
             f"/DWebView2Setup={webview2_setup()}",
             f"/DOutputDir={DIST}",
+            *sign_options,
             str(HERE / "open-label.iss"),
         ],
         check=True,
     )
+    if thumb:
+        signing.verify(signtool, DIST / f"OpenLabel-{version}-setup.exe")
 
 
 def _registry_value(path: str) -> str | None:
@@ -148,6 +161,10 @@ def test() -> int:
             print(f"{'ok  ' if ok else 'FAIL'} installed: {name}")
             if not ok:
                 failures.append(name)
+        if signing.thumbprint():
+            signtool = signing.find_signtool()
+            for name in ("OpenLabel.exe", "unins000.exe"):
+                signing.verify(signtool, target / name)
         if self_test(target / "OpenLabel.exe", ROOT / "build" / "installed-self-test") != 0:
             failures.append("self-test")
     finally:

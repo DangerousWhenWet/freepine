@@ -104,6 +104,9 @@ jobs:
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: core.autocrlf
       GIT_CONFIG_VALUE_0: "false"
+      # The thumbprint of the Authenticode certificate in the runner user's store. Not
+      # set: nothing is signed. docs/ci-setup.md, part 5.
+      WINDOWS_SIGNING_SHA1: ${{ vars.WINDOWS_SIGNING_SHA1 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -119,7 +122,7 @@ jobs:
       - name: Build and self-test
         run: .venv\Scripts\python packaging\build.py
 
-      - name: Installer and zip
+      - name: Sign, installer and zip
         run: .venv\Scripts\python packaging\installer.py
 
       - name: Install, self-test and uninstall

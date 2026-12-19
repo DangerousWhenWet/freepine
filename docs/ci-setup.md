@@ -328,10 +328,15 @@ This part is a plan. Check it again when the card arrives.
 
 ### Rehearse with a self-signed certificate (now)
 
-You can test every step except the card before it arrives. Windows trusts a
-self-signed certificate only on the VM where you add it.
+The release workflow can sign before the card arrives. Windows trusts a self-signed
+certificate only on the VM where you add it, so these files are for tests only. A
+release tag `vX.Y.Z` refuses a self-signed certificate; a pre-release tag accepts it.
 
-1. As `runner`, in PowerShell, make a code signing certificate in the user's store:
+1. Install the Windows SDK signing tools: run the Windows SDK installer from Microsoft
+   and select only **Windows SDK Signing Tools for Desktop Apps**. The workflow finds
+   `signtool.exe` in `C:\Program Files (x86)\Windows Kits\10\bin\`.
+2. Sign in to the VM as `runner`. In PowerShell, make a code signing certificate in the
+   user's store:
 
    ```powershell
    $cert = New-SelfSignedCertificate -Type CodeSigningCert `
@@ -348,17 +353,22 @@ self-signed certificate only on the VM where you add it.
      -CertStoreLocation Cert:\LocalMachine\Root
    ```
 
-2. Sign and verify any program with that thumbprint, with a timestamp:
+3. Test by hand, as `runner`, with any program:
 
    ```powershell
-   signtool sign /fd SHA256 /tr http://time.certum.pl /td SHA256 /sha1 THUMBPRINT some.exe
-   signtool verify /pa /v some.exe
+   $signtool = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\signtool.exe" | Select-Object -Last 1).FullName
+   Copy-Item C:\Windows\System32\notepad.exe $env:TEMP\test.exe
+   & $signtool sign /fd SHA256 /tr http://time.certum.pl /td SHA256 /sha1 THUMBPRINT $env:TEMP\test.exe
+   & $signtool verify /pa /v $env:TEMP\test.exe
    ```
 
-3. Do the same from a CI job on the `windows-signing` label. This shows that
-   `signtool` works in the runner's session, without a window.
-4. When the card arrives, only the thumbprint changes. The PIN prompt is the one part
-   that this rehearsal cannot test.
+4. In Gitea, open the repository, then **Settings → Actions → Variables**. Add the
+   variable `WINDOWS_SIGNING_SHA1` with the thumbprint. A thumbprint is not secret.
+5. Push a pre-release tag ([`release.md`](release.md)). The `windows` job signs
+   `OpenLabel.exe`, the installer and its uninstaller, and checks each signature and its
+   timestamp. Remove the variable to build unsigned files again.
+6. When the card arrives, change the variable to the thumbprint of the Certum
+   certificate. The PIN is the one part that this rehearsal cannot test.
 
 ## Troubleshooting
 
