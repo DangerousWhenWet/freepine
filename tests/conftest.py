@@ -1,6 +1,34 @@
+import keyring
+import keyring.backend
 import numpy as np
 import pytest
 import skia
+
+
+class MemoryKeyring(keyring.backend.KeyringBackend):
+    """Passwords in memory: tests never use the system keyring."""
+
+    priority = 1
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.passwords: dict[tuple[str, str], str] = {}
+
+    def get_password(self, service, username):
+        return self.passwords.get((service, username))
+
+    def set_password(self, service, username, password):
+        self.passwords[(service, username)] = password
+
+    def delete_password(self, service, username):
+        self.passwords.pop((service, username), None)
+
+
+@pytest.fixture(autouse=True)
+def memory_keyring():
+    fake = MemoryKeyring()
+    keyring.set_keyring(fake)
+    return fake
 
 
 @pytest.fixture(autouse=True)

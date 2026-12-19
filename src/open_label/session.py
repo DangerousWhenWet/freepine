@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from open_label.data import csv_source, paths, trust
+from open_label.data import credentials, csv_source, paths, trust
 from open_label.data.dataset import DataSet, document_dir
 from open_label.data.trust import TrustStore
 from open_label.document import container
@@ -24,7 +24,13 @@ class DocumentSession:
         self.path = Path(os.path.abspath(path)) if path is not None else None
         self.trust = TrustStore()
         self.run_once: set[str] = set()  # queries the user let run once in this session
-        self.data = DataSet(package.document, document_dir(self.path), trust=self.trusted)
+        self.data = DataSet(
+            package.document,
+            document_dir(self.path),
+            trust=self.trusted,
+            password=credentials.get,
+            background=True,
+        )
         self.data.refresh()
         self.history = History(package.document)
         self.left_out: list[embedding.Candidate] = []  # fonts not included at the last save
@@ -52,6 +58,15 @@ class DocumentSession:
         else:
             self.run_once.add(trust.key(source))
         self.data.refresh_source(source_id)
+
+    def password_sources(self) -> list[SqlSource]:
+        """SQL sources that wait for a password."""
+        states = self.data.sources
+        return [
+            s
+            for s in self.document.sources
+            if isinstance(s, SqlSource) and s.id in states and states[s.id].needs_password
+        ]
 
     def untrusted_sources(self) -> list[SqlSource]:
         """SQL sources whose query has not run, because the user did not agree yet."""

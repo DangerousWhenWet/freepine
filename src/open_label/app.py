@@ -15,10 +15,11 @@ from pathlib import Path
 
 from fastapi import Response
 from nicegui import Client, app, background_tasks, context, ui
+from nicegui import run as nicegui_run
 
 from open_label import __version__, files, recovery
 from open_label.canvas import LabelCanvas
-from open_label.data import sql_source, trust
+from open_label.data import credentials, sql_source, trust
 from open_label.data.dataset import Value
 from open_label.data_panel import DataPanel
 from open_label.document.model import Asset, GroupElement, Media, SqlSource
@@ -217,6 +218,7 @@ class LabelView:
         self.properties: PropertiesPanel | None = None
         self.data_panel: DataPanel | None = None
         self._not_now: set[str] = set()  # queries the user did not let run yet (ADR-0028)
+        self._reading = False  # server queries run in the background
         self.selection_tools: list[ui.button] = []
         self.paste_button: ui.button | None = None
         self.group_button: ui.button | None = None
@@ -279,11 +281,89 @@ class LabelView:
         self.review_queries()
 
     def review_queries(self) -> None:
-        """Ask about the SQL queries that have not run, one after the other (ADR-0028)."""
+        """Ask about the SQL queries that have not run, one after the other (ADR-0028):
+        first whether a query may run, then a missing password."""
         for source in self.session.untrusted_sources():
             if trust.key(source) not in self._not_now:
                 self.ask_trust(source.id)
                 return
+        for source in self.session.password_sources():
+            if "password:" + credentials.account(source) not in self._not_now:
+                self.ask_password(source.id)
+                return
+        self.schedule_reads()
+
+    def ask_about(self, source_id: str) -> None:
+        """Refresh of a source that waits for the user: ask what it waits for."""
+        state = self.session.data.sources.get(source_id)
+        if state is not None and state.untrusted:
+            self.ask_trust(source_id)
+        elif state is not None and state.needs_password:
+            self.ask_password(source_id)
+
+    def schedule_reads(self) -> None:
+        """Run the pending server queries off the UI thread."""
+        if self.session.data.pending() and not self._reading:
+            self._reading = True
+            client = self.client or context.client
+            background_tasks.create(self.read_pending(client), name="read SQL sources")
+
+    async def read_pending(self, client: Client) -> None:
+        """Run in a background task: the UI changes need the page's client as context."""
+        try:
+            while pending := self.session.data.pending():
+                data = self.session.data
+                for source in pending:
+                    state = await nicegui_run.io_bound(data.read_server, source)
+                    if data is not self.session.data:
+                        return  # another document was opened meanwhile
+                    data.store(source, state)
+                with client:
+                    self.source_read()
+                    if self.data_panel is not None:
+                        self.data_panel.refresh()
+        finally:
+            self._reading = False
+        with client:
+            self.review_queries()
+
+    def ask_password(self, source_id: str) -> None:
+        """Ask for the password of a connection and keep it in the keyring."""
+        source = next(s for s in self.session.document.sources if s.id == source_id)
+        assert isinstance(source, SqlSource)
+
+        def answer(password: str | None) -> None:
+            if password is None:
+                _close_dialog(dialog)
+                self._not_now.add("password:" + credentials.account(source))
+                self.review_queries()
+                return
+            try:
+                credentials.store(source, password)
+            except credentials.CredentialsError as error:
+                ui.notify(str(error), type="negative")
+                return
+            _close_dialog(dialog)
+            self.session.data.refresh_source(source_id)
+            self.review_queries()
+
+        with ui.dialog().props("persistent") as dialog, ui.card().classes("w-[28rem] max-w-full"):
+            dialog.mark("password-dialog")
+            ui.label("Password").classes("text-lg")
+            ui.label(f'"{source.name}" needs the password for {sql_source.place(source)}.')
+            ui.label(
+                "OpenLabel keeps it in the keyring of this computer, not in the file."
+            ).classes("text-xs text-grey-7")
+            field = ui.input("Password", password=True).props("dense autofocus").classes("w-full")
+            field.mark("password-field").on("keydown.enter", lambda: answer(field.value or ""))
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Not now", on_click=lambda: answer(None)).props("flat").mark(
+                    "password-not-now"
+                )
+                ui.button("OK", on_click=lambda: answer(field.value or "")).props(
+                    "color=primary"
+                ).mark("password-ok")
+        dialog.open()
 
     def ask_trust(self, source_id: str) -> None:
         """Show a query and ask whether it may run."""
@@ -299,7 +379,7 @@ class LabelView:
                 self.source_read()
                 if self.data_panel is not None:
                     self.data_panel.refresh()
-            self.review_queries()
+            self.review_queries()  # also starts the reads
 
         with ui.dialog().props("persistent") as dialog, ui.card().classes("w-[36rem] max-w-full"):
             dialog.mark("trust-dialog")
@@ -329,6 +409,7 @@ class LabelView:
         """A source was read again: its values and record count may have changed."""
         self.show_record(self.record)
         self.footer_messages.refresh()
+        self.schedule_reads()
 
     def counters_printed(self, advanced: dict[str, int]) -> None:
         """A job with counters was accepted: keep the new next values (ADR-0026)."""
@@ -352,6 +433,7 @@ class LabelView:
             if self.properties is not None:
                 self.properties.show(present)
         self.session.data.sync()  # a linked or removed source
+        self.schedule_reads()  # a new or changed server source
         self.record = min(self.record, max(self.record_count - 1, 0))
         self.record_selector.refresh()
         if self.data_panel is not None:
@@ -1106,7 +1188,7 @@ class LabelView:
                         lambda: self.session,
                         self.files.pick_csv,
                         self.source_read,
-                        self.ask_trust,
+                        self.ask_about,
                         lambda source_id: self.sql_dialog.open(source_id),
                     )
                     self.data_panel.build()

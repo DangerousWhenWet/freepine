@@ -18,7 +18,17 @@ def key(source: SqlSource) -> str:
     """The identity of a query: connection details and query text. Parameter values and
     the row limit are not part of it: parameters are never put into the query text."""
     fields = source.model_dump(
-        include={"driver", "path", "host", "port", "database", "user", "query"}
+        include={
+            "driver",
+            "path",
+            "host",
+            "port",
+            "database",
+            "user",
+            "odbc_driver",
+            "options",
+            "query",
+        }
     )
     text = json.dumps(fields, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()

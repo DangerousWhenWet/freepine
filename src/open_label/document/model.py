@@ -89,6 +89,8 @@ class SqlSource(Model):
     port: Annotated[int, Field(ge=1, le=65535)] | None = None
     database: str | None = None
     user: str | None = None
+    odbc_driver: str | None = None  # ODBC: the driver name; without a server, `database` is a DSN
+    options: str | None = None  # ODBC: more `key=value;` pairs for the connection string
     query: str
     parameters: list[SqlParameter] = Field(default_factory=list)
     row_limit: Literal[100, 1000, 10000, 100000] = 10000

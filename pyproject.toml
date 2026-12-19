@@ -22,9 +22,15 @@ dependencies = [
     "pywebview>=6.2",
     # Qt backend for pywebview on Linux. PySide6 (LGPL), not PyQt6 (GPL).
     "pywebview[pyside6]>=6.2; sys_platform == 'linux'",
+    # SQL sources (ADR-0028). ODBC is built into Windows; on Linux it needs unixODBC.
+    "psycopg[binary]>=3.2",
+    "PyMySQL>=1.1",
+    "pyodbc>=5; sys_platform == 'win32'",
+    "keyring>=25",
 ]
 
 [project.optional-dependencies]
+odbc = ["pyodbc>=5"]
 dev = [
     "pypdfium2>=5",
     "pytest>=9",
