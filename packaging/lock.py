@@ -128,11 +128,16 @@ def pip(*args: str, **kwargs) -> subprocess.CompletedProcess:
 
 
 def resolve(*requirements: str, constraints: Path | None = None) -> dict:
-    args = ["install", "--dry-run", "--ignore-installed", "--quiet", "--report", "-"]
-    if constraints:
-        args += ["--constraint", str(constraints)]
-    found = pip(*args, *requirements, stdout=subprocess.PIPE, text=True, cwd=ROOT)
-    return json.loads(found.stdout)
+    """pip's install report for the requirements, without installing anything."""
+    with tempfile.TemporaryDirectory() as folder:
+        # A file, not standard output: the Windows console cannot encode every
+        # character of the package descriptions in the report.
+        report = Path(folder) / "report.json"
+        args = ["install", "--dry-run", "--ignore-installed", "--quiet", "--report", str(report)]
+        if constraints:
+            args += ["--constraint", str(constraints)]
+        pip(*args, *requirements, cwd=ROOT)
+        return json.loads(report.read_text(encoding="utf-8"))
 
 
 def update(platform: str = sys.platform) -> Path:
