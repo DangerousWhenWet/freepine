@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import sqlite3
@@ -113,23 +114,220 @@ def read_sqlite(
     return table(names, rows, source.row_limit)
 
 
-def run(source: SqlSource, document_dir: str | os.PathLike | None) -> tuple[Result, Path | None]:
+def run(
+    source: SqlSource, document_dir: str | os.PathLike | None, password: str | None = None
+) -> tuple[Result, Path | None]:
     """Run the query of a source: the result and the SQLite file. Raise
     SourceUnavailable with a message for the user."""
     if source.driver != "sqlite":
-        raise SourceUnavailable(f"{DRIVER_NAMES[source.driver]} is not supported yet.")
+        return SERVER_READERS[source.driver](source, password), None
+    convert(source.query)  # one statement
     file = paths.resolve(source, document_dir)
     if file is None:
         raise SourceUnavailable(f"{Path(source.path or '').name} was not found.")
     return read_sqlite(source, file), file
 
 
+TOKENS = re.compile(
+    r"'(?:[^']|'')*'"  # a string
+    r'|"(?:[^"]|"")*"'  # a quoted name
+    r"|--[^\n]*|/\*.*?\*/"  # comments
+    r"|::"  # a PostgreSQL cast
+    r"|(?<![\w:]):([A-Za-z_]\w*)"  # a parameter
+    r"|%|;",
+    re.DOTALL,
+)
+
+
+def convert(query: str, style: str = "named") -> tuple[str, list[str]]:
+    """The query for a driver, and the parameter names in the order they appear.
+
+    `named` keeps `:name` (SQLite), `pyformat` writes `%(name)s` and doubles `%`
+    (psycopg, PyMySQL), `qmark` writes `?` (ODBC). Text in strings, quoted names and
+    comments does not change, apart from `%` for pyformat. Raise SourceUnavailable
+    when the query has more than one statement."""
+    out: list[str] = []
+    names: list[str] = []
+    end = 0
+    for match in TOKENS.finditer(query):
+        out.append(query[end : match.start()])
+        token, name = match.group(0), match.group(1)
+        end = match.end()
+        if name is not None:
+            names.append(name)
+            token = {"named": token, "pyformat": f"%({name})s", "qmark": "?"}[style]
+        elif token == ";":
+            rest = re.sub(r"--[^\n]*|/\*.*?\*/", "", query[end:], flags=re.DOTALL)
+            if rest.strip(" \t\r\n;"):
+                raise SourceUnavailable("The query has more than one statement.")
+        elif style == "pyformat":
+            token = token.replace("%", "%%")
+        out.append(token)
+    out.append(query[end:])
+    return "".join(out), names
+
+
 def query_parameters(query: str) -> list[str]:
     """The `:name` parameters of a query, in order, without `::` casts and quoted text."""
-    unquoted = re.sub(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"", "", query)
-    unquoted = re.sub(r"--[^\n]*|/\*.*?\*/", "", unquoted, flags=re.DOTALL)
-    names = re.findall(r"(?<![:\w]):([A-Za-z_]\w*)", unquoted)
+    try:
+        _, names = convert(query)
+    except SourceUnavailable:
+        names = [m.group(1) for m in TOKENS.finditer(query) if m.group(1)]
     return list(dict.fromkeys(names))
+
+
+# ---------------------------------------------------------------- servers
+
+
+def _bound(source: SqlSource, style: str) -> tuple[str, dict[str, str] | list[str]]:
+    text, names = convert(source.query, style)
+    values = parameters(source)
+    missing = [n for n in dict.fromkeys(names) if n not in values]
+    if missing:
+        raise SourceUnavailable(f"The parameter :{missing[0]} has no value.")
+    if style == "qmark":
+        return text, [values[n] for n in names]
+    return text, values
+
+
+def _fetch(cursor, row_limit: int) -> Result:
+    if cursor.description is None:
+        raise SourceUnavailable("The query returns no columns.")
+    names = [d[0] for d in cursor.description]
+    return table(names, cursor.fetchmany(row_limit + 1), row_limit)
+
+
+def read_postgresql(source: SqlSource, password: str | None, connect=None) -> Result:
+    """Run the query on PostgreSQL in a read-only transaction with a time limit."""
+    import psycopg
+
+    connect = connect or psycopg.connect
+    text, values = _bound(source, "pyformat")
+    limit_ms = int(TIME_LIMIT * 1000)
+    try:
+        connection = connect(
+            host=source.host,
+            port=source.port,
+            dbname=source.database,
+            user=source.user,
+            password=password,
+            connect_timeout=10,
+            options=f"-c statement_timeout={limit_ms} -c default_transaction_read_only=on",
+        )
+    except psycopg.Error as error:
+        raise SourceUnavailable(f"The connection failed: {_first_line(error)}") from error
+    try:
+        connection.read_only = True
+        with connection.cursor() as cursor:
+            cursor.execute(text, values)
+            return _fetch(cursor, source.row_limit)
+    except psycopg.Error as error:
+        raise SourceUnavailable(f"The query failed: {_first_line(error)}") from error
+    finally:
+        connection.rollback()
+        connection.close()
+
+
+def read_mysql(source: SqlSource, password: str | None, connect=None) -> Result:
+    """Run the query on MySQL or MariaDB in a read-only transaction with a time limit."""
+    import pymysql
+
+    connect = connect or pymysql.connect
+    text, values = _bound(source, "pyformat")
+    try:
+        connection = connect(
+            host=source.host,
+            port=source.port or 3306,
+            user=source.user,
+            password=password or "",
+            database=source.database,
+            connect_timeout=10,
+            read_timeout=int(TIME_LIMIT),
+            charset="utf8mb4",
+        )
+    except pymysql.Error as error:
+        raise SourceUnavailable(f"The connection failed: {_first_line(error)}") from error
+    try:
+        with connection.cursor() as cursor:
+            for limit in (  # MySQL, then MariaDB: one of them knows the setting
+                f"SET SESSION max_execution_time = {int(TIME_LIMIT * 1000)}",
+                f"SET SESSION max_statement_time = {TIME_LIMIT:g}",
+            ):
+                with contextlib.suppress(pymysql.Error):
+                    cursor.execute(limit)
+            cursor.execute("START TRANSACTION READ ONLY")
+            cursor.execute(text, values)  # always with a dict, so `%%` means `%`
+            return _fetch(cursor, source.row_limit)
+    except pymysql.Error as error:
+        raise SourceUnavailable(f"The query failed: {_first_line(error)}") from error
+    finally:
+        try:
+            connection.rollback()
+        finally:
+            connection.close()
+
+
+def odbc_connection_string(source: SqlSource, password: str | None) -> str:
+    def quoted(value: str) -> str:
+        return "{" + value.replace("}", "}}") + "}"
+
+    parts = []
+    if source.host:
+        if source.odbc_driver:
+            parts.append(f"DRIVER={quoted(source.odbc_driver)}")
+        server = source.host + (f",{source.port}" if source.port else "")
+        parts.append(f"SERVER={quoted(server)}")
+        if source.database:
+            parts.append(f"DATABASE={quoted(source.database)}")
+    elif source.database:
+        parts.append(f"DSN={quoted(source.database)}")
+    if source.user:
+        parts.append(f"UID={quoted(source.user)}")
+    if password:
+        parts.append(f"PWD={quoted(password)}")
+    text = ";".join(parts)
+    if source.options:
+        text += ";" + source.options.strip().strip(";")
+    return text
+
+
+def read_odbc(source: SqlSource, password: str | None, connect=None) -> Result:
+    """Run the query through ODBC: a read-only connection with a query time limit."""
+    if connect is None:
+        try:
+            import pyodbc
+        except ImportError as error:
+            raise SourceUnavailable(
+                "ODBC is not available. On Linux, install unixODBC and the pyodbc package."
+            ) from error
+        connect = pyodbc.connect
+        errors: tuple[type[BaseException], ...] = (pyodbc.Error,)
+    else:
+        errors = (Exception,)
+    text, values = _bound(source, "qmark")
+    try:
+        connection = connect(
+            odbc_connection_string(source, password), timeout=10, readonly=True, autocommit=False
+        )
+    except errors as error:
+        raise SourceUnavailable(f"The connection failed: {_first_line(error)}") from error
+    try:
+        connection.timeout = int(TIME_LIMIT)
+        cursor = connection.cursor()
+        cursor.execute(text, values)
+        return _fetch(cursor, source.row_limit)
+    except errors as error:
+        raise SourceUnavailable(f"The query failed: {_first_line(error)}") from error
+    finally:
+        connection.rollback()
+        connection.close()
+
+
+def _first_line(error: BaseException) -> str:
+    return (str(error).strip().splitlines() or [type(error).__name__])[0]
+
+
+SERVER_READERS = {"postgresql": read_postgresql, "mysql": read_mysql, "odbc": read_odbc}
 
 
 def place(source: SqlSource) -> str:

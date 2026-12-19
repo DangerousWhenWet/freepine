@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
-from open_label.data import csv_source, paths, sql_source
+from open_label.data import credentials, csv_source, paths, sql_source
 from open_label.data.csv_source import SourceUnavailable, Table
 from open_label.data.formats import apply, clock_text
 from open_label.document.model import CsvSource, LabelDocument, Source, SqlSource
@@ -27,9 +27,13 @@ class SourceState:
     warnings: tuple[str, ...] = ()  # the table can be used, but the user should know
     untrusted: bool = False  # a SQL query that has not run: the user did not agree yet
     definition: Source | None = None  # the source as it was read
+    pending: bool = False  # a server query that runs in the background
+    needs_password: bool = False  # the keyring has no password for the connection
 
 
 UNTRUSTED = "The query has not run yet. Choose Refresh to check it."
+READING = "Reading the data."
+NO_PASSWORD = "The password is not saved on this computer. Choose Refresh to enter it."
 
 
 @dataclass(frozen=True)
@@ -52,6 +56,10 @@ class DataSet:
     sources: dict[str, SourceState] = field(default_factory=dict)
     # whether a SQL query may run (ADR-0028); nothing runs unless the caller says so
     trust: Callable[[SqlSource], bool] = lambda source: False
+    password: Callable[[SqlSource], str | None] = lambda source: None
+    # True: server queries are only marked `pending`; the caller runs `read_server` off
+    # the UI thread
+    background: bool = False
 
     def refresh(self) -> None:
         """Read every source again. A source that fails gets a problem, not an exception."""
@@ -89,11 +97,44 @@ class DataSet:
     def _read_sql(self, source: SqlSource) -> SourceState:
         if not self.trust(source):
             return SourceState(problem=UNTRUSTED, untrusted=True)
+        if source.driver != "sqlite":
+            if self.background:
+                return SourceState(problem=READING, pending=True)
+            return self.read_server(source)
         try:
             result, file = sql_source.run(source, self.document_dir)
         except SourceUnavailable as error:
             return SourceState(problem=str(error))
         return SourceState(table=result.table, file=file, warnings=tuple(result.warnings))
+
+    def read_server(self, source: SqlSource) -> SourceState:
+        """Run a server query now. It can take up to the time limit."""
+        password = self.password(source)
+        if password is None and credentials.needs_password(source):
+            state = SourceState(problem=NO_PASSWORD, needs_password=True)
+        else:
+            try:
+                result, _ = sql_source.run(source, self.document_dir, password)
+                state = SourceState(table=result.table, warnings=tuple(result.warnings))
+            except SourceUnavailable as error:
+                state = SourceState(problem=str(error))
+        return replace(state, definition=source.model_copy(deep=True))
+
+    def pending(self) -> list[SqlSource]:
+        """Server sources that wait for `read_server`."""
+        return [
+            s
+            for s in self.document.sources
+            if isinstance(s, SqlSource) and s.id in self.sources and self.sources[s.id].pending
+        ]
+
+    def store(self, source: SqlSource, state: SourceState) -> bool:
+        """Keep the result of a background read, unless the source changed meanwhile."""
+        current = next((s for s in self.document.sources if s.id == source.id), None)
+        if current != source:
+            return False
+        self.sources[source.id] = state
+        return True
 
     def columns(self, source_id: str) -> tuple[str, ...]:
         state = self.sources.get(source_id)

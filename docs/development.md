@@ -17,6 +17,25 @@ python3.13 -m venv .venv
 
 On Windows, use `.venv\Scripts\pip` and `.venv\Scripts\python` instead of the `.venv/bin/` paths.
 
+### SQL sources
+
+PostgreSQL (psycopg) and MySQL or MariaDB (PyMySQL) need no system packages. ODBC
+(pyodbc) is part of the install on Windows. On Linux it is the optional extra `odbc`, and
+it needs unixODBC:
+
+```sh
+sudo apt install unixodbc
+.venv/bin/pip install -e ".[dev,odbc]"
+```
+
+Passwords are kept in the system keyring (`keyring`). The tests use a keyring in memory.
+
+The tests use fake database connections. To also test against real servers, set these
+variables, in the form `user:password@host:port/database`:
+
+- `OPEN_LABEL_TEST_POSTGRES`
+- `OPEN_LABEL_TEST_MYSQL`
+
 ### Windows
 
 Tested on Windows 11 with Python 3.13 from winget.

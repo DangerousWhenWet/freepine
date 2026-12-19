@@ -9,7 +9,7 @@ from pathlib import Path
 from nicegui import run, ui
 from pydantic import ValidationError
 
-from open_label.data import paths, sql_source
+from open_label.data import credentials, paths, sql_source
 from open_label.data.csv_source import SourceUnavailable
 from open_label.data.dataset import document_dir
 from open_label.document.model import ROW_LIMITS, SqlParameter, SqlSource
@@ -79,6 +79,30 @@ class SqlDialog:
                 self.database.props("dense").classes("flex-1").mark("sql-database")
                 self.user = ui.input("User", value=(source.user or "") if source else "")
                 self.user.props("dense").classes("flex-1").mark("sql-user")
+            with ui.row().classes("w-full no-wrap gap-2") as self.secret_row:
+                saved = source is not None and credentials.get(source) is not None
+                self.password = ui.input(
+                    "Password",
+                    password=True,
+                    placeholder="Saved on this computer" if saved else "",
+                )
+                self.password.props("dense").classes("flex-1").mark("sql-password")
+                ui.label("Kept in the keyring of this computer, not in the file.").classes(
+                    "text-xs text-grey-7 self-end flex-1"
+                )
+            with ui.row().classes("w-full no-wrap gap-2") as self.odbc_row:
+                self.odbc_driver = ui.input(
+                    "ODBC driver",
+                    value=(source.odbc_driver or "") if source else "",
+                    placeholder="ODBC Driver 18 for SQL Server",
+                )
+                self.odbc_driver.props("dense").classes("flex-1").mark("sql-odbc-driver")
+                self.options = ui.input(
+                    "Options",
+                    value=(source.options or "") if source else "",
+                    placeholder="Encrypt=yes;TrustServerCertificate=no",
+                )
+                self.options.props("dense").classes("flex-1").mark("sql-options")
             ui.label("Query").classes("text-sm font-medium")
             self.query = ui.codemirror(
                 source.query if source else "SELECT *\nFROM ",
@@ -137,6 +161,8 @@ class SqlDialog:
         driver = self.driver.value
         self.file_row.set_visibility(driver == "sqlite")
         self.server_row.set_visibility(driver != "sqlite")
+        self.secret_row.set_visibility(driver != "sqlite")
+        self.odbc_row.set_visibility(driver == "odbc")
         if driver in DEFAULT_PORTS and not self.port.value:
             self.port.value = DEFAULT_PORTS[driver]
         self.query.language = LANGUAGES[driver]
@@ -168,6 +194,11 @@ class SqlDialog:
         else:
             if not (self.host.value or "").strip() and driver != "odbc":
                 raise EditError("Enter the server.")
+            if driver == "odbc" and not (self.host.value or self.database.value or "").strip():
+                raise EditError("Enter the server, or a data source name (DSN) as the database.")
+            if driver == "odbc":
+                fields["odbc_driver"] = (self.odbc_driver.value or "").strip() or None
+                fields["options"] = (self.options.value or "").strip() or None
             fields["host"] = (self.host.value or "").strip() or None
             fields["port"] = int(self.port.value) if self.port.value else None
             fields["database"] = (self.database.value or "").strip() or None
@@ -207,8 +238,9 @@ class SqlDialog:
             return
         self._show_error(None)
         folder = document_dir(self.session().path)
+        password = self.password.value or credentials.get(source)
         try:
-            result, _ = await run.io_bound(sql_source.run, source, folder)
+            result, _ = await run.io_bound(sql_source.run, source, folder, password)
         except SourceUnavailable as error:
             self._show_error(str(error))
             return
@@ -243,6 +275,12 @@ class SqlDialog:
             self._show_error(str(error))
             return
         session = self.session()
+        if self.password.value and source.driver != "sqlite":
+            try:
+                credentials.store(source, self.password.value)
+            except credentials.CredentialsError as error:
+                self._show_error(str(error))
+                return
         session.trust.add(source)  # a query written in OpenLabel is trusted (ADR-0028)
         if self.original is None:
             command = AddSource(source, f'Add "{source.name}"')

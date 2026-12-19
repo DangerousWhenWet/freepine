@@ -154,11 +154,3 @@ def test_place_names_the_server():
         query="SELECT 1",
     )
     assert sql_source.place(server) == "PostgreSQL: labels@db.lan:5432/stock"
-
-
-def test_other_drivers_say_they_are_not_supported_yet():
-    server = SqlSource(name="P", driver="mysql", host="db.lan", query="SELECT 1")
-    document = LabelDocument(media=Media(kind="tape", width=50, height=12), sources=[server])
-    data = DataSet(document, None, trust=lambda source: True)
-    data.refresh()
-    assert data.sources[server.id].problem == "MySQL or MariaDB is not supported yet."

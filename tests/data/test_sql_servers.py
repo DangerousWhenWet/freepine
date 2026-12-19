@@ -1,0 +1,384 @@
+"""Issue #135, ADR-0028: PostgreSQL, MySQL and ODBC sources, with keyring passwords.
+
+The drivers are tested with fake connections. Real servers are used only when these
+are set: OPEN_LABEL_TEST_POSTGRES and OPEN_LABEL_TEST_MYSQL as user:password@host:port/db.
+"""
+
+import os
+import sys
+from decimal import Decimal
+from urllib.parse import urlsplit
+
+import psycopg
+import pymysql
+import pytest
+from keyring.errors import KeyringError
+from nicegui.testing import User, user_simulation
+
+from open_label import app
+from open_label.data import credentials, sql_source
+from open_label.data.csv_source import SourceUnavailable, Table
+from open_label.data.dataset import NO_PASSWORD, READING, DataSet
+from open_label.data.sql_source import Result, convert, odbc_connection_string
+from open_label.data.trust import TrustStore
+from open_label.document import container
+from open_label.document.container import DocumentPackage
+from open_label.document.model import (
+    LabelDocument,
+    Media,
+    SqlParameter,
+    SqlSource,
+    Variable,
+)
+
+
+def server(driver="postgresql", **changes) -> SqlSource:
+    fields = {
+        "id": "stock",
+        "name": "Stock",
+        "driver": driver,
+        "host": "db.lan",
+        "port": 5432,
+        "database": "stock",
+        "user": "labels",
+        "query": "SELECT pn, price FROM parts WHERE lot = :lot AND pn LIKE 'PN%'",
+        "parameters": [SqlParameter(name="lot", value="A")],
+        **changes,
+    }
+    return SqlSource(**fields)
+
+
+# ---------------------------------------------------------------- the query
+
+
+def test_convert_for_each_driver():
+    query = "SELECT a::int, '50%' FROM t WHERE lot = :lot AND b = :b AND c = :lot -- :x"
+    assert convert(query, "pyformat") == (
+        "SELECT a::int, '50%%' FROM t WHERE lot = %(lot)s AND b = %(b)s AND c = %(lot)s -- :x",
+        ["lot", "b", "lot"],
+    )
+    assert convert(query, "qmark")[0] == (
+        "SELECT a::int, '50%' FROM t WHERE lot = ? AND b = ? AND c = ? -- :x"
+    )
+    assert convert("SELECT 1;  -- done\n")[0] == "SELECT 1;  -- done\n"
+    assert convert("SELECT ';' AS semicolon")[0] == "SELECT ';' AS semicolon"
+
+
+@pytest.mark.parametrize(
+    "query", ["SELECT 1; DELETE FROM t", "SELECT 1;\nSELECT 2", "SELECT 1; 'x'"]
+)
+def test_more_than_one_statement_is_refused(query):
+    with pytest.raises(SourceUnavailable, match="more than one statement"):
+        convert(query)
+
+
+# ---------------------------------------------------------------- fake drivers
+
+
+class FakeCursor:
+    def __init__(self, log, rows, description=(("pn",), ("price",)), fail=None):
+        self.log, self.rows, self.description, self.fail = log, rows, description, fail
+
+    def execute(self, query, values=None):
+        self.log.append(("execute", query, values))
+        if self.fail and self.fail[0] in query:
+            raise self.fail[1]
+
+    def fetchmany(self, size):
+        self.log.append(("fetchmany", size))
+        return self.rows[:size]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class FakeConnection:
+    def __init__(self, log, rows, fail=None):
+        self.log, self.rows, self.fail = log, rows, fail
+
+    def cursor(self):
+        return FakeCursor(self.log, self.rows, fail=self.fail)
+
+    def rollback(self):
+        self.log.append(("rollback",))
+
+    def close(self):
+        self.log.append(("close",))
+
+    def __setattr__(self, name, value):
+        if name in ("read_only", "timeout"):
+            self.log.append(("set", name, value))
+        super().__setattr__(name, value)
+
+
+def fake_connect(log, rows, fail=None):
+    def connect(*args, **kwargs):
+        log.append(("connect", args, kwargs))
+        return FakeConnection(log, rows, fail)
+
+    return connect
+
+
+ROWS = [("PN-1", Decimal("1.50")), ("PN-2", None)]
+
+
+def test_postgresql_runs_read_only_with_a_time_limit():
+    log = []
+    result = sql_source.read_postgresql(server(), "secret", fake_connect(log, ROWS))
+    assert result.table.rows == (("PN-1", "1.50"), ("PN-2", ""))
+    _, _, kwargs = log[0]
+    assert (kwargs["host"], kwargs["dbname"], kwargs["user"], kwargs["password"]) == (
+        "db.lan",
+        "stock",
+        "labels",
+        "secret",
+    )
+    assert "-c statement_timeout=30000" in kwargs["options"]
+    assert "-c default_transaction_read_only=on" in kwargs["options"]
+    assert ("set", "read_only", True) in log
+    assert (
+        "execute",
+        "SELECT pn, price FROM parts WHERE lot = %(lot)s AND pn LIKE 'PN%%'",
+        {"lot": "A"},
+    ) in log
+    assert ("fetchmany", 10001) in log
+    assert log[-2:] == [("rollback",), ("close",)]
+
+
+def test_postgresql_errors_are_problems():
+    def refuse(**kwargs):
+        raise psycopg.OperationalError("connection refused\nIs the server running?")
+
+    with pytest.raises(SourceUnavailable, match=r"^The connection failed: connection refused$"):
+        sql_source.read_postgresql(server(), "x", refuse)
+    log = []
+    fail = ("FROM parts", psycopg.errors.UndefinedTable('relation "parts" does not exist'))
+    with pytest.raises(SourceUnavailable, match='The query failed: relation "parts"'):
+        sql_source.read_postgresql(server(), "x", fake_connect(log, ROWS, fail))
+    assert log[-2:] == [("rollback",), ("close",)]
+
+
+def test_mysql_runs_in_a_read_only_transaction():
+    log = []
+    fail = ("max_execution_time", pymysql.err.OperationalError(1193, "Unknown variable"))
+    source = server("mysql", port=None)
+    result = sql_source.read_mysql(source, None, fake_connect(log, ROWS, fail))
+    assert result.table.columns == ("pn", "price")
+    _, _, kwargs = log[0]
+    assert (kwargs["port"], kwargs["password"], kwargs["read_timeout"]) == (3306, "", 30)
+    statements = [entry[1] for entry in log if entry[0] == "execute"]
+    assert statements == [
+        "SET SESSION max_execution_time = 30000",
+        "SET SESSION max_statement_time = 30",
+        "START TRANSACTION READ ONLY",
+        "SELECT pn, price FROM parts WHERE lot = %(lot)s AND pn LIKE 'PN%%'",
+    ]
+    assert log[-2:] == [("rollback",), ("close",)]
+
+
+def test_odbc_uses_a_read_only_connection_and_positional_parameters():
+    log = []
+    source = server(
+        "odbc", odbc_driver="ODBC Driver 18 for SQL Server", port=1433, options="Encrypt=yes;"
+    )
+    sql_source.read_odbc(source, "p}w", fake_connect(log, ROWS))
+    args, kwargs = log[0][1], log[0][2]
+    assert args == (
+        "DRIVER={ODBC Driver 18 for SQL Server};SERVER={db.lan,1433};DATABASE={stock};"
+        "UID={labels};PWD={p}}w};Encrypt=yes",
+    )
+    assert (kwargs["readonly"], kwargs["timeout"]) == (True, 10)
+    assert ("set", "timeout", 30) in log
+    assert ("execute", "SELECT pn, price FROM parts WHERE lot = ? AND pn LIKE 'PN%'", ["A"]) in log
+
+
+def test_odbc_with_a_dsn():
+    source = server("odbc", host=None, port=None, database="Warehouse", user=None)
+    assert odbc_connection_string(source, None) == "DSN={Warehouse}"
+
+
+def test_odbc_says_when_it_is_not_installed(monkeypatch):
+    monkeypatch.setitem(sys.modules, "pyodbc", None)
+    with pytest.raises(SourceUnavailable, match="ODBC is not available"):
+        sql_source.read_odbc(server("odbc"), None)
+
+
+def test_a_missing_parameter_value_is_a_problem():
+    with pytest.raises(SourceUnavailable, match=r"The parameter :lot has no value\."):
+        sql_source.read_postgresql(server(parameters=[]), None, fake_connect([], ROWS))
+
+
+# ---------------------------------------------------------------- passwords
+
+
+def test_the_keyring_entry_names_the_connection_not_the_query(memory_keyring):
+    source = server()
+    assert credentials.account(source) == "postgresql://labels@db.lan:5432/stock"
+    assert credentials.get(source) is None
+    credentials.store(source, "secret")
+    assert memory_keyring.passwords == {("OpenLabel", credentials.account(source)): "secret"}
+    assert credentials.get(server(query="SELECT 1")) == "secret"  # same connection
+    assert credentials.needs_password(source)
+    assert not credentials.needs_password(server(user=None))
+
+
+def test_keyring_errors(memory_keyring, monkeypatch):
+    def broken(*args):
+        raise KeyringError("no backend")
+
+    monkeypatch.setattr(memory_keyring, "get_password", broken)
+    monkeypatch.setattr(memory_keyring, "set_password", broken)
+    assert credentials.get(server()) is None
+    with pytest.raises(credentials.CredentialsError, match="cannot be saved"):
+        credentials.store(server(), "x")
+
+
+def test_a_password_is_never_in_the_file(tmp_path, memory_keyring):
+    credentials.store(server(), "secret")
+    document = LabelDocument(media=Media(kind="tape", width=50, height=12), sources=[server()])
+    container.save(DocumentPackage(document), tmp_path / "a.olabel")
+    import zipfile
+
+    with zipfile.ZipFile(tmp_path / "a.olabel") as package:
+        assert b"secret" not in package.read("document.json")
+
+
+# ---------------------------------------------------------------- reading
+
+
+@pytest.fixture
+def fake_postgresql(monkeypatch):
+    calls = []
+
+    def read(source, password):
+        calls.append(password)
+        return Result(Table(("pn",), (("PN-1",), ("PN-2",))))
+
+    monkeypatch.setitem(sql_source.SERVER_READERS, "postgresql", read)
+    return calls
+
+
+def label(source: SqlSource) -> LabelDocument:
+    return LabelDocument(
+        media=Media(kind="tape", width=50, height=12),
+        sources=[source],
+        variables=[Variable(id="pn", name="PN", source=source.id, column="pn")],
+    )
+
+
+def test_a_server_needs_its_password(fake_postgresql, memory_keyring):
+    document = label(server())
+    data = DataSet(document, None, trust=lambda s: True, password=credentials.get)
+    data.refresh()
+    state = data.sources["stock"]
+    assert (state.needs_password, state.problem) == (True, NO_PASSWORD)
+    assert fake_postgresql == []
+    credentials.store(server(), "secret")
+    data.refresh()
+    assert data.record_count("stock") == 2
+    assert fake_postgresql == ["secret"]
+
+
+def test_background_reads_are_pending_and_stale_results_are_dropped(fake_postgresql):
+    document = label(server(user=None))
+    data = DataSet(document, None, trust=lambda s: True, background=True)
+    data.refresh()
+    assert (data.sources["stock"].pending, data.sources["stock"].problem) == (True, READING)
+    (source,) = data.pending()
+    state = data.read_server(source)
+    document.sources[0] = server(user=None, query="SELECT pn FROM other")
+    assert not data.store(source, state)  # the source changed meanwhile
+    assert data.store(document.sources[0], data.read_server(document.sources[0]))
+    assert data.record_count("stock") == 2
+
+
+def widget(user: User, marker: str):
+    (element,) = user.find(marker=marker).elements
+    return element
+
+
+async def test_opening_asks_for_the_password_then_reads_in_the_background(
+    fake_postgresql, memory_keyring, tmp_path
+):
+    path = tmp_path / "stock.olabel"
+    container.save(DocumentPackage(label(server())), path)
+    TrustStore().add(server())  # trusted, but this computer has no password
+    app.set_document(path)
+    try:
+        async with user_simulation(root=app.root) as user:
+            await user.open("/")
+            await user.should_see(marker="password-dialog")
+            await user.should_see("PostgreSQL: labels@db.lan:5432/stock")
+            widget(user, "password-field").value = "secret"
+            user.find(marker="password-ok").click()
+            await user.should_not_see(marker="password-dialog")
+            await user.should_see("1 / 2")
+            assert fake_postgresql == ["secret"]
+            assert credentials.get(server()) == "secret"
+    finally:
+        app.set_document(None)
+
+
+async def test_the_editor_tests_with_the_password_and_saves_it(fake_postgresql, memory_keyring):
+    app.set_document(None)
+    try:
+        async with user_simulation(root=app.root) as user:
+            await user.open("/")
+            user.find(marker="tab-data").click()
+            user.find(marker="add-sql").click()
+            await user.should_see(marker="sql-dialog")
+            widget(user, "sql-driver").value = "postgresql"
+            await user.should_see(marker="sql-password")
+            widget(user, "sql-host").value = "db.lan"
+            widget(user, "sql-database").value = "stock"
+            widget(user, "sql-user").value = "labels"
+            widget(user, "sql-password").value = "secret"
+            widget(user, "sql-query").value = "SELECT pn FROM parts"
+            user.find(marker="sql-test").click()
+            await user.should_see("2 rows, columns: pn")
+            assert fake_postgresql == ["secret"]
+            user.find(marker="sql-save").click()
+            await user.should_not_see(marker="sql-dialog")
+            (source,) = app._current_session().document.sources
+            assert credentials.get(source) == "secret"
+            assert "secret" not in source.model_dump_json()
+            await user.should_see("2 records")
+    finally:
+        app.set_document(None)
+
+
+# ---------------------------------------------------------------- real servers
+
+
+def from_url(variable: str, driver: str) -> tuple[SqlSource, str]:
+    url = urlsplit("//" + os.environ[variable])
+    source = SqlSource(
+        name="Real",
+        driver=driver,
+        host=url.hostname,
+        port=url.port,
+        database=url.path.lstrip("/") or None,
+        user=url.username,
+        query="SELECT 1 AS one, :word AS word",
+        parameters=[SqlParameter(name="word", value="hello")],
+    )
+    return source, url.password or ""
+
+
+@pytest.mark.skipif("OPEN_LABEL_TEST_POSTGRES" not in os.environ, reason="no PostgreSQL server")
+def test_real_postgresql():
+    source, password = from_url("OPEN_LABEL_TEST_POSTGRES", "postgresql")
+    assert sql_source.read_postgresql(source, password).table.rows == (("1", "hello"),)
+    with pytest.raises(SourceUnavailable, match="read-only"):
+        sql_source.read_postgresql(
+            source.model_copy(update={"query": "CREATE TABLE open_label_test (a int)"}), password
+        )
+
+
+@pytest.mark.skipif("OPEN_LABEL_TEST_MYSQL" not in os.environ, reason="no MySQL server")
+def test_real_mysql():
+    source, password = from_url("OPEN_LABEL_TEST_MYSQL", "mysql")
+    assert sql_source.read_mysql(source, password).table.rows == (("1", "hello"),)
