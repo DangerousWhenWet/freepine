@@ -23,7 +23,11 @@ def main() -> int:
         check=True,
     )  # fmt: skip
     program = dist / NAME / (NAME + (".exe" if sys.platform == "win32" else ""))
-    out_dir = ROOT / "build" / "self-test"
+    return self_test(program, ROOT / "build" / "self-test")
+
+
+def self_test(program: Path, out_dir: Path) -> int:
+    """Run `program --self-test out_dir` and print its report. Returns the exit status."""
     report = out_dir / "self-test.txt"  # only a program without a console writes it
     report.unlink(missing_ok=True)
     try:

@@ -165,7 +165,8 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN=1 ./OpenLabel-*-x86_64.AppImage --self-test
 
   windows:
-    # pytest, the PyInstaller folder and its self-test on the Windows runner (ADR-0032).
+    # pytest, the PyInstaller folder, the installer and the zip on the Windows runner, and
+    # the self-tests of the folder and of the installed program (ADR-0032).
     # Jobs run directly on the VM, not in a container. Not a required check.
     runs-on: windows
     timeout-minutes: 45
@@ -195,11 +196,16 @@ jobs:
         if: success() || failure()  # also when a test fails: one run shows both results
         run: .venv\Scripts\python packaging\build.py
 
-      - name: Zip
-        run: tar -a -c -f dist\OpenLabel-windows.zip -C dist OpenLabel
+      - name: Installer and zip
+        run: .venv\Scripts\python packaging\installer.py
+
+      - name: Install, self-test and uninstall
+        run: .venv\Scripts\python packaging\installer.py --test
 
       - uses: actions/upload-artifact@v3
         with:
           name: windows
-          path: dist/OpenLabel-windows.zip
+          path: |
+            dist/OpenLabel-*-setup.exe
+            dist/OpenLabel-*-windows-x64.zip
           retention-days: 3

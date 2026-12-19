@@ -238,6 +238,35 @@ installers and the `python` Docker images have it. A Python built from source wi
 `--enable-shared` does not. On Linux, PyInstaller also needs `objdump` (the `binutils`
 package), and the Qt WebEngine libraries of the CI workflow must be installed.
 
+### Windows installer
+
+On Windows, after `build.py`, with [Inno Setup](https://jrsoftware.org/isinfo.php) 6
+or later:
+
+```bat
+.venv\Scripts\python packaging\installer.py
+.venv\Scripts\python packaging\installer.py --test
+```
+
+The first command makes `dist\OpenLabel-<version>-setup.exe` and the portable
+`dist\OpenLabel-<version>-windows-x64.zip`. The second installs the installer silently
+for the current user, checks the files, the Start menu entry and the `.olabel`
+association, runs the self-test of the installed program, and uninstalls it.
+
+The installer (`packaging/open-label.iss`):
+
+- Installs for the current user by default, without administrator rights. The first
+  page offers an install for all users. The command line options `/CURRENTUSER` and
+  `/ALLUSERS` choose without the page.
+- Adds a Start menu entry, an optional desktop icon, and the `.olabel` association.
+- Contains Microsoft's WebView2 bootstrapper and runs it only if the WebView2 runtime is
+  missing. The bootstrapper downloads the runtime from Microsoft. `installer.py`
+  downloads the bootstrapper once to `build/tools/` and checks its Microsoft signature.
+- Leaves the user's data and settings when it uninstalls.
+
+The Visual C++ runtime DLLs are in the package folder, as PyInstaller copies them.
+`packaging/icon.py` makes the Windows icon from the app's PNG icon.
+
 ### AppImage
 
 ```sh
