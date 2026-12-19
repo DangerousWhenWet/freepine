@@ -1,0 +1,68 @@
+# Make a release
+
+A tag `vX.Y.Z` starts `.gitea/workflows/release.yml`. The workflow builds the files,
+signs `SHA256SUMS`, and makes a draft release on Gitea. You check the draft and publish
+it. The decisions are in [ADR-0031](adr/0031-on-premises-ci-releases-and-signing.md)
+and [ADR-0033](adr/0033-release-signing-keys.md).
+
+## Steps
+
+1. Make sure that CI passes on `main`.
+2. Set the version in `src/open_label/__init__.py`, for example
+   `__version__ = "1.2.0"`, and merge that change. Use the normalized PEP 440 form:
+   `1.2.0rc1` or `1.2.0b1` for a pre-release, not `1.2.0-rc1`.
+3. Tag the merge commit on `main` and push the tag:
+
+   ```sh
+   git switch main && git pull
+   git tag -a v1.2.0 -m "OpenLabel 1.2.0"
+   git push origin v1.2.0
+   ```
+
+4. Wait for the workflow (**Actions** in Gitea). It takes about as long as the
+   `package` job of CI, plus the uploads.
+5. Open **Releases** in Gitea. The draft "OpenLabel 1.2.0" has the files. Check them:
+   - Check the signature and the checksums as in
+     [`release-keys.md`](release-keys.md#check-a-download). The trusted comment must
+     show the version.
+   - Start the AppImage on a desktop.
+   - Test the Windows installer on a real Windows 11 (ADR-0031), when there is one.
+6. Write the release notes in the draft, then click **Publish**.
+7. Set the next development version, for example `1.3.0.dev0`, and merge it.
+
+## What the workflow does
+
+| Job | What |
+| --- | --- |
+| `linux` | Checks that the tag is `v` plus `__version__`. Builds the PyInstaller folder and its self-test, the AppImage, the wheel and the sdist on Debian 12. |
+| `appimage` | The AppImage's self-test on Ubuntu 24.04 and Debian 13. |
+| `publish` | Writes `SHA256SUMS`, signs it as `SHA256SUMS.minisig`, and makes the draft release with all files. |
+
+The Windows installer and the portable zip join the release with issue #155. A copy of
+each published release to GitHub comes later (ADR-0031).
+
+`packaging/release.py` does the steps of the `publish` job. You can run them by hand;
+`python packaging/release.py` shows the usage.
+
+## Rules
+
+- A tag in the form `vX.Y.Z` is a release. Any other tag, for example `v1.2.0rc1`, is a
+  pre-release.
+- A release must be signed. If the secret `MINISIGN_KEY` is not set, the job fails. A
+  pre-release without the secret is not signed, and its notes say so. This lets you
+  test the workflow before the keys exist.
+- The job writes `MINISIGN_KEY` to a temporary file that only its user can read, and
+  gives `MINISIGN_PASSWORD` to minisign on standard input. Then it checks the signature
+  with the key's own public key, and checks the trusted comment
+  `OpenLabel <version> <date>`.
+- The automatic token of the job makes the release. No other token is necessary.
+- If you run the workflow again for the same tag, its draft is replaced. A published
+  release is never replaced: the job stops.
+- To redo a tag before you publish, delete the draft and the tag, then tag again:
+
+  ```sh
+  git push origin :refs/tags/v1.2.0
+  git tag -d v1.2.0
+  ```
+
+  Do not move a tag after you publish its release.

@@ -1,0 +1,130 @@
+# A draft release on each tag vX.Y.Z (ADR-0031, ADR-0033). Steps: docs/release.md.
+# The Linux files are built and tested here, SHA256SUMS is signed with minisign, and a
+# draft Gitea release gets all files. The maintainer checks the draft and publishes it.
+# Secrets: MINISIGN_KEY and MINISIGN_PASSWORD (docs/release-keys.md).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  linux:
+    # As the package job in ci.yml: Debian 12 (glibc 2.36).
+    runs-on: ubuntu-latest
+    container:
+      image: python:3.13-slim-bookworm
+    steps:
+      - name: Trust the runner's CA
+        run: |
+          if [ -f "${NODE_EXTRA_CA_CERTS:-}" ]; then
+            cp "$NODE_EXTRA_CA_CERTS" /usr/local/share/ca-certificates/runner-ca.crt
+            update-ca-certificates
+          fi
+
+      - name: System packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git nodejs binutils file \
+            libgl1 libegl1 libfontconfig1 libglib2.0-0 \
+            libnss3 libxkbcommon0 libxkbfile1 libxcomposite1 libxdamage1 libxfixes3 \
+            libxrandr2 libxtst6 libasound2 libdbus-1-3
+
+      - uses: actions/checkout@v4
+
+      - name: Tag and version
+        run: python packaging/release.py check-tag "$GITHUB_REF_NAME"
+
+      - name: Install OpenLabel, PyInstaller and build
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -e ".[build]"
+
+      - name: Build and self-test
+        run: .venv/bin/python packaging/build.py
+
+      - name: AppImage
+        run: .venv/bin/python packaging/appimage.py
+
+      - name: Wheel and sdist
+        run: |
+          .venv/bin/python -m build --outdir dist/release .
+          cp dist/OpenLabel-*-x86_64.AppImage dist/release/
+          ls -l dist/release
+
+      - uses: actions/upload-artifact@v3
+        with:
+          name: linux
+          path: dist/release/
+          retention-days: 7
+
+  appimage:
+    # As the appimage job in ci.yml: the AppImage on clean systems.
+    needs: linux
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        system: ["ubuntu:24.04", "debian:13"]
+    container:
+      image: ${{ matrix.system }}
+    steps:
+      - name: Desktop libraries
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates nodejs \
+            libgl1 libegl1 libegl-mesa0 libgbm1 libwayland-server0 libfontconfig1 libglib2.0-0t64 \
+            libnss3 libxkbcommon0 libxkbfile1 libxcomposite1 libxdamage1 libxfixes3 \
+            libxrandr2 libxtst6 libasound2t64 libdbus-1-3
+          if [ -f "${NODE_EXTRA_CA_CERTS:-}" ]; then
+            cp "$NODE_EXTRA_CA_CERTS" /usr/local/share/ca-certificates/runner-ca.crt
+            update-ca-certificates
+          fi
+
+      - uses: actions/download-artifact@v3
+        with:
+          name: linux
+
+      - name: Self-test
+        run: |
+          chmod +x OpenLabel-*-x86_64.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 ./OpenLabel-*-x86_64.AppImage --self-test
+
+  publish:
+    # The Windows job joins "needs" with issue #155.
+    needs: [linux, appimage]
+    runs-on: ubuntu-latest
+    container:
+      image: python:3.13-slim-bookworm
+    steps:
+      - name: Trust the runner's CA
+        run: |
+          if [ -f "${NODE_EXTRA_CA_CERTS:-}" ]; then
+            cp "$NODE_EXTRA_CA_CERTS" /usr/local/share/ca-certificates/runner-ca.crt
+            update-ca-certificates
+          fi
+
+      - name: System packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git nodejs minisign
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v3
+        with:
+          name: linux
+          path: release
+
+      - name: Checksums and signature
+        env:
+          MINISIGN_KEY: ${{ secrets.MINISIGN_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+        run: |
+          python packaging/release.py checksums release
+          python packaging/release.py sign release "$GITHUB_REF_NAME"
+
+      - name: Draft release
+        env:
+          GITEA_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python packaging/release.py draft release "$GITHUB_REF_NAME"

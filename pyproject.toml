@@ -31,8 +31,9 @@ dependencies = [
 
 [project.optional-dependencies]
 odbc = ["pyodbc>=5"]
-# Packages for users without Python (ADR-0030): python packaging/build.py
-build = ["pyinstaller>=6.16"]
+# Packages for users without Python (ADR-0030): python packaging/build.py. build makes
+# the wheel and sdist for a release.
+build = ["pyinstaller>=6.16", "build>=1.2"]
 dev = [
     "pypdfium2>=5",
     "pytest>=9",
