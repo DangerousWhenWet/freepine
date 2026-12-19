@@ -521,6 +521,11 @@ class LabelView:
     def add_text(self) -> None:
         element = elements.new_text(self.session.document)
         self._run(lambda: (InsertElement(element, self._parent(), label="Add text"), [element.id]))
+        if self.selection == [element.id] and self.properties is not None:
+            self.inspector_tabs.set_value("Properties")
+            if not self.inspector.value:
+                self.toggle_inspector()
+            self.properties.select_literal()
 
     def add_barcode(self, symbology: str) -> None:
         element = elements.new_barcode(self.session.document, symbology)
@@ -1193,10 +1198,14 @@ class LabelView:
             with ui.tabs().props("dense no-caps align=left").classes("w-full") as tabs:
                 properties_tab = ui.tab("Properties").mark("tab-properties")
                 ui.tab("Data").mark("tab-data")
+            self.inspector_tabs = tabs
             self.inspector.on(
                 "show",
-                js_handler=f"""() => getHtmlElement({tabs.id})
-                    .querySelector('[aria-selected="true"]')?.focus()""",
+                js_handler=f"""() => {{
+                    if (!document.activeElement.closest('aside')) {{
+                        getHtmlElement({tabs.id}).querySelector('[aria-selected="true"]')?.focus();
+                    }}
+                }}""",
             )
             panels = ui.tab_panels(tabs, value=properties_tab).classes("w-full")
             with panels.props("animated=false"):

@@ -583,6 +583,17 @@ class PropertiesPanel(BoundFields):
         wrap = ui.checkbox("Wrap lines").props("dense").mark("prop-wrap")
         self._field(wrap, self._attr("wrap"), lambda v: self._set("Change wrapping", wrap=v))
 
+    def select_literal(self) -> None:
+        """Select the placeholder once the new text box and its tab have mounted."""
+        if self.container is not None:
+            ui.run_javascript(
+                f"""setTimeout(() => {{
+                    const field = getHtmlElement({self.container.id})?.querySelector('textarea');
+                    field?.focus();
+                    field?.select();
+                }})"""
+            )
+
     def _runs(self, element: TextElement) -> None:
         """One row per run: literal text or a data field, with bold and italic."""
         variables = {v.id: v.name for v in self.document().variables}

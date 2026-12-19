@@ -498,3 +498,34 @@ def test_inspector_in_narrow_windows(serve, example, run_steps):
             "Data",
             ["part-number-text"],
         ]
+
+
+def test_add_text_ready_to_type_from_hidden_data_tab(serve, example, run_steps):
+    (result,) = run_steps(
+        serve(example),
+        [
+            KEYS
+            + """
+            document.querySelectorAll("aside .q-tab")[1].click();
+            await pause();
+            press("F4");
+            await pause(500);
+            const click = icon => [...document.querySelectorAll("button")]
+                .find(b => b.innerText.trim() === icon).click();
+            click("text_fields");
+            await pause(700);
+            const field = document.activeElement;
+            if (field.tagName !== "TEXTAREA") return field.outerHTML.slice(0, 100);
+            const initial = field.value.substring(field.selectionStart, field.selectionEnd);
+            const deleted = press("Delete", {}, field);
+            document.execCommand("insertText", false, "M3 \u00d7 8");
+            await pause();
+            const typed = field.value;
+            click("undo");
+            await pause();
+            return [initial, deleted, typed, field.value, canvas.scene.nodes.length];
+            """
+        ],
+        width=960,
+    )
+    assert result == ["Text", False, "M3 \u00d7 8", "Text", 4]
