@@ -5,10 +5,11 @@ The user can print anyway. Each problem has a message for the user.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from open_label.barcode.encode import BarcodeError, encode
+from open_label.barcode.encode import LINEAR, SYMBOLOGIES, BarcodeError, encode
 from open_label.data.dataset import Value
 from open_label.document.model import (
     BarcodeElement,
@@ -53,11 +54,124 @@ def element_name(element: ElementBase) -> str:
 
 def _marks(node: Node) -> Box | None:
     """The part of a node that prints: a barcode without its quiet zone."""
-    found = box(node)
-    if found is None or node.kind != "barcode" or node.rotation % 90:
-        return found
-    inset = node.quiet_zone * node.module
-    return Box(found.left + inset, found.top + inset, found.right - inset, found.bottom - inset)
+    if node.kind != "barcode" or node.symbol is None:
+        return box(node)
+    _, (left, top, right, bottom) = _barcode_ink(node)
+    points = [
+        _place(x, y, [node])
+        for x, y in ((left, top), (right, top), (left, bottom), (right, bottom))
+    ]
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    return Box(min(xs), min(ys), max(xs), max(ys))
+
+
+# ------------------------------------------------------------ barcodes (ADR-0029)
+
+# The smallest quiet zone in modules of 2D symbols. 1D symbols include theirs.
+MIN_QUIET_ZONES = {
+    "qr": 4,
+    "gs1_qr": 4,
+    "datamatrix": 1,
+    "gs1_datamatrix": 1,
+    "pdf417": 2,
+    "aztec": 0,
+}
+# The narrow bar (X-dimension) for retail point of sale, GS1 General Specifications.
+GS1_NARROW_BARS = dict.fromkeys(("ean13", "ean8", "upca", "upce"), (0.264, 0.660))
+
+Rect = tuple[float, float, float, float]  # left, top, right, bottom
+
+
+def _place(x: float, y: float, chain: Sequence[Node]) -> tuple[float, float]:
+    """A point of the last node in `chain` in label coordinates."""
+    for node in reversed(chain):
+        angle = math.radians(node.rotation)
+        cos, sin = math.cos(angle), math.sin(angle)
+        x, y = node.x + x * cos - y * sin, node.y + x * sin + y * cos
+    return x, y
+
+
+def _barcode_ink(node: Node) -> tuple[Rect, Rect]:
+    """The bars, and the bars with the readable line, in node coordinates (mm)."""
+    m, q = node.module, node.quiet_zone
+    rects = node.symbol.rectangles()
+    bars = (
+        min((q + x) * m for x, _, _, _ in rects),
+        min((q + y) * m for _, y, _, _ in rects),
+        max((q + x + w) * m for x, _, w, _ in rects),
+        max((q + y + h) * m for _, y, _, h in rects),
+    )
+    left, top, right, bottom = bars
+    for line in node.text.lines if node.text is not None else []:
+        left, right = min(left, line.x), max(right, line.x + line.width)
+        top = min(top, line.baseline - line.ascent)
+        bottom = max(bottom, line.baseline + line.descent)
+    return bars, (left, top, right, bottom)
+
+
+def _chains(nodes: Sequence[Node], parents: tuple[Node, ...] = ()) -> dict[str, tuple[Node, ...]]:
+    found: dict[str, tuple[Node, ...]] = {}
+    for node in nodes:
+        found[node.id] = (*parents, node)
+        found.update(_chains(node.children, (*parents, node)))
+    return found
+
+
+def barcode_problems(document: LabelDocument, scene: Scene, dpi: float | None) -> list[Problem]:
+    """Quiet zones and GS1 narrow bars, checked on the scene at the printer dpi."""
+    problems: list[Problem] = []
+    chains = _chains(scene.nodes)
+    for element in document.walk():
+        chain = chains.get(element.id)
+        if not isinstance(element, BarcodeElement) or chain is None:
+            continue
+        node = chain[-1]
+        if node.symbol is None:
+            continue  # cannot be encoded: reported with the skipped records
+        name = element_name(element)
+        symbology = SYMBOLOGIES[element.symbology]
+        m, symbol = node.module, node.symbol
+        if element.symbology in LINEAR:
+            rects = symbol.rectangles()
+            left = min(x for x, _, _, _ in rects)
+            right = symbol.width - max(x + w for x, _, w, _ in rects)
+            need = (left * m, 0.0, right * m, 0.0)
+        else:
+            minimum = MIN_QUIET_ZONES.get(element.symbology, 0)
+            need = (minimum * m,) * 4
+            if node.quiet_zone < minimum:
+                problems.append(
+                    Problem(
+                        f"{name} has a quiet zone of {node.quiet_zone} modules. "
+                        f"{symbology} needs at least {minimum}.",
+                        element.id,
+                    )
+                )
+        (bl, bt, br, bb), _ = _barcode_ink(node)
+        clear = (bl - need[0], bt - need[1], br + need[2], bb + need[3])
+        corners = [_place(x, y, chain) for x in (clear[0], clear[2]) for y in (clear[1], clear[3])]
+        over = max(max(-x, x - scene.width, -y, y - scene.height) for x, y in corners)
+        if over > 0.001:
+            problems.append(
+                Problem(
+                    f"The quiet zone of {name} goes past the label edge by {_mm(over)}. "
+                    "Scanners need the white space beside the bars.",
+                    element.id,
+                )
+            )
+        span = GS1_NARROW_BARS.get(element.symbology)
+        if span is not None and not span[0] - 1e-6 <= m <= span[1] + 1e-6:
+            count = round(m * dpi / 25.4) if dpi else 0
+            unit = "dot" if count == 1 else "dots"
+            dots = f" ({count} {unit} at {dpi:g} dpi)" if dpi else ""
+            problems.append(
+                Problem(
+                    f"The narrow bar of {name} prints as {m:.3f} mm{dots}. GS1 allows "
+                    f"{span[0]:.3f} to {span[1]:.3f} mm for {symbology}.",
+                    element.id,
+                )
+            )
+    return problems
 
 
 def _mm(value: float) -> str:
@@ -226,6 +340,7 @@ def barcode_failures(
                     barcode_data(element, values),
                     error_correction=element.error_correction,
                     allow_rectangle=element.allow_rectangle,
+                    data_columns=element.data_columns,
                 )
             except BarcodeError as error:
                 failure = failures.setdefault(element.id, BarcodeFailure(element, str(error), []))
@@ -238,6 +353,7 @@ def preflight(
     scene: Scene,
     profile: Profile,
     slots: Sequence[int] | None = None,
+    dpi: float | None = None,
 ) -> list[Problem]:
     """Problems for printing this label with this printer profile. On sheets and rolls with
     labels side by side, each slot in `slots` (all when None) is checked."""
@@ -251,6 +367,7 @@ def preflight(
             )
         )
     problems += missing_font_problems(document, scene)
+    problems += barcode_problems(document, scene, dpi)
     areas = printable_areas(media, profile, slots)
     for element in document.elements:
         node = scene.find(element.id)

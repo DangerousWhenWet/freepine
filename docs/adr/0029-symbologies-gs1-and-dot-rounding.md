@@ -54,6 +54,13 @@ warning (printing is still possible) when:
 - the rounded barcode goes outside the printable area;
 - the narrow bar of an EAN or UPC symbol is outside the GS1 range.
 
+The quiet zone check uses the white space beside the bars, up to the label edge. 2D
+symbols need 4 modules (QR Code), 2 (PDF417), 1 (Data Matrix) or none (Aztec) on each
+side. 1D symbols need the zones of their standard on the left and the right. The check
+does not look for other elements in the quiet zone. The printable-area check uses the
+bars and the readable line, so a quiet zone can be in the printer margin. The GS1
+range for EAN and UPC is 0.264 to 0.660 mm.
+
 ### Verification
 
 Tests render every symbology at printer resolution and decode it with zxing-cpp,

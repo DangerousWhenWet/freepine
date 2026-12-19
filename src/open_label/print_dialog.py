@@ -427,7 +427,7 @@ class PrintDialog:
         scene = self.scene_for(self.current_record(), dpi, self.counter_values(0))
         if self.profile is not None:
             checked = sorted({n for page in used for n in page}) if imposed(media) else None
-            self.problems += preflight(document, scene, self.profile, checked)
+            self.problems += preflight(document, scene, self.profile, checked, dpi)
         self.problems += data_problems(document, self.values_for, chosen)
         self.problems += [f.problem for f in failures]
         self.problems += reprinted_problems(document, self.first, len(self.printed_records()))
