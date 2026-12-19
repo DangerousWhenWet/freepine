@@ -192,3 +192,9 @@ To fix lint and format problems automatically:
 | `tests/data/format/vN/` | Example files of each format version, for migration tests |
 | `docs/adr/` | Architecture decision records |
 | `docs/handoff/` | Frozen notes from the first design interview |
+
+## CI
+
+Gitea Actions runs ruff and pytest on each push to `main` and each pull request. The
+workflows are in `.gitea/workflows/`. [`ci-setup.md`](ci-setup.md) describes the runner
+setup.
