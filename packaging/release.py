@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -104,12 +105,23 @@ def run_minisign(args: list, stdin: str) -> str:
     return result.stdout
 
 
+def tls_context(cafile: str | None = None) -> ssl.SSLContext:
+    """The default context without VERIFY_X509_STRICT. Python 3.13 sets that flag, and then
+    refuses a private CA whose Basic Constraints are not marked critical (issue #178).
+    git and the runner accept such a CA. The certificate chain and the host name are
+    still checked."""
+    context = ssl.create_default_context(cafile=cafile)
+    context.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    return context
+
+
 class Gitea:
     """The parts of the Gitea API that a draft release needs."""
 
-    def __init__(self, server: str, repository: str, token: str):
+    def __init__(self, server: str, repository: str, token: str, context=None):
         self.base = f"{server.rstrip('/')}/api/v1/repos/{repository}"
         self.token = token
+        self.context = context or tls_context()
 
     def request(self, method, path, body=None, headers=None, length=None):
         headers = {"Authorization": f"token {self.token}", "Accept": "application/json"} | (
@@ -122,7 +134,7 @@ class Gitea:
             headers["Content-Length"] = str(length)
         request = urllib.request.Request(self.base + path, body, headers, method=method)
         try:
-            with urllib.request.urlopen(request, timeout=600) as response:
+            with urllib.request.urlopen(request, timeout=600, context=self.context) as response:
                 data = response.read()
         except urllib.error.HTTPError as error:
             detail = error.read().decode(errors="replace")[:500]
