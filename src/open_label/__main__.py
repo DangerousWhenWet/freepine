@@ -47,8 +47,21 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="with --browser: serve only, do not open a browser",
     )
+    parser.add_argument(
+        "--self-test",
+        nargs="?",
+        const="",
+        metavar="DIR",
+        help="check the installation without a window; with DIR, keep the test output there",
+    )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = parser.parse_args(argv)
+    if args.self_test is not None:
+        from pathlib import Path
+
+        from open_label.selftest import run as self_test
+
+        return self_test(sys.stdout, Path(args.self_test) if args.self_test else None)
 
     from open_label.app import run  # import late: NiceGUI startup is slow
 
