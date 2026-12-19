@@ -1,0 +1,62 @@
+# Resolve the pinned build packages again, on each platform (issue #193). Start it by
+# hand: Actions > Lock build packages > Run workflow. Each job prints its
+# packaging/requirements/<platform>.txt in the log and uploads it. Commit the files in a
+# PR. Steps: docs/development.md, "Pinned build packages".
+name: Lock build packages
+
+on:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    # The same image as the package builds: pip picks wheels for its glibc.
+    runs-on: ubuntu-latest
+    container:
+      image: python:3.13-slim-bookworm
+    steps:
+      - name: Trust the runner's CA
+        run: |
+          if [ -f "${NODE_EXTRA_CA_CERTS:-}" ]; then
+            cp "$NODE_EXTRA_CA_CERTS" /usr/local/share/ca-certificates/runner-ca.crt
+            update-ca-certificates
+          fi
+
+      - name: System packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git nodejs
+
+      - uses: actions/checkout@v4
+
+      - name: Resolve
+        run: |
+          python -m venv .venv
+          .venv/bin/python packaging/lock.py update --print
+
+      - uses: actions/upload-artifact@v3
+        with:
+          name: requirements-linux
+          path: packaging/requirements/linux.txt
+
+  windows:
+    runs-on: windows
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: cmd
+    env:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: "false"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve
+        run: |
+          python -m venv --clear .venv || exit /b 1
+          .venv\Scripts\python packaging\lock.py update --print
+
+      - uses: actions/upload-artifact@v3
+        with:
+          name: requirements-windows
+          path: packaging/requirements/windows.txt

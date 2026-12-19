@@ -114,11 +114,11 @@ jobs:
 
       - uses: actions/checkout@v4
 
-      - name: Install OpenLabel and PyInstaller
+      - name: Install OpenLabel and PyInstaller (pinned)
         run: |
           python -m venv .venv
-          .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install -e ".[build]"
+          .venv/bin/python packaging/lock.py install
+          .venv/bin/python packaging/lock.py check
 
       - name: Build and self-test
         run: .venv/bin/python packaging/build.py
@@ -186,8 +186,9 @@ jobs:
       - name: Install OpenLabel and PyInstaller
         run: |
           python -m venv --clear .venv || exit /b 1
-          .venv\Scripts\python -m pip install --upgrade pip || exit /b 1
-          .venv\Scripts\python -m pip install -e .[dev,build]
+          .venv\Scripts\python packaging\lock.py install || exit /b 1
+          .venv\Scripts\python -m pip install -e .[dev] || exit /b 1
+          .venv\Scripts\python packaging\lock.py check --extra-ok
 
       - name: Pytest
         run: .venv\Scripts\python -m pytest
