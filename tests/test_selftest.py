@@ -49,6 +49,21 @@ def test_a_failed_check_is_reported_and_the_others_still_run(monkeypatch):
     assert text.splitlines()[-1] == "Self-test failed: 1 check."
 
 
+def test_without_a_console_the_report_goes_to_a_file(monkeypatch, tmp_path):
+    """The packaged Windows program has no console: sys.stdout is None."""
+
+    def fake_run(out, out_dir):
+        out.write("Self-test passed.\n")
+        return 0
+
+    monkeypatch.setattr(selftest, "run", fake_run)
+    monkeypatch.setattr(sys, "stdout", None)
+    assert main(["--self-test"]) == 0
+    assert main(["--self-test", str(tmp_path / "out")]) == 0
+    report = tmp_path / "out" / "self-test.txt"
+    assert report.read_text(encoding="utf-8") == "Self-test passed.\n"
+
+
 def test_the_command_line_option_runs_it(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(selftest, "run", lambda out, out_dir: calls.append(out_dir) or 0)

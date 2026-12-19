@@ -187,9 +187,10 @@ If a job fails, open it on the Actions tab. Each step has its own log.
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `ci.yml`, job `test` (required) | Each push to `main` and each pull request | ruff, ruff format, pytest with Postgres and MariaDB, and the driver test: CUPS and the ptouch driver print to a file; later also pytest on the Windows runner |
+| `ci.yml`, job `test` (required) | Each push to `main` and each pull request | ruff, ruff format, pytest with Postgres and MariaDB, and the driver test: CUPS and the ptouch driver print to a file |
 | `ci.yml`, job `package` | The same | The PyInstaller folder, its self-test, and the AppImage on Debian 12. The AppImage is kept as an artifact for 3 days |
 | `ci.yml`, job `appimage` | After `package` | The AppImage's self-test on Ubuntu 24.04 and Debian 13 |
+| `ci.yml`, job `windows` | Each push to `main` and each pull request | pytest, the PyInstaller folder and its self-test on the Windows runner. The folder is kept as a zip for 3 days |
 | `release.yml` | A tag `vX.Y.Z` | The AppImage, wheel and sdist on the Linux runner, `SHA256SUMS` signed with minisign, and a draft release on Gitea ([`release.md`](release.md)). Later also the signed installer from the Windows VM |
 | `publish.yml` (later) | A Gitea release is published | Copies the release to GitHub |
 
@@ -259,6 +260,8 @@ Install, for all users:
 - Git for Windows: select **Use the native Windows Secure Channel library**, so Git
   trusts the certificates that Windows trusts.
 - Node.js LTS. Actions such as `actions/checkout` are JavaScript programs.
+- The Microsoft Visual C++ runtime (`winget install --id Microsoft.VCRedist.2015+.x64 -e`).
+  Skia needs it.
 - Inno Setup 6. Add `C:\Program Files (x86)\Inno Setup 6` to the system `PATH`.
 
 If Gitea uses a certificate from a private CA, import the CA certificate into **Local

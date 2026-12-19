@@ -1,6 +1,7 @@
 """Command line entry point: `python -m open_label`."""
 
 import argparse
+import io
 import sys
 
 from open_label import __version__
@@ -61,7 +62,15 @@ def main(argv: list[str] | None = None) -> int:
 
         from open_label.selftest import run as self_test
 
-        return self_test(sys.stdout, Path(args.self_test) if args.self_test else None)
+        out_dir = Path(args.self_test) if args.self_test else None
+        if sys.stdout is not None:
+            return self_test(sys.stdout, out_dir)
+        # The packaged Windows program has no console: the report goes to a file in DIR.
+        if out_dir is None:
+            return self_test(io.StringIO(), None)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        with (out_dir / "self-test.txt").open("w", encoding="utf-8") as report:
+            return self_test(report, out_dir)
 
     from open_label.app import run  # import late: NiceGUI startup is slow
 

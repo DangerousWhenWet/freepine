@@ -163,3 +163,43 @@ jobs:
         run: |
           chmod +x OpenLabel-*-x86_64.AppImage
           APPIMAGE_EXTRACT_AND_RUN=1 ./OpenLabel-*-x86_64.AppImage --self-test
+
+  windows:
+    # pytest, the PyInstaller folder and its self-test on the Windows runner (ADR-0032).
+    # Jobs run directly on the VM, not in a container. Not a required check.
+    runs-on: windows
+    timeout-minutes: 45
+    defaults:
+      run:
+        # Not powershell: Windows blocks script files by default. cmd does not stop at a
+        # command that fails, so each command that is not the last one has "|| exit /b 1".
+        shell: cmd
+    env:
+      # Check out files with LF, as on Linux. Git for Windows changes them to CRLF.
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: "false"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install OpenLabel and PyInstaller
+        run: |
+          python -m venv --clear .venv || exit /b 1
+          .venv\Scripts\python -m pip install --upgrade pip || exit /b 1
+          .venv\Scripts\python -m pip install -e .[dev,build]
+
+      - name: Pytest
+        run: .venv\Scripts\python -m pytest
+
+      - name: Build and self-test
+        if: success() || failure()  # also when a test fails: one run shows both results
+        run: .venv\Scripts\python packaging\build.py
+
+      - name: Zip
+        run: tar -a -c -f dist\OpenLabel-windows.zip -C dist OpenLabel
+
+      - uses: actions/upload-artifact@v3
+        with:
+          name: windows
+          path: dist/OpenLabel-windows.zip
+          retention-days: 3
