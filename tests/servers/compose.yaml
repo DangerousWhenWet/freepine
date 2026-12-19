@@ -1,7 +1,8 @@
 # Database servers for the real-server SQL tests (ADR-0028). Local test data only.
 #
 #   docker compose -f tests/servers/compose.yaml up -d --wait
-#   OPEN_LABEL_TEST_POSTGRES=labels:labels@127.0.0.1:55432/stock .venv/bin/pytest tests/data
+#   OPEN_LABEL_TEST_POSTGRES=labels:labels@127.0.0.1:55432/stock \
+#   OPEN_LABEL_TEST_MYSQL=labels:labels@127.0.0.1:53306/stock .venv/bin/pytest tests/data
 #   docker compose -f tests/servers/compose.yaml down
 name: open-label-test
 
@@ -23,3 +24,22 @@ services:
       interval: 2s
       timeout: 5s
       retries: 15
+
+  mariadb:
+    image: mariadb:11
+    environment:
+      MARIADB_USER: labels
+      MARIADB_PASSWORD: labels
+      MARIADB_DATABASE: stock
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    ports:
+      - "127.0.0.1:53306:3306"  # this computer only
+    volumes:
+      - ./mariadb-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    tmpfs:
+      - /var/lib/mysql  # no data is kept: every start is a clean database
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 5s
+      retries: 30

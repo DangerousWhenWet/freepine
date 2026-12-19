@@ -41,6 +41,13 @@ run before the user agrees.
 ### Running a query
 
 - One statement, in a read-only transaction. SQLite opens the file read-only.
+- The statement must start with a word that reads data: SELECT, WITH, VALUES, TABLE or
+  SHOW. Other statements do not reach the server.
+- MySQL and MariaDB also make the whole session read-only, because DDL such as
+  `CREATE TABLE` ends a transaction and runs outside it. A test against a real MariaDB
+  server showed this (#142).
+- A stored procedure on the server can still commit and write. Use a database user that
+  can only read data.
 - A time limit of 30 seconds.
 - A row limit per source, chosen from a list: 100, 1,000, 10,000 (default) or 100,000.
   When the result has more rows, the source shows a problem and uses the first rows.

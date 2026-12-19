@@ -72,6 +72,23 @@ def test_more_than_one_statement_is_refused(query):
         convert(query)
 
 
+@pytest.mark.parametrize(
+    "query",
+    ["DELETE FROM t", "  -- note\n DROP TABLE t", "CALL purge()", "SET x = 1", ""],
+)
+def test_only_reading_statements_can_run(query):
+    with pytest.raises(SourceUnavailable, match="A query must read data"):
+        convert(query)
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["select 1", "/* c */ (SELECT 1)", "WITH a AS (SELECT 1) SELECT * FROM a", "SHOW TABLES"],
+)
+def test_reading_statements_pass(query):
+    convert(query)
+
+
 # ---------------------------------------------------------------- fake drivers
 
 
@@ -168,11 +185,12 @@ def test_mysql_runs_in_a_read_only_transaction():
     result = sql_source.read_mysql(source, None, fake_connect(log, ROWS, fail))
     assert result.table.columns == ("pn", "price")
     _, _, kwargs = log[0]
-    assert (kwargs["port"], kwargs["password"], kwargs["read_timeout"]) == (3306, "", 30)
+    assert (kwargs["port"], kwargs["password"], kwargs["read_timeout"]) == (3306, "", 35)
     statements = [entry[1] for entry in log if entry[0] == "execute"]
     assert statements == [
         "SET SESSION max_execution_time = 30000",
         "SET SESSION max_statement_time = 30",
+        "SET SESSION TRANSACTION READ ONLY",
         "START TRANSACTION READ ONLY",
         "SELECT pn, price FROM parts WHERE lot = %(lot)s AND pn LIKE 'PN%%'",
     ]
@@ -368,6 +386,12 @@ def from_url(variable: str, driver: str) -> tuple[SqlSource, str]:
     return source, url.password or ""
 
 
+@pytest.fixture
+def server_only(monkeypatch):
+    """Switch off the reading-word check, to test the server's read-only transaction."""
+    monkeypatch.setattr(sql_source, "check_reads", lambda query: None)
+
+
 needs_postgres = pytest.mark.skipif(
     "OPEN_LABEL_TEST_POSTGRES" not in os.environ,
     reason="no PostgreSQL server: see tests/servers/compose.yaml",
@@ -398,9 +422,10 @@ def test_real_postgresql(postgres):
         "INSERT INTO parts (pn, description) VALUES ('X', 'x')",
         "UPDATE parts SET bin = 'Z'",
         "SELECT pn FROM parts FOR UPDATE",
+        "WITH gone AS (DELETE FROM parts RETURNING pn) SELECT * FROM gone",
     ],
 )
-def test_real_postgresql_is_read_only(postgres, query):
+def test_real_postgresql_is_read_only(postgres, query, server_only):
     source, password = postgres
     with pytest.raises(SourceUnavailable, match="read-only transaction"):
         sql_source.read_postgresql(with_query(source, query), password)
@@ -464,7 +489,85 @@ def test_real_postgresql_through_the_data_layer(postgres, memory_keyring):
     assert data.values(0)["pn"].text == "007"
 
 
-@pytest.mark.skipif("OPEN_LABEL_TEST_MYSQL" not in os.environ, reason="no MySQL server")
-def test_real_mysql():
-    source, password = from_url("OPEN_LABEL_TEST_MYSQL", "mysql")
+needs_mysql = pytest.mark.skipif(
+    "OPEN_LABEL_TEST_MYSQL" not in os.environ,
+    reason="no MySQL or MariaDB server: see tests/servers/compose.yaml",
+)
+
+
+@pytest.fixture
+def mysql() -> tuple[SqlSource, str]:
+    return from_url("OPEN_LABEL_TEST_MYSQL", "mysql")
+
+
+def mysql_count(source: SqlSource, password: str) -> str:
+    query = "SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE()"
+    return sql_source.read_mysql(with_query(source, query), password).table.rows[0][0]
+
+
+@needs_mysql
+def test_real_mysql(mysql):
+    source, password = mysql
     assert sql_source.read_mysql(source, password).table.rows == (("1", "hello"),)
+
+
+@needs_mysql
+@pytest.mark.parametrize(
+    "query",
+    [
+        "INSERT INTO parts (pn, description) VALUES ('X', 'x')",
+        "UPDATE parts SET bin = 'Z'",
+        "DELETE FROM parts",
+        "CREATE TABLE open_label_test (a int)",  # DDL commits the transaction first
+        "DROP TABLE parts",
+    ],
+)
+def test_real_mysql_is_read_only(mysql, query, server_only):
+    source, password = mysql
+    tables = mysql_count(source, password)
+    with pytest.raises(SourceUnavailable, match="READ ONLY"):
+        sql_source.read_mysql(with_query(source, query), password)
+    assert mysql_count(source, password) == tables
+    rows = sql_source.read_mysql(with_query(source, "SELECT count(*) FROM parts"), password)
+    assert rows.table.rows == (("4",),)
+
+
+@needs_mysql
+def test_real_mysql_values_become_text(mysql):
+    source, password = mysql
+    query = "SELECT pn, price, made, bin, photo FROM parts WHERE lot = :lot ORDER BY pn"
+    result = sql_source.read_mysql(with_query(source, query, lot="2027-01"), password)
+    assert result.table.rows == (
+        ("007", "1.50", "2027-01-15", "", ""),
+        ("PN-0003", "0.05", "", "A-03", ""),
+    )
+    assert result.warnings == ["Binary data cannot be used: column 'photo'."]
+
+
+@needs_mysql
+def test_real_mysql_percent_and_the_row_limit(mysql):
+    source, password = mysql
+    query = "SELECT pn FROM parts WHERE description LIKE '%M6%' ORDER BY pn"
+    rows = sql_source.read_mysql(with_query(source, query), password).table.rows
+    assert [r[0] for r in rows] == ["PN-0001", "PN-0002", "PN-0003"]
+    many = with_query(source, "SELECT seq FROM seq_1_to_150").model_copy(update={"row_limit": 100})
+    result = sql_source.read_mysql(many, password)
+    assert len(result.table.rows) == 100
+    assert result.warnings == ["The query returns more than 100 rows. Using the first 100."]
+
+
+@needs_mysql
+def test_real_mysql_time_limit(mysql, monkeypatch):
+    monkeypatch.setattr(sql_source, "TIME_LIMIT", 1)
+    source, password = mysql
+    with pytest.raises(SourceUnavailable, match="max_statement_time exceeded"):
+        sql_source.read_mysql(with_query(source, "SELECT SLEEP(5) FROM parts"), password)
+
+
+@needs_mysql
+def test_real_mysql_errors(mysql):
+    source, password = mysql
+    with pytest.raises(SourceUnavailable, match=r"^The connection failed: .*Access denied"):
+        sql_source.read_mysql(source, "wrong")
+    with pytest.raises(SourceUnavailable, match="doesn't exist"):
+        sql_source.read_mysql(with_query(source, "SELECT * FROM nope"), password)

@@ -164,7 +164,20 @@ def convert(query: str, style: str = "named") -> tuple[str, list[str]]:
             token = token.replace("%", "%%")
         out.append(token)
     out.append(query[end:])
+    check_reads(query)
     return "".join(out), names
+
+
+READING_WORDS = ("SELECT", "WITH", "VALUES", "TABLE", "SHOW")
+
+
+def check_reads(query: str) -> None:
+    """A query must start with a word that reads data. The read-only transaction is the
+    main protection; this stops other statements before they reach the server."""
+    text = re.sub(r"--[^\n]*|/\*.*?\*/", " ", query, flags=re.DOTALL)
+    match = re.match(r"[\s(]*([A-Za-z]+)", text)
+    if match is None or match.group(1).upper() not in READING_WORDS:
+        raise SourceUnavailable("A query must read data: start it with SELECT or WITH.")
 
 
 def query_parameters(query: str) -> list[str]:
@@ -172,7 +185,7 @@ def query_parameters(query: str) -> list[str]:
     try:
         _, names = convert(query)
     except SourceUnavailable:
-        names = [m.group(1) for m in TOKENS.finditer(query) if m.group(1)]
+        names = [m.group(1) for m in TOKENS.finditer(query) if m.group(1)]  # an invalid query
     return list(dict.fromkeys(names))
 
 
@@ -224,8 +237,7 @@ def read_postgresql(source: SqlSource, password: str | None, connect=None) -> Re
     except psycopg.Error as error:
         raise SourceUnavailable(f"The query failed: {_first_line(error)}") from error
     finally:
-        connection.rollback()
-        connection.close()
+        _close(connection)
 
 
 def read_mysql(source: SqlSource, password: str | None, connect=None) -> Result:
@@ -242,7 +254,7 @@ def read_mysql(source: SqlSource, password: str | None, connect=None) -> Result:
             password=password or "",
             database=source.database,
             connect_timeout=10,
-            read_timeout=int(TIME_LIMIT),
+            read_timeout=int(TIME_LIMIT) + 5,  # the server's limit comes first
             charset="utf8mb4",
         )
     except pymysql.Error as error:
@@ -255,16 +267,16 @@ def read_mysql(source: SqlSource, password: str | None, connect=None) -> Result:
             ):
                 with contextlib.suppress(pymysql.Error):
                     cursor.execute(limit)
+            # DDL ends a transaction and runs outside it, so the session is read-only too:
+            # then CREATE and DROP are refused as well.
+            cursor.execute("SET SESSION TRANSACTION READ ONLY")
             cursor.execute("START TRANSACTION READ ONLY")
             cursor.execute(text, values)  # always with a dict, so `%%` means `%`
             return _fetch(cursor, source.row_limit)
     except pymysql.Error as error:
         raise SourceUnavailable(f"The query failed: {_first_line(error)}") from error
     finally:
-        try:
-            connection.rollback()
-        finally:
-            connection.close()
+        _close(connection)
 
 
 def odbc_connection_string(source: SqlSource, password: str | None) -> str:
@@ -319,7 +331,14 @@ def read_odbc(source: SqlSource, password: str | None, connect=None) -> Result:
     except errors as error:
         raise SourceUnavailable(f"The query failed: {_first_line(error)}") from error
     finally:
+        _close(connection)
+
+
+def _close(connection) -> None:
+    """End the transaction and close. A connection that is already broken is fine."""
+    with contextlib.suppress(Exception):
         connection.rollback()
+    with contextlib.suppress(Exception):
         connection.close()
 
 
