@@ -1,0 +1,25 @@
+# Database servers for the real-server SQL tests (ADR-0028). Local test data only.
+#
+#   docker compose -f tests/servers/compose.yaml up -d --wait
+#   OPEN_LABEL_TEST_POSTGRES=labels:labels@127.0.0.1:55432/stock .venv/bin/pytest tests/data
+#   docker compose -f tests/servers/compose.yaml down
+name: open-label-test
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: labels
+      POSTGRES_PASSWORD: labels
+      POSTGRES_DB: stock
+    ports:
+      - "127.0.0.1:55432:5432"  # this computer only
+    volumes:
+      - ./postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    tmpfs:
+      - /var/lib/postgresql/data  # no data is kept: every start is a clean database
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U labels -d stock"]
+      interval: 2s
+      timeout: 5s
+      retries: 15

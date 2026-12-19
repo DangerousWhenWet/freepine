@@ -36,6 +36,19 @@ variables, in the form `user:password@host:port/database`:
 - `OPEN_LABEL_TEST_POSTGRES`
 - `OPEN_LABEL_TEST_MYSQL`
 
+`tests/servers/compose.yaml` starts a PostgreSQL server with sample data, with Docker
+Compose. It listens on 127.0.0.1 port 55432 only, and keeps no data after it stops:
+
+```sh
+docker compose -f tests/servers/compose.yaml up -d --wait
+OPEN_LABEL_TEST_POSTGRES=labels:labels@127.0.0.1:55432/stock .venv/bin/pytest tests/data
+docker compose -f tests/servers/compose.yaml down
+```
+
+The sample table `parts` is in `tests/servers/postgres-init.sql`. You can also use the
+server to try SQL sources in the app: server `127.0.0.1`, port `55432`, database
+`stock`, user `labels`, password `labels`.
+
 ### Windows
 
 Tested on Windows 11 with Python 3.13 from winget.

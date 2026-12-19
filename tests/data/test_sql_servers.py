@@ -368,14 +368,100 @@ def from_url(variable: str, driver: str) -> tuple[SqlSource, str]:
     return source, url.password or ""
 
 
-@pytest.mark.skipif("OPEN_LABEL_TEST_POSTGRES" not in os.environ, reason="no PostgreSQL server")
-def test_real_postgresql():
-    source, password = from_url("OPEN_LABEL_TEST_POSTGRES", "postgresql")
+needs_postgres = pytest.mark.skipif(
+    "OPEN_LABEL_TEST_POSTGRES" not in os.environ,
+    reason="no PostgreSQL server: see tests/servers/compose.yaml",
+)
+
+
+@pytest.fixture
+def postgres() -> tuple[SqlSource, str]:
+    return from_url("OPEN_LABEL_TEST_POSTGRES", "postgresql")
+
+
+def with_query(source: SqlSource, query: str, **values: str) -> SqlSource:
+    parameters = [SqlParameter(name=n, value=v) for n, v in values.items()]
+    return source.model_copy(update={"query": query, "parameters": parameters})
+
+
+@needs_postgres
+def test_real_postgresql(postgres):
+    source, password = postgres
     assert sql_source.read_postgresql(source, password).table.rows == (("1", "hello"),)
-    with pytest.raises(SourceUnavailable, match="read-only"):
-        sql_source.read_postgresql(
-            source.model_copy(update={"query": "CREATE TABLE open_label_test (a int)"}), password
-        )
+
+
+@needs_postgres
+@pytest.mark.parametrize(
+    "query",
+    [
+        "CREATE TABLE open_label_test (a int)",
+        "INSERT INTO parts (pn, description) VALUES ('X', 'x')",
+        "UPDATE parts SET bin = 'Z'",
+        "SELECT pn FROM parts FOR UPDATE",
+    ],
+)
+def test_real_postgresql_is_read_only(postgres, query):
+    source, password = postgres
+    with pytest.raises(SourceUnavailable, match="read-only transaction"):
+        sql_source.read_postgresql(with_query(source, query), password)
+
+
+@needs_postgres
+def test_real_postgresql_values_become_text(postgres):
+    source, password = postgres
+    query = "SELECT pn, price, made, bin, photo FROM parts WHERE lot = :lot ORDER BY pn"
+    result = sql_source.read_postgresql(with_query(source, query, lot="2027-01"), password)
+    assert result.table.columns == ("pn", "price", "made", "bin", "photo")
+    assert result.table.rows == (
+        ("007", "1.50", "2027-01-15", "", ""),  # leading zeros, NULL
+        ("PN-0003", "0.05", "", "A-03", ""),
+    )
+    assert result.warnings == ["Binary data cannot be used: column 'photo'."]
+
+
+@needs_postgres
+def test_real_postgresql_casts_percent_and_the_row_limit(postgres):
+    source, password = postgres
+    query = "SELECT pn, price::text AS p FROM parts WHERE description LIKE '%M6%' ORDER BY pn"
+    rows = sql_source.read_postgresql(with_query(source, query), password).table.rows
+    assert [r[0] for r in rows] == ["PN-0001", "PN-0002", "PN-0003"]
+    many = with_query(source, "SELECT generate_series(1, 150) AS n").model_copy(
+        update={"row_limit": 100}
+    )
+    result = sql_source.read_postgresql(many, password)
+    assert len(result.table.rows) == 100
+    assert result.warnings == ["The query returns more than 100 rows. Using the first 100."]
+
+
+@needs_postgres
+def test_real_postgresql_time_limit(postgres, monkeypatch):
+    monkeypatch.setattr(sql_source, "TIME_LIMIT", 0.5)
+    source, password = postgres
+    with pytest.raises(SourceUnavailable, match="statement timeout"):
+        sql_source.read_postgresql(with_query(source, "SELECT pg_sleep(3)"), password)
+
+
+@needs_postgres
+def test_real_postgresql_errors(postgres):
+    source, password = postgres
+    with pytest.raises(SourceUnavailable, match=r"^The connection failed: .*password"):
+        sql_source.read_postgresql(source, "wrong")
+    with pytest.raises(SourceUnavailable, match='relation "nope" does not exist'):
+        sql_source.read_postgresql(with_query(source, "SELECT * FROM nope"), password)
+
+
+@needs_postgres
+def test_real_postgresql_through_the_data_layer(postgres, memory_keyring):
+    source, password = postgres
+    sql = with_query(source, "SELECT pn, description FROM parts ORDER BY pn")
+    credentials.store(sql, password)
+    document = label(sql)
+    data = DataSet(document, None, trust=lambda s: True, password=credentials.get, background=True)
+    data.refresh()
+    (pending,) = data.pending()
+    assert data.store(pending, data.read_server(pending))
+    assert data.record_count(sql.id) == 4
+    assert data.values(0)["pn"].text == "007"
 
 
 @pytest.mark.skipif("OPEN_LABEL_TEST_MYSQL" not in os.environ, reason="no MySQL server")
