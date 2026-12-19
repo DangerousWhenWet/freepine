@@ -53,6 +53,7 @@ ERROR_CORRECTION_NAMES = {
     "Q": "Q: 25 % recovery",
     "H": "H: 30 % recovery",
 }
+AZTEC_ERROR_CORRECTION_NAMES = {"L": "10 %", "M": "23 %", "Q": "36 %", "H": "50 %"}
 MEDIA_KINDS = {"tape": "Tape", "roll": "Roll (die-cut or continuous)", "sheet": "Sheet"}
 SLOT_ORDERS = {"rows": "Row by row", "columns": "Column by column"}
 GENERIC_FAMILIES = ["sans-serif", "serif", "monospace"]
@@ -713,6 +714,22 @@ class PropertiesPanel(BoundFields):
                     self._attr("wide_ratio"),
                     lambda v: self._set("Change bar ratio", wide_ratio=float(v)),
                 )
+        if element.symbology == "pdf417":
+            columns = ui.number("Data columns", step=1, min=0, max=30, format="%d")
+            columns.props('dense hint="0: automatic"').classes("w-full").mark("prop-data_columns")
+            self._field(
+                columns,
+                self._attr("data_columns"),
+                lambda v: self._set("Change data columns", data_columns=int(v)),
+            )
+        if element.symbology == "aztec":
+            level = ui.select(AZTEC_ERROR_CORRECTION_NAMES, label="Error correction")
+            level.props("dense").classes("w-full").mark("prop-error_correction")
+            self._field(
+                level,
+                self._attr("error_correction"),
+                lambda v: self._set("Change error correction", error_correction=v),
+            )
         if element.symbology == "qr":
             level = ui.select(ERROR_CORRECTION_NAMES, label="Error correction")
             level.props("dense").classes("w-full").mark("prop-error_correction")

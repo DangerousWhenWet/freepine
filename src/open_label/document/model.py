@@ -264,7 +264,8 @@ class BarcodeElement(ElementBase):
     """A barcode. Its size follows from the data, the module size and the quiet zone.
 
     The element box includes the quiet zone. Symbology options apply only to their
-    symbology: `error_correction` to QR Code, `allow_rectangle` to Data Matrix,
+    symbology: `error_correction` to QR Code and Aztec, `allow_rectangle` to Data Matrix,
+    `data_columns` to PDF417,
     `bar_height` and `show_text` to 1D symbols, `wide_ratio` to Code 39 and ITF-14.
     For 1D symbols, `module_size` is the narrow bar, and the quiet zones of the standard
     are always included: `quiet_zone` adds to them (ADR-0029).
@@ -280,6 +281,7 @@ class BarcodeElement(ElementBase):
     bar_height: PositiveMm = 10.0
     show_text: bool = True
     wide_ratio: Annotated[float, Field(ge=2.0, le=3.0)] = 3.0
+    data_columns: Annotated[int, Field(ge=0, le=30)] = 0  # PDF417; 0: automatic
 
 
 class ImageElement(ElementBase):

@@ -16,6 +16,8 @@ import zint
 SYMBOLOGIES: dict[str, str] = {
     "qr": "QR Code",
     "datamatrix": "Data Matrix",
+    "pdf417": "PDF417",
+    "aztec": "Aztec",
     "code128": "Code 128",
     "code39": "Code 39",
     "ean13": "EAN-13",
@@ -29,6 +31,8 @@ WIDE_BARS = {"code39", "itf14"}  # narrow and wide bars: a wide-to-narrow ratio
 ZINT_SYMBOLOGIES = {
     "qr": zint.Symbology.QRCODE,
     "datamatrix": zint.Symbology.DATAMATRIX,
+    "pdf417": zint.Symbology.PDF417,
+    "aztec": zint.Symbology.AZTEC,
     "code128": zint.Symbology.CODE128,
     "code39": zint.Symbology.CODE39,
     "ean13": zint.Symbology.EANX,
@@ -41,9 +45,12 @@ ZINT_SYMBOLOGIES = {
 DIGITS = {"ean13": 12, "ean8": 7, "upca": 11, "upce": 7, "itf14": 13}
 
 QR_ERROR_CORRECTION = {"L": 1, "M": 2, "Q": 3, "H": 4}  # zint option_1
+# Aztec: L 10 %, M 23 %, Q 36 %, H 50 % of the symbol for error correction (zint option_1)
+AZTEC_ERROR_CORRECTION = {"L": 1, "M": 2, "Q": 3, "H": 4}
 # In modules, from ISO/IEC 18004 and 16022. 1D symbols always include the quiet zones of
 # their standard (zint BARCODE_QUIET_ZONES); the element's quiet zone adds to them.
-DEFAULT_QUIET_ZONES = {"qr": 4, "datamatrix": 1} | dict.fromkeys(LINEAR, 0)
+# PDF417 from ISO/IEC 15438; Aztec needs none (ISO/IEC 24778), 1 helps readers.
+DEFAULT_QUIET_ZONES = {"qr": 4, "datamatrix": 1, "pdf417": 2, "aztec": 1} | dict.fromkeys(LINEAR, 0)
 
 
 class BarcodeError(ValueError):
@@ -114,6 +121,7 @@ def encode(
     show_text: bool = True,
     wide_ratio: float = 3.0,
     narrow_dots: int | None = None,
+    data_columns: int = 0,
 ) -> Symbol:
     """Encode text. Text outside Latin-1 is encoded as UTF-8 with ECI 26.
 
@@ -121,7 +129,8 @@ def encode(
     `allow_rectangle`; then zint can choose a rectangular ISO/IEC 16022 size (no DMRE).
     1D symbols: `bar_height` in modules, `show_text` for the readable line, and for
     Code 39 and ITF-14 the `wide_ratio`. With `narrow_dots` (the dots of one module), the
-    wide bar is a whole number of dots.
+    wide bar is a whole number of dots. `error_correction` also applies to Aztec, and
+    `data_columns` (0: automatic) to PDF417, whose rows are 3 modules high.
     """
     if symbology not in SYMBOLOGIES:
         raise BarcodeError(f"Unknown symbology {symbology!r}.")
@@ -134,11 +143,14 @@ def encode(
     symbol.input_mode = zint.InputMode.UNICODE
     if any(ord(c) > 255 for c in data):
         symbol.eci = 26  # UTF-8
-    if symbology == "qr":
+    symbol.symbology = ZINT_SYMBOLOGIES[symbology]
+    if symbology in ("qr", "aztec"):
         if error_correction not in QR_ERROR_CORRECTION:
             raise BarcodeError(f"Unknown error correction level {error_correction!r}.")
-        symbol.symbology = zint.Symbology.QRCODE
         symbol.option_1 = QR_ERROR_CORRECTION[error_correction]
+    elif symbology == "pdf417":
+        symbol.option_2 = data_columns
+        symbol.scale = 0.5  # one vector unit per module
     else:
         symbol.symbology = zint.Symbology.DATAMATRIX
         if not allow_rectangle:
@@ -150,6 +162,11 @@ def encode(
     raw = np.array(symbol.encoded_data, dtype=np.uint8)[: symbol.rows]
     modules = np.unpackbits(raw, axis=1, bitorder="little")[:, : symbol.width].astype(bool)
     modules.flags.writeable = False
+    if symbology == "pdf417":  # rows taller than a module: draw from zint's vector
+        symbol.buffer_vector()
+        vector = symbol.vector
+        bars = tuple(sorted((r.x, r.y, r.width, r.height) for r in vector.rectangles))
+        return Symbol(symbology, modules, bars, (), (float(vector.width), float(vector.height)))
     return Symbol(symbology, modules)
 
 
