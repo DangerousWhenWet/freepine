@@ -131,7 +131,7 @@ def resolve(*requirements: str, constraints: Path | None = None) -> dict:
     args = ["install", "--dry-run", "--ignore-installed", "--quiet", "--report", "-"]
     if constraints:
         args += ["--constraint", str(constraints)]
-    found = pip(*args, *requirements, capture_output=True, text=True, cwd=ROOT)
+    found = pip(*args, *requirements, stdout=subprocess.PIPE, text=True, cwd=ROOT)
     return json.loads(found.stdout)
 
 
