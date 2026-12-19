@@ -98,7 +98,8 @@
           "allow_rectangle": false,
           "bar_height": 10.0,
           "show_text": true,
-          "wide_ratio": 3.0
+          "wide_ratio": 3.0,
+          "data_columns": 0
         },
         {
           "type": "image",

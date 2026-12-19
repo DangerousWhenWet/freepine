@@ -159,6 +159,7 @@ def _barcode(
             show_text=element.show_text,
             wide_ratio=element.wide_ratio,
             narrow_dots=round(module * dpi / 25.4) if dpi else None,
+            data_columns=element.data_columns,
         )
         columns, rows = node.symbol.width, node.symbol.height
     except BarcodeError as error:
