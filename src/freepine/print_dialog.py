@@ -415,7 +415,7 @@ class PrintDialog:
                 )
 
     def _enter_handler(self, key):
-        async def enter():
+        def enter():
             if self.busy or self.page.value != "job" or key not in self.form_view.inputs:
                 return
             if not self.dialog.value:
@@ -431,7 +431,7 @@ class PrintDialog:
                 self._focus(keys[index + 1])
             elif self.state.blocking(self.level):
                 self._focus(self.state.blocking(self.level)[0])
-            elif self.job is None:
+            elif self._reading():
                 self.waiting_enter = key
             elif self.level == "job" and self.state.form.label_fields:
                 self._begin()
@@ -442,11 +442,33 @@ class PrintDialog:
                 and not self.problems
                 and not self.large
             ):
-                await self.print()
+                return self._print_from_enter(self.generation)
             else:
                 self._focus_button()
 
         return enter
+
+    async def _print_from_enter(self, generation):
+        if generation == self.generation and self.page.value == "job":
+            await self.print()
+
+    def _reading(self):
+        return (
+            self.job is None
+            or self.pending_lookup
+            or (self.query is not None and self.driving is None)
+        )
+
+    async def _resume_enter(self, generation):
+        if generation != self.generation or not self.waiting_enter or self._reading():
+            return
+        key, self.waiting_enter = self.waiting_enter, None
+        if self.blocked and not (self.level == "job" and self.state.form.label_fields):
+            return
+        with self.dialog.client:
+            send = self._enter_handler(key)()
+            if send is not None:
+                await send
 
     def _focus_button(self):
         self.dialog.client.run_javascript(f"getHtmlElement({self.send.id})?.focus()")
@@ -487,12 +509,15 @@ class PrintDialog:
     def _stop(self):
         if self.busy:
             return
+        self.waiting_enter = None
         if self.steps:
             self.steps.stop()
         self.dialog.close()
 
     def _page(self):
         page = self.page.value
+        if page != "job":
+            self.waiting_enter = None
         target = self.review.grid if page == "records" else self.layout
         if self.proof_box.parent_slot.parent is not target:
             self.proof_box.move(target)
@@ -535,13 +560,13 @@ class PrintDialog:
         if self.started:
             # Keep the original series, but resolve the current step against the new lookup.
             if self.pending_lookup:
-                self.refresh()
+                self._data_ready()
             return
         if self.driving and self.driving.status == "failed":
             self.query = None
         self.review.rematch(self.snapshot())
         self.position = 0
-        self.refresh()
+        self._data_ready()
 
     def _reset_selection(self):
         self.review.new_records()
@@ -582,7 +607,7 @@ class PrintDialog:
         with self.dialog.client:
             self.driving = read
             self._reset_selection()
-            self.refresh()
+            self._data_ready()
 
     def _current(self):
         return 0 if self.query else self.current_record()
@@ -702,10 +727,16 @@ class PrintDialog:
             first=dict(self.first),
         )
 
-    def refresh(self):
+    def _data_ready(self):
+        self.refresh(keep_enter=True)
+        if self.waiting_enter and not self._reading():
+            background_tasks.create(self._resume_enter(self.generation))
+
+    def refresh(self, *, keep_enter=False):
         if self.busy:
             return
-        self.waiting_enter = None
+        if not keep_enter:
+            self.waiting_enter = None
         self.generation += 1
         self._update_query()
         snapshot = self.snapshot()
@@ -743,9 +774,7 @@ class PrintDialog:
         if job and generation == self.generation and self.dialog.value:
             with self.dialog.client:
                 self._present(job)
-                if self.waiting_enter:
-                    key, self.waiting_enter = self.waiting_enter, None
-                    await self._enter_handler(key)()
+                await self._resume_enter(generation)
 
     def _plan(self, snapshot, choices):
         job = planner.plan_snapshot(
