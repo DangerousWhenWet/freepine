@@ -19,7 +19,8 @@ keyboard, canvas and scaling findings. Keep the `interaction` folder beside it.
 Open the [production printing comparison](production.html) locally.
 Use [the review guide](production-review.md) for sample inputs and the
 layout trade-offs. The study runs without a printer. Copy your review
-before closing the page. No production layout has been selected yet.
+before closing the page. The selected layouts are in
+[ADR-0045](../adr/0045-print-forms.md).
 
 ## Dialog study (#225)
 
