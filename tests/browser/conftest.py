@@ -125,10 +125,10 @@ def run_steps():
 
 
 def pytest_collection_modifyitems(items):
-    """The browser tests depend on timing. In parallel runs (pytest -n) the tests of one
-    file share one worker, one after the other."""
+    """Run the Qt browser tests on one worker. Concurrent WebEngine processes
+    can delay pointer events and timers on busy runners (#255)."""
     here = Path(__file__).parent
     for item in items:
         path = Path(item.fspath)
         if here in path.parents:
-            item.add_marker(pytest.mark.xdist_group(f"browser-{path.stem}"))
+            item.add_marker(pytest.mark.xdist_group("browser"))
