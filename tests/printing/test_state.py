@@ -9,11 +9,12 @@ from datetime import datetime
 
 import pytest
 
-from open_label.document.model import Counter
+from open_label.document.model import Counter, LabelDocument, Media, Variable
 from open_label.printing import state as state_module
 from open_label.printing.state import (
     FORMAT_VERSION,
     ForeignState,
+    LabelState,
     LockBusy,
     NewerState,
     Reservation,
@@ -223,3 +224,69 @@ for _ in range(25):
         (item,) = event["counters"]
         numbers += range(item["first"], item["last"] + 1)
     assert sorted(numbers) == list(range(1, 151))
+
+
+# ---------------------------------------------------------------- LabelState
+
+
+def counter_label(**counter) -> LabelDocument:
+    serial = Variable(id="serial", name="Serial", counter=Counter(start=1001, **counter))
+    return LabelDocument(document_id=DOC, media=Media(width=50, height=12), variables=[serial])
+
+
+def test_an_unsaved_label_counts_in_memory():
+    state = LabelState(counter_label())
+    assert state.problem() is None
+    assert state.reserve({"serial": 3}) == (None, [Reservation("serial", 1001, 1003, 1)])
+    assert state.next_values() == {"serial": 1004}
+    assert state.used("serial") == [(1001, 1003, 1)]
+    state.set_next("serial", 1500)
+    assert state.next_values() == {"serial": 1500}
+
+
+def test_saving_keeps_the_memory_as_the_first_next_event(label):
+    document = counter_label()
+    state = LabelState(document)
+    state.reserve({"serial": 4})  # printed before the first save
+    state.moved(label)
+    assert state.problem()[0] == "missing"
+    assert "Numbers start at 1005." in state.problem()[1]
+    job, (made,) = state.reserve({"serial": 1})
+    assert made.first == 1005
+    events = state.read().events
+    assert [e["type"] for e in events] == ["next", "reserve"]
+    assert state.problem() is None
+    state.finish(job, True, details={"printer": "p"})
+    assert [j.outcome for j in state.read().jobs()] == ["submitted"]
+
+
+def test_an_old_next_value_seeds_the_state_file_and_then_leaves_the_label(label):
+    document = counter_label(next=1200)
+    state = LabelState(document, label)
+    state.forget_legacy()  # no state file yet: the label keeps it
+    assert document.variables[0].counter.next == 1200
+    assert state.next_values() == {"serial": 1200}
+    state.reserve({"serial": 2})
+    assert state.next_values() == {"serial": 1202}
+    state.forget_legacy()
+    assert document.variables[0].counter.next is None
+    assert state.next_values() == {"serial": 1202}
+
+
+def test_problems_name_what_to_do(label):
+    document = counter_label()
+    assert LabelState(document, label, id_saved=False).problem()[0] == "save"
+    StateFile(label, OTHER).test("p")
+    kind, message = LabelState(document, label).problem()
+    assert kind == "foreign" and OTHER in message and DOC in message
+    with pytest.raises(ForeignState):
+        LabelState(document, label).reserve({"serial": 1})
+
+
+def test_a_test_print_does_not_make_the_state_file(label):
+    state = LabelState(counter_label(next=1200), label)
+    state.test("p")
+    assert not state_path(label).exists()
+    state.reserve({"serial": 1})
+    state.test("p")
+    assert [e["type"] for e in state.read().events] == ["next", "reserve", "test"]

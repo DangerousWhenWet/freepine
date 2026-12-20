@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from open_label.document.model import Counter
+from open_label.document.model import Counter, LabelDocument
 
 FORMAT = "open-label-state"
 FORMAT_VERSION = 1  # follows the label format rules (ADR-0015, ADR-0016)
@@ -161,6 +161,19 @@ class State:
         ]
 
 
+def _seeds(
+    state: State, counters: Mapping[str, Counter], seed: Mapping[str, int] | None
+) -> list[dict[str, Any]]:
+    """`next` events for values from before the state file, when it is being made."""
+    if state.document_id is not None or not seed:
+        return []
+    return [
+        {"type": "next", "variable": variable, "value": value, "note": "from before the state file"}
+        for variable, value in seed.items()
+        if variable in counters and value > counters[variable].start
+    ]
+
+
 def _who() -> dict[str, Any]:
     try:
         user = getpass.getuser()
@@ -202,12 +215,17 @@ class StateFile:
         except FileNotFoundError:
             self._state, self._offset, self._identity = State(), 0, None
             return self._state
+        except OSError as error:
+            raise StateError(f"Cannot read {self.path.name}: {error.strerror or error}.") from error
         identity = (stat.st_ino, stat.st_dev)
         if identity != self._identity or stat.st_size < self._offset:  # replaced: from the start
             self._state, self._offset, self._identity = State(), 0, identity
-        with self.path.open("rb") as file:
-            file.seek(self._offset)
-            data = file.read()
+        try:
+            with self.path.open("rb") as file:
+                file.seek(self._offset)
+                data = file.read()
+        except OSError as error:
+            raise StateError(f"Cannot read {self.path.name}: {error.strerror or error}.") from error
         complete = data.rfind(b"\n") + 1  # a last line without "\n" is not complete yet
         for line in data[:complete].splitlines():
             self._take(line)
@@ -341,15 +359,21 @@ class StateFile:
         counts: Mapping[str, int],
         first: Mapping[str, int] | None = None,
         job_id: str | None = None,
+        seed: Mapping[str, int] | None = None,
     ) -> tuple[str, list[Reservation]]:
         """Reserve `counts[variable]` numbers of each counter, before the job is sent. The
         first number is the next value read under the lock, unless the user set one in
-        `first`. Returns the job ID and the reservations."""
+        `first`. `seed` holds next values from before the file existed (an old label's
+        stored next value, or the counters of an unsaved label): when this write makes the
+        file, they become `next` events first. Returns the job ID and the reservations."""
         job_id = job_id or str(uuid.uuid4())
         made: list[Reservation] = []
 
         def events(state: State) -> list[dict[str, Any]]:
             made.clear()
+            seeds = _seeds(state, counters, seed)
+            if seeds:
+                state = State(state.document_id, [*state.events, *seeds])
             next_values = state.next_values(counters)
             for variable, count in counts.items():
                 if count < 1:
@@ -358,13 +382,14 @@ class StateFile:
                 start = (first or {}).get(variable, next_values[variable])
                 made.append(Reservation(variable, start, start + (count - 1) * step, step))
             return [
+                *seeds,
                 {
                     "type": "reserve",
                     "job": job_id,
                     "time": self.clock().isoformat(),
                     **_who(),
                     "counters": [r.to_json() for r in made],
-                }
+                },
             ]
 
         self.transact(events)
@@ -402,3 +427,195 @@ class StateFile:
         os.replace(self.path, old)
         self._state, self._offset, self._identity = State(), 0, None
         return old
+
+
+# ---------------------------------------------------------------- one open label
+
+
+def _counters(document: LabelDocument) -> dict[str, Counter]:
+    return {v.id: v.counter for v in document.variables if v.counter is not None}
+
+
+class LabelState:
+    """The counters and history of one open label: from its state file when the label is
+    saved, in memory when it is not (ADR-0026, ADR-0036). The print dialog, operator mode
+    and the command line use it."""
+
+    def __init__(
+        self,
+        document: LabelDocument,
+        label: str | os.PathLike | None = None,
+        id_saved: bool = True,
+        **options: Any,
+    ) -> None:
+        self.document = document
+        self.memory: dict[str, int] = {}  # next values of an unsaved label
+        self._options = options
+        self.file: StateFile | None = None
+        self.id_saved = id_saved
+        self.moved(label, id_saved)
+
+    def moved(self, label: str | os.PathLike | None, id_saved: bool = True) -> None:
+        """The label was saved, perhaps under a new name or with a new ID (Save As). The
+        values in memory stay as seeds until the state file is made."""
+        self.id_saved = id_saved
+        same = (
+            self.file is not None
+            and label is not None
+            and state_path(label) == self.file.path
+            and self.file.document_id == self.document.document_id
+        )
+        if not same:
+            self.file = (
+                StateFile(label, self.document.document_id, **self._options)
+                if label is not None
+                else None
+            )
+
+    def _seed(self) -> dict[str, int]:
+        """Next values from before the state file: an old label's stored value, or the
+        counters printed while the label was not saved."""
+        seed = {}
+        for variable, counter in _counters(self.document).items():
+            value = max(counter.next or 0, self.memory.get(variable, 0))
+            if value > counter.start:
+                seed[variable] = value
+        return seed
+
+    def read(self) -> State:
+        """The state file's contents. Raises StateError."""
+        assert self.file is not None
+        return self.file.read()
+
+    def problem(self) -> tuple[str, str] | None:
+        """(kind, message) when printing needs attention, or None:
+
+        - `save`: the file on disk has no document ID yet: save first.
+        - `missing`: no state file, and the label has counters: Print anyway.
+        - `foreign`, `newer`, `error`: the state file cannot be used; no numbers print.
+        """
+        if self.file is None:
+            return None
+        if not self.id_saved:
+            return (
+                "save",
+                "Save the label before you print it: it gets an ID for its print history.",
+            )
+        try:
+            state = self.read()
+        except ForeignState as error:
+            return ("foreign", str(error))
+        except NewerState as error:
+            return ("newer", str(error))
+        except StateError as error:
+            return ("error", str(error))
+        counters = _counters(self.document)
+        if state.document_id is None and counters:
+            first = self.next_values()
+            numbers = ", ".join(str(n) for n in first.values())
+            return (
+                "missing",
+                f"No print history found for this label ({self.file.path.name}). "
+                f"Numbers start at {numbers}.",
+            )
+        return None
+
+    def next_values(self) -> dict[str, int]:
+        """The next number of each counter."""
+        counters = _counters(self.document)
+        if self.file is None:
+            return {
+                v: max(c.start, self.memory.get(v, 0), c.next or 0) for v, c in counters.items()
+            }
+        try:
+            state = self.read()
+        except StateError:
+            return {v: c.start for v, c in counters.items()}
+        if state.document_id is None:
+            seed = self._seed()
+            return {v: max(c.start, seed.get(v, 0)) for v, c in counters.items()}
+        return state.next_values(counters)
+
+    def used(self, variable: str) -> list[tuple[int, int, int]]:
+        """(first, last, step) of the numbers of a counter that were printed or reserved."""
+        if self.file is None:
+            counter = _counters(self.document).get(variable)
+            reached = self.next_values().get(variable)
+            if counter is None or reached is None or reached <= counter.start:
+                return []
+            return [(counter.start, reached - 1, 1)]  # all numbers below the next one
+        try:
+            return self.read().used(variable)
+        except StateError:
+            return []
+
+    def set_next(self, variable: str, value: int) -> None:
+        """The user set a counter's next value. Raises StateError."""
+        if self.file is None:
+            self.memory[variable] = value
+            return
+        self.file.set_next(variable, value)
+
+    def reserve(
+        self, counts: Mapping[str, int], first: Mapping[str, int] | None = None
+    ) -> tuple[str | None, list[Reservation]]:
+        """Reserve the numbers of a job before it is sent. An unsaved label reserves in
+        memory and has no job ID. Raises StateError: then the job must not be sent."""
+        counters = _counters(self.document)
+        if self.file is None:
+            next_values = self.next_values()
+            made = []
+            for variable, count in counts.items():
+                if count < 1 or variable not in counters:
+                    continue
+                step = counters[variable].step
+                start = (first or {}).get(variable, next_values[variable])
+                made.append(Reservation(variable, start, start + (count - 1) * step, step))
+                self.memory[variable] = max(next_values[variable], start + count * step)
+            return None, made
+        self.read()  # refuses a foreign or newer file before anything is written
+        return self.file.reserve(counters, counts, first, seed=self._seed())
+
+    def finish(
+        self,
+        job_id: str | None,
+        submitted: bool,
+        error: str = "",
+        details: Mapping[str, Any] | None = None,
+    ) -> None:
+        """The print system answered. Raises StateError: the numbers stay used anyway."""
+        if self.file is None or job_id is None:
+            return
+        self.file.result(job_id, submitted, error)
+        if submitted and details is not None:
+            self.file.job(job_id, details)
+
+    def test(self, printer: str) -> None:
+        """A test print is noted only in a state file that exists and can be used: it
+        must not make the file, because the next values from before it are written by
+        the first reservation."""
+        if self.file is None or not self.id_saved:
+            return
+        try:
+            if self.read().document_id is None:
+                return
+        except StateError:
+            return
+        self.file.test(printer)
+
+    def start_new_history(self) -> Path:
+        assert self.file is not None
+        return self.file.start_new_history()
+
+    def forget_legacy(self) -> None:
+        """Before a save: once the state file exists, the label no longer keeps next
+        values (ADR-0036)."""
+        if self.file is None or not self.file.exists():
+            return
+        try:
+            if self.read().document_id is None:
+                return
+        except StateError:
+            return
+        for counter in _counters(self.document).values():
+            counter.next = None

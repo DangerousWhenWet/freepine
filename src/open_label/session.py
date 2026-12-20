@@ -10,8 +10,16 @@ from open_label.data.dataset import ONE_SOURCE, DataSet, document_dir
 from open_label.data.trust import TrustStore
 from open_label.document import container
 from open_label.document.container import DocumentPackage
-from open_label.document.model import CsvSource, LabelDocument, Media, SqlSource, Variable
+from open_label.document.model import (
+    CsvSource,
+    LabelDocument,
+    Media,
+    SqlSource,
+    Variable,
+    new_document_id,
+)
 from open_label.editing.commands import History
+from open_label.printing.state import LabelState, StateError
 from open_label.text import embedding
 from open_label.text.fonts import default_library
 
@@ -34,7 +42,9 @@ class DocumentSession:
         self.data.refresh()
         self.history = History(package.document)
         self.left_out: list[embedding.Candidate] = []  # fonts not included at the last save
-        self.counter_floor: dict[str, int] = {}  # next values reached by printing (ADR-0026)
+        # Counters and print history: the state file of a saved label (ADR-0036)
+        self.state = LabelState(package.document, self.path, package.id_saved)
+        self.update_counters()
         embedding.register(package, default_library())
 
     @classmethod
@@ -90,21 +100,35 @@ class DocumentSession:
         # What saving changes before it writes. When the write fails, it is put back, so
         # the session still describes its old file (#190).
         document = self.document
+        counters = [v.counter for v in document.variables if v.counter is not None]
         before = (
             [(s, s.path, getattr(s, "absolute_path", None)) for s in document.sources],
             list(document.fonts),
             list(document.assets),
             dict(self.package.assets),
             self.left_out,
+            document.document_id,
+            [c.next for c in counters],
         )
+        # Save As always makes a new label: a new document ID and no history (ADR-0036).
+        save_as = self.path is not None and target != self.path
         try:
+            if save_as:
+                document.document_id = new_document_id()
+                for counter in counters:
+                    counter.next = None
+            else:
+                self.state.forget_legacy()
             if target.parent != old_dir:
                 for source in document.sources:
                     paths.rebase(source, old_dir, target.parent)
             self.left_out = embedding.update_package(self.package, default_library())
             container.save(self.package, target)
         except BaseException:
-            sources, document.fonts, document.assets, assets, self.left_out = before
+            sources, document.fonts, document.assets, assets, self.left_out, doc_id, nexts = before
+            document.document_id = doc_id
+            for counter, value in zip(counters, nexts, strict=True):
+                counter.next = value
             self.package.assets.clear()
             self.package.assets.update(assets)
             for source, path, absolute in sources:
@@ -114,40 +138,23 @@ class DocumentSession:
         self.history.mark_saved()
         self.path = target
         self.data.document_dir = target.parent
+        if save_as:
+            self.state.memory.clear()  # a new label starts at the start values
+        self.state.moved(target)
+        self.update_counters()
 
     def refresh(self) -> None:
         self.data.refresh()
+        self.update_counters()
 
-    def counters_printed(self, advanced: dict[str, int]) -> None:
-        """A job was accepted: move each counter's next value forward, here and in the
-        file on disk. Nothing else in the file changes, so other edits stay unsaved."""
-        for variable in self.document.variables:
-            if variable.counter is not None and variable.id in advanced:
-                value = max(variable.counter.next, advanced[variable.id])
-                variable.counter.next = value
-                self.counter_floor[variable.id] = value
-        if self.path is None or not self.path.exists():
-            return
-        stored = container.load(self.path)
-        changed = False
-        for variable in stored.document.variables:
-            if variable.counter is not None and variable.id in advanced:
-                value = max(variable.counter.next, advanced[variable.id])
-                changed = changed or value != variable.counter.next
-                variable.counter.next = value
-        if changed:
-            container.save(stored, self.path)
-
-    def keep_counters(self) -> list[tuple[str, int]]:
-        """Undo or an edit cannot move a next value below what printing reached. Return
-        (field name, next value) of each counter that was moved back up."""
-        kept = []
-        for variable in self.document.variables:
-            floor = self.counter_floor.get(variable.id)
-            if variable.counter is not None and floor is not None and variable.counter.next < floor:
-                variable.counter.next = floor
-                kept.append((variable.name, floor))
-        return kept
+    def update_counters(self) -> list[str]:
+        """Read the counters' next values again, for the editor's preview. Returns a
+        problem with the state file, if there is one."""
+        try:
+            self.data.counter_next = self.state.next_values()
+        except StateError as error:  # next_values reports most problems as start values
+            return [str(error)]
+        return []
 
     def csv_source(self, file: str | os.PathLike, name: str | None = None) -> CsvSource:
         """A source for a CSV file, with detected encoding and delimiter. The path is

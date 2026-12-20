@@ -44,6 +44,7 @@ from open_label.printing import jobs
 from open_label.printing.compose import safe_area
 from open_label.printing.profiles import Profile, ProfileError, ProfileStore, media_key
 from open_label.printing.settings import PrintSettings
+from open_label.printing.state import LabelState
 from open_label.properties import PropertiesPanel
 from open_label.render import images
 from open_label.render.scene import IMAGE_ROUTE, Scene, build_scene, canvas_data
@@ -422,32 +423,20 @@ class LabelView:
         if self.print_dialog:
             self.print_dialog.data_changed()
 
-    def counters_printed(
-        self, advanced: dict[str, int], session: DocumentSession | None = None
-    ) -> None:
-        """A job with counters was accepted: keep the new next values (ADR-0026). They
-        go to the session that submitted the job, also if another document is open now."""
-        target = session or self.session
-        try:
-            target.counters_printed(advanced)
-        except (OSError, ValueError) as error:
-            ui.notify(f"The counter cannot be stored in the file: {error}", type="warning")
-        if target is not self.session:
+    def counters_changed(self, state: LabelState) -> None:
+        """A job, a test print or a new history changed a label's state file. The editor
+        shows the new numbers if that label is still open (#189)."""
+        if state is not self.session.state:
             return
+        for problem in self.session.update_counters():
+            ui.notify(problem, type="warning")
         self.redraw()
         if self.properties is not None:
             self.properties.refresh()
-
-    def bind_counters(self) -> Callable[[dict[str, int]], None]:
-        """Where the counter advances of a job go: the session that submits it (#189)."""
-        return functools.partial(self.counters_printed, session=self.session)
+        if self.data_panel is not None:
+            self.data_panel.refresh()
 
     def history_changed(self) -> None:
-        for name, floor in self.session.keep_counters():
-            ui.notify(
-                f'The next number of "{name}" stays at {floor}: lower numbers were printed. '
-                "To print numbers again, set the first number in the print dialog."
-            )
         present = [i for i in self.selection if self.session.document.find(i) is not None]
         if present != self.selection:  # undo removed a selected element
             self.selection = present
@@ -1275,9 +1264,8 @@ class LabelView:
             self.print_settings,
             self.redraw,
             lambda record: self.session.data.values(record),
-            self.counters_printed,
-            lambda: self.session.path is not None,
-            bind_counters=self.bind_counters,
+            label_state=lambda: self.session.state,
+            counters_changed=self.counters_changed,
             save_defaults=self.save_print_defaults,
             reload_data=self.reload_print_data,
         )

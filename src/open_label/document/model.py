@@ -131,7 +131,10 @@ class Counter(Model):
     start: Annotated[int, Field(ge=0, le=MAX_COUNTER)] = 1
     step: Annotated[int, Field(ge=1, le=MAX_COUNTER)] = 1
     digits: Annotated[int, Field(ge=1, le=16)] = 1  # zero padded to this many digits
-    next: Annotated[int, Field(ge=0, le=MAX_COUNTER)] = 1  # the number of the next label
+    # Before ADR-0036 the label kept the number of the next label. A file that still has
+    # it: the value becomes a `next` event when the label's state file is made. It is
+    # left out at the next save after that.
+    next: Annotated[int, Field(ge=0, le=MAX_COUNTER)] | None = None
 
     def text(self, number: int) -> str:
         return str(number).zfill(self.digits)

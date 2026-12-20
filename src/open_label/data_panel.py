@@ -8,6 +8,7 @@ from typing import Any
 
 from nicegui import ui
 
+from open_label import theme
 from open_label.data import sql_source
 from open_label.data.csv_source import SourceUnavailable
 from open_label.data.dataset import ONE_SOURCE
@@ -33,6 +34,7 @@ from open_label.editing.commands import (
     variable_uses,
 )
 from open_label.form_editor import FormEditor
+from open_label.printing.state import StateError
 from open_label.properties import BoundFields
 from open_label.session import DocumentSession
 
@@ -317,8 +319,8 @@ class DataPanel(BoundFields):
                     for setting, label in (("start", "Start"), ("step", "Step")):
                         self._counter_number(index, variable.id, setting, label)
                 with ui.row().classes("w-full no-wrap gap-2"):
-                    for setting, label in (("digits", "Digits"), ("next", "Next number")):
-                        self._counter_number(index, variable.id, setting, label)
+                    self._counter_number(index, variable.id, "digits", "Digits")
+                    self._next_number(index, variable.id)
 
     def _clock_date_field(self, index: int, variable_id: str) -> None:
         def get() -> str:
@@ -422,13 +424,40 @@ class DataPanel(BoundFields):
             counter = self._variable(variable_id).counter
             assert counter is not None
             changed = {**counter.model_dump(), setting: int(value)}
-            if setting == "start" and counter.next == counter.start:
-                changed["next"] = int(value)  # nothing printed yet: start from the new start
             return SetVariable.build(
                 self.document(), variable_id, "Change counter", counter=changed
             )
 
         self._field(widget, get, make)
+
+    def _next_number(self, index: int, variable_id: str) -> None:
+        """The next number is not part of the label: it is a `next` event in the label's
+        state file (ADR-0036), written when the field loses focus. It is not undone."""
+        widget = ui.number("Next number", step=1, min=0, format="%d").props("dense")
+        widget.classes("flex-1 min-w-0").mark(f"field-{index}-next")
+        theme.style_control(widget)
+
+        def get() -> int | None:
+            return self.session().state.next_values().get(variable_id)
+
+        def commit() -> None:
+            value = widget.value
+            if value in (None, "") or int(value) == get():
+                return
+            session = self.session()
+            try:
+                session.state.set_next(variable_id, int(value))
+            except StateError as error:
+                ui.notify(f"The next number cannot be stored: {error}", type="negative")
+                widget.value = get()
+                return
+            session.update_counters()
+            widget.value = get()  # never below numbers printed before
+            self.source_read()  # the editor shows the new number
+
+        widget.on("blur", commit)
+        widget.on("keydown.enter", commit)
+        self._fields.append((widget, get))
 
     # ---- actions
 

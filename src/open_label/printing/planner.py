@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from enum import Enum
@@ -40,6 +40,7 @@ from open_label.printing.compose import ComposeError, JobSlots, imposed, used_sl
 from open_label.printing.jobs import JobResult
 from open_label.printing.profiles import Profile
 from open_label.printing.selection import RecordId, Snapshot
+from open_label.printing.state import LabelState
 from open_label.render.scene import Scene
 from open_label.text.fonts import FontLibrary
 
@@ -187,9 +188,11 @@ class Job:
     counted: bool  # the label has counters and no data source: "numbers" applies
     failures: list[BarcodeFailure]
     snapshot: Snapshot | None = None
+    state: LabelState | None = None  # the label's counters and history (ADR-0036)
     fonts: FontLibrary | None = None  # with fonts, text that does not fit is a warning
     fits: TextFitCache = field(default_factory=dict, repr=False)  # can outlive the job
     _plans: list[RecordPlan] | None = field(default=None, repr=False)
+    _next: dict[str, int] | None = field(default=None, repr=False)
 
     def quantity_field(self) -> Variable | None:
         settings = self.document.print
@@ -333,20 +336,30 @@ class Job:
         }
         for variable in used_counters(self.document):
             counter = variable.counter
-            number = self.choices.first.get(variable.id, counter.next) + position * counter.step
+            number = self.first_numbers()[variable.id] + position * counter.step
             values[variable.id] = Value(counter.text(number))
         return values
 
-    def counter_advances(self) -> dict[str, int]:
-        """Each counter's next value after the job: past its numbers, never lower than
-        before (ADR-0026)."""
+    def first_numbers(self) -> dict[str, int]:
+        """The first number of each counter in the job: the user's choice, or the next
+        value from the label's state, read once per job."""
+        if self._next is None:
+            state = self.state if self.state is not None else LabelState(self.document)
+            self._next = state.next_values()
+        return {
+            v.id: self.choices.first.get(v.id, self._next.get(v.id, v.counter.start))
+            for v in used_counters(self.document)
+        }
+
+    def counter_counts(self) -> dict[str, int]:
+        """How many numbers of each counter the job uses: one per printed record."""
         count = len(self.printed_records())
-        advanced = {}
-        for variable in used_counters(self.document):
-            counter = variable.counter
-            last_next = self.choices.first.get(variable.id, counter.next) + count * counter.step
-            advanced[variable.id] = max(counter.next, last_next)
-        return advanced
+        return {v.id: count for v in used_counters(self.document)}
+
+    def with_first(self, first: Mapping[str, int]) -> Job:
+        """The same job with these first numbers, for example those of its reservation."""
+        choices = replace(self.choices, first={**self.choices.first, **first})
+        return replace(self, choices=choices)
 
     def scenes(self, scene_for: SceneFor, dpi: float) -> list[Scene]:
         """One scene per printed label, in order, all with the same print time."""
@@ -372,8 +385,9 @@ class Job:
         problems += [f.problem for f in self.failures]
         problems += self._quantity_problems()
         problems += self._text_problems()
+        used = (self.state if self.state is not None else LabelState(self.document)).used
         problems += reprinted_problems(
-            self.document, self.choices.first, len(self.printed_records())
+            self.document, self.first_numbers(), len(self.printed_records()), used
         )
         return problems
 
@@ -469,11 +483,12 @@ def plan(
     choices: Choices,
     fonts: FontLibrary | None = None,
     fits: TextFitCache | None = None,
+    state: LabelState | None = None,
 ) -> Job:
     """Make a job. A label with counters and no data source prints `choices.numbers`.
     `fits` keeps text measurements between jobs, for example the refreshes of a dialog."""
     snapshot = Snapshot(document, record_count, values_for)
-    return plan_snapshot(document, snapshot, choices, fonts, fits)
+    return plan_snapshot(document, snapshot, choices, fonts, fits, state)
 
 
 def plan_snapshot(
@@ -482,13 +497,14 @@ def plan_snapshot(
     choices: Choices,
     fonts: FontLibrary | None = None,
     fits: TextFitCache | None = None,
+    state: LabelState | None = None,
 ) -> Job:
     """Make a job from one data snapshot. `choices.records` are the selected records, for
     example from `selection.selected`. With `fonts`, text that does not fit its box is a
     warning of the records that print (#239)."""
     counted = bool(used_counters(document)) and not snapshot.driven
     failures = barcode_failures(document, snapshot.values, choices.records)
-    job = Job(document, choices, counted, failures, snapshot, fonts)
+    job = Job(document, choices, counted, failures, snapshot, state, fonts)
     if fits is not None:
         job.fits = fits
     return job

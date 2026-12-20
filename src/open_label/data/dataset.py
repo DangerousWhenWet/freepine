@@ -68,6 +68,9 @@ class DataSet:
     # True: server queries are only marked `pending`; the caller runs `read_server` off
     # the UI thread
     background: bool = False
+    # Each counter's next number, from the label's state file (ADR-0036); the start value
+    # when it is missing
+    counter_next: dict[str, int] = field(default_factory=dict)
 
     def refresh(self) -> None:
         """Read every source again. A source that fails gets a problem, not an exception."""
@@ -169,7 +172,8 @@ class DataSet:
                 continue
             if variable.counter is not None:  # the number record `record` would get
                 counter = variable.counter
-                result[variable.id] = Value(counter.text(counter.next + record * counter.step))
+                first = self.counter_next.get(variable.id, max(counter.start, counter.next or 0))
+                result[variable.id] = Value(counter.text(first + record * counter.step))
                 continue
             shown = variable.format  # applied to live, fixed and stand-in values
             if variable.source is None:
