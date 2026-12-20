@@ -353,6 +353,21 @@ function press(key, options = {}, target = document.body) {
 const pause = (ms = 300) => new Promise((r) => setTimeout(r, ms));
 """
 
+# Wait for a state instead of a fixed time (#277): true once test() holds in two polls
+# 50 ms apart, false after 3 s. A state that never comes still fails the test.
+SETTLE = """
+const settled = async (test) => {
+  const start = Date.now();
+  let seen = 0;
+  while (Date.now() - start < 3000) {
+    seen = test() ? seen + 1 : 0;
+    if (seen >= 2) return true;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return false;
+};
+"""
+
 
 def test_keyboard_shortcuts(serve, example, run_steps):
     results = run_steps(
@@ -455,40 +470,40 @@ def test_right_click_selects_and_brackets_restack(serve, example, run_steps):
 
 
 def test_inspector_in_narrow_windows(serve, example, run_steps):
-    url = serve(example)
-    for width in (960, 1023, 1024):
-        (result,) = run_steps(
-            url,
-            [
-                KEYS
-                + """
-                canvas.select(["part-number-text"]);
-                await pause();
-                const button = [...document.querySelectorAll("button")]
-                    .find(b => b.innerText.includes("Inspector"));
-                const visible = () => document.querySelector("aside").getBoundingClientRect().x
-                    < innerWidth;
-                const initial = visible();
-                button.click();
-                await pause(500);
-                const closed = !visible() && document.activeElement === button;
-                const key = press("F4");
-                await pause(500);
-                const focused = document.activeElement.innerText;
-                const tabs = document.querySelectorAll("aside .q-tab");
-                tabs[1].click();
-                await pause();
-                const data = document.querySelector("aside").innerText.includes("Sources");
-                press("F4");
-                await pause(500);
-                button.click();
-                await pause(500);
-                return [innerWidth, initial, closed, key, focused, data, visible(),
-                        document.activeElement.innerText, canvas.selectedIds()];
-                """
-            ],
-            width=width,
-        )
+    body = (
+        KEYS
+        + SETTLE
+        + """
+        const visible = () => document.querySelector("aside").getBoundingClientRect().x
+            < innerWidth;
+        canvas.select(["part-number-text"]);
+        await pause();
+        const button = [...document.querySelectorAll("button")]
+            .find(b => b.innerText.includes("Inspector"));
+        const initial = visible();
+        button.click();
+        const closed = await settled(() => !visible() && document.activeElement === button);
+        const key = press("F4");
+        await settled(() => visible() && document.activeElement.innerText === "Properties");
+        const focused = document.activeElement.innerText;
+        const tabs = document.querySelectorAll("aside .q-tab");
+        tabs[1].click();
+        await settled(() => document.querySelector("aside").innerText.includes("Sources"));
+        const data = document.querySelector("aside").innerText.includes("Sources");
+        press("F4");
+        await settled(() => !visible());
+        button.click();
+        await settled(() => visible() && document.activeElement.innerText === "Data");
+        return [innerWidth, initial, closed, key, focused, data, visible(),
+                document.activeElement.innerText, canvas.selectedIds()];
+        """
+    )
+    widths = (960, 1023, 1024)
+    steps = [body]
+    for width in widths[1:]:
+        steps += [{"width": width}, body]  # one browser, a new page for each width
+    results = run_steps(serve(example), steps, width=widths[0])
+    for width, result in zip(widths, results, strict=True):
         assert result == [
             width,
             True,
@@ -654,39 +669,40 @@ def test_multi_selection_snaps_as_one(serve, example, run_steps):
 
 
 def test_tool_rail_workspace(serve, example, run_steps):
-    url = serve(example)
-    for width in (960, 1366):
-        (result,) = run_steps(
-            url,
-            [
-                KEYS
-                + """
+    body = (
+        KEYS
+        + SETTLE
+        + """
             const find = selector => document.querySelector(selector);
             const click = name => find('button[aria-label="' + name + '"]').click();
             const overflow = () => ['.ol-top','.ol-tools','.ol-foot','.ol-rail']
                 .some(s => find(s).scrollWidth > find(s).clientWidth);
+            const pressed = name =>
+                find('[aria-label="' + name + '"]').getAttribute('aria-pressed');
             canvas.select(["part-number-text"]);
-            await pause();
+            await settled(() => pressed('Add text') === 'true');
             const rail = find('.ol-rail');
             const size = [rail.offsetWidth,canvas.stage.width(),innerHeight-canvas.stage.height()];
-            const text = [overflow(),find('[aria-label="Add text"]').getAttribute('aria-pressed')];
+            const text = [overflow(),pressed('Add text')];
             click('Toggle workspace grid');
-            await pause();
+            await settled(() => canvas.$el.classList.contains('ol-grid'));
             const grid = canvas.$el.classList.contains('ol-grid');
+            const tab = () => find('aside .q-tab[aria-selected=true]').innerText.trim();
             click("Show data");
-            await pause();
-            const data = find('aside .q-tab[aria-selected=true]').innerText.trim();
+            await settled(() => tab() === 'Data');
+            const data = tab();
             canvas.select(["part-number-qr"]);
-            await pause();
-            const qr = [overflow(),find('[aria-label="Add barcode"]').getAttribute('aria-pressed')];
+            await settled(() => pressed('Add barcode') === 'true');
+            const qr = [overflow(),pressed('Add barcode')];
             click('Next record');
-            await pause();
+            await settled(() => find('.ol-foot').innerText.includes("2 / 4"));
             return [size,text,grid,data,qr,find('.ol-foot').innerText.includes("2 / 4"),
                     canvas.selectedIds(),getComputedStyle(find('.ol-top')).backgroundColor];
         """
-            ],
-            width=width,
-        )
+    )
+    widths = (960, 1366)  # one browser, a new page for each width (#277)
+    results = run_steps(serve(example), [body, {"width": widths[1]}, body], width=widths[0])
+    for width, result in zip(widths, results, strict=True):
         assert result == [
             [54, width - 354, 109],
             [False, "true"],

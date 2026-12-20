@@ -110,7 +110,7 @@ def example(tmp_path) -> Path:
 
 @pytest.fixture
 def run_steps():
-    def run(url: str, steps: list[str], *, width: int = 1280) -> list:
+    def run(url: str, steps: list[str | dict], *, width: int = 1280) -> list:
         env = {**_clean_env(), "QT_QPA_PLATFORM": "offscreen"}
         env["QTWEBENGINE_CHROMIUM_FLAGS"] = "--disable-gpu"
         result = subprocess.run(
@@ -131,11 +131,17 @@ def run_steps():
     return run
 
 
+# Workers for the Qt browser tests. Concurrent WebEngine processes can delay pointer
+# events and timers on a busy runner (#255): with one group, the browser tests took
+# most of the CI pytest time. The CI VM has 6 vCPUs now; two groups are safe (#277).
+BROWSER_GROUPS = 2
+
+
 def pytest_collection_modifyitems(items):
-    """Run the Qt browser tests on one worker. Concurrent WebEngine processes
-    can delay pointer events and timers on busy runners (#255)."""
+    """Deal the browser tests to BROWSER_GROUPS xdist groups in turn. Neighbouring tests
+    in a file are often alike in cost, so taking turns keeps the groups even. The order
+    of collection is the same on every worker."""
     here = Path(__file__).parent
-    for item in items:
-        path = Path(item.fspath)
-        if here in path.parents:
-            item.add_marker(pytest.mark.xdist_group("browser"))
+    browser = [item for item in items if here in Path(item.fspath).parents]
+    for number, item in enumerate(browser):
+        item.add_marker(pytest.mark.xdist_group(f"browser-{number % BROWSER_GROUPS}"))
