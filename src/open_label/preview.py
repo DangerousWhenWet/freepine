@@ -8,6 +8,7 @@ from pathlib import Path
 
 from nicegui import app, ui
 
+from open_label.dialogs import Frame
 from open_label.render.scene import Scene
 from open_label.render.skia_output import to_pdf, to_png
 from open_label.text.fonts import FontLibrary
@@ -42,40 +43,58 @@ class PreviewDialog:
         self.smooth = False
         self.all_records = False
 
-        with ui.dialog() as self.dialog, ui.card().classes("min-w-[820px]").mark("preview"):
-            with ui.row().classes("w-full items-center"):
-                ui.label("Preview").classes("text-lg font-medium")
-                ui.space()
-                ui.button(icon="close", on_click=self.dialog.close).props("flat round dense")
-            with ui.row().classes("items-center gap-4"):
+        self.record = 0
+        with ui.dialog() as self.dialog:
+            frame = Frame("Preview", 980, "preview", self.dialog.close)
+        with frame.body, ui.element("div").classes("ol-split ol-preview"):
+            with ui.column():
+                with ui.element("div").classes("ol-proof"):
+                    self.image = (
+                        ui.element("img")
+                        .style("image-rendering:pixelated")
+                        .props('alt="Label proof"')
+                        .mark("preview-image")
+                    )
+                with ui.row().classes("w-full items-center gap-1"):
+                    self.previous = (
+                        ui.button(icon="chevron_left", on_click=lambda: self._move(-1))
+                        .props('flat dense aria-label="Previous record"')
+                        .mark("preview-previous")
+                    )
+                    self.caption = ui.label().classes("flex-1 text-center").mark("preview-caption")
+                    self.next = (
+                        ui.button(icon="chevron_right", on_click=lambda: self._move(1))
+                        .props('flat dense aria-label="Next record"')
+                        .mark("preview-next")
+                    )
+            with ui.column():
                 ui.select(
                     {r: f"{r} dpi" for r in RESOLUTIONS},
                     value=self.dpi,
                     label="Printer resolution",
                     on_change=lambda e: self._set(dpi=e.value),
-                ).classes("w-40").mark("preview-resolution")
+                ).props("outlined dense").classes("w-full").mark("preview-resolution")
                 ui.checkbox(
                     "Smooth edges", value=False, on_change=lambda e: self._set(smooth=e.value)
-                ).mark("preview-smooth")
-            with ui.element("div").classes("w-full bg-grey-3 p-4 flex justify-center"):
-                self.image = (
-                    ui.element("img")
-                    .style("image-rendering: pixelated; background: white")
-                    .mark("preview-image")
-                )
-            self.caption = ui.label().classes("text-sm text-grey-8").mark("preview-caption")
-            with ui.row().classes("w-full items-center"):
+                ).props("dense").mark("preview-smooth")
+                ui.separator()
+                ui.label("Save PDF").classes("font-medium")
                 ui.radio(
                     {False: "This record", True: "All records"},
                     value=False,
                     on_change=lambda e: setattr(self, "all_records", e.value),
-                ).props("inline").mark("pdf-records")
-                ui.space()
-                ui.button("Save PDF", icon="picture_as_pdf", on_click=self.save_pdf).mark(
-                    "save-pdf"
-                )
+                ).props("dense").mark("pdf-records")
+        with frame.actions:
+            ui.space()
+            ui.button("Close", on_click=self.dialog.close).props("flat")
+            ui.button("Save PDF", icon="picture_as_pdf", on_click=self.save_pdf).mark("save-pdf")
+
+    def _move(self, delta: int) -> None:
+        self.record = max(0, min(self.record + delta, self.record_count() - 1))
+        self.refresh()
 
     def open(self) -> None:
+        self.record = self.current_record()
         self.refresh()
         self.dialog.open()
 
@@ -85,7 +104,7 @@ class PreviewDialog:
         self.refresh()
 
     def refresh(self) -> None:
-        scene = self.scene_for(self.current_record(), self.dpi)
+        scene = self.scene_for(self.record, self.dpi)
         png = to_png(scene, self.fonts, self.dpi, antialias=self.smooth)
         dots_w = round(scene.width * self.dpi / 25.4)
         dots_h = round(scene.height * self.dpi / 25.4)
@@ -94,7 +113,9 @@ class PreviewDialog:
         self.image.props(f'src="data:image/png;base64,{base64.b64encode(png).decode()}"')
         self.image.style(f"width: {width}px")
         count = self.record_count()
-        record = f"record {self.current_record() + 1} of {count}" if count else "no data"
+        self.previous.set_enabled(self.record > 0)
+        self.next.set_enabled(self.record + 1 < count)
+        record = f"record {self.record + 1} of {count}" if count else "no data"
         self.caption.text = (
             f"{scene.width:g} x {scene.height:g} mm, {dots_w} x {dots_h} dots at "
             f"{self.dpi} dpi, {record}"
@@ -102,7 +123,7 @@ class PreviewDialog:
 
     def pdf(self) -> bytes:
         count = self.record_count()
-        records = range(count) if self.all_records and count else [self.current_record()]
+        records = range(count) if self.all_records and count else [self.record]
         return to_pdf([self.scene_for(r, self.dpi) for r in records], self.fonts)
 
     async def save_pdf(self) -> None:

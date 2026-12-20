@@ -1,5 +1,6 @@
 """Issue #133, ADR-0028: the SQL editor with Test."""
 
+import asyncio
 import sqlite3
 
 import pytest
@@ -79,10 +80,20 @@ async def test_write_test_and_add_a_query(blank, db):
         widget(user, "sql-param-lot").value = "A"
         user.find(marker="sql-test").click()
         await user.should_see(marker="sql-summary")
-        assert widget(user, "sql-summary").text == "25 rows, columns: pn, lot"
+        assert widget(user, "sql-summary").text == "✓ 25 rows returned"
+        user.find(marker="sql-toggle").click()
         preview = widget(user, "sql-preview")
         assert len(preview.rows) == 20 and preview.rows[0]["c0"] == "PN-0001"
-        await user.should_see("The first 20 rows.")
+        user.find(marker="sql-next").click()
+        assert len(preview.rows) == 5 and preview.rows[0]["c0"] == "PN-0041"
+        user.find(marker="sql-prev").click()
+        assert len(preview.rows) == 20
+        user.find(marker="sql-toggle").click()
+        widget(user, "sql-param-lot").value = "unused"
+        await user.should_not_see(marker="sql-summary")
+        user.find(marker="sql-test").click()
+        await user.should_see("0 rows returned")
+        widget(user, "sql-param-lot").value = "A"
         assert session.document.sources == []  # Test does not change the label
 
         user.find(marker="sql-save").click()
@@ -136,3 +147,29 @@ async def test_errors_are_shown_in_the_dialog(blank, db):
         user.find(marker="sql-cancel").click()
         await user.should_not_see(marker="sql-dialog")
         assert app._current_session().document.sources == []
+
+
+async def test_edit_during_test_ignores_late_result(blank, db, monkeypatch):
+    async with user_simulation(root=app.root) as user:
+        await open_editor(user)
+        widget(user, "sql-path").value = str(db)
+        query = widget(user, "sql-query")
+        query.value = "SELECT pn FROM parts"
+        started = asyncio.Event()
+        finish = asyncio.Event()
+        done = asyncio.Event()
+
+        async def delayed(job, *args):
+            started.set()
+            await finish.wait()
+            result = job(*args)
+            done.set()
+            return result
+
+        monkeypatch.setattr("open_label.sql_dialog.run.io_bound", delayed)
+        user.find(marker="sql-test").click()
+        await asyncio.wait_for(started.wait(), 3)
+        query.value = "SELECT lot FROM parts"
+        finish.set()
+        await asyncio.wait_for(done.wait(), 3)
+        await user.should_not_see(marker="sql-summary")

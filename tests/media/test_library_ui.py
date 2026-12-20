@@ -39,10 +39,13 @@ async def test_new_label_with_media_from_the_library():
         user.find(marker="new").click()
         await user.should_see(marker="new-dialog")
         assert widget(user, "new-media").value == "builtin:brother-dk-11209"
+        user.find(marker="new-tape").click()
         widget(user, "new-media").value = "builtin:tape-24"
         assert widget(user, "new-description").text == "24 mm tape, labels 50 mm long"
+        widget(user, "new-length").value = 75
         user.find(marker="new-create").click()
         await until(lambda: media().kind == "tape")
+        assert media().width == 75
         assert (media().kind, media().height, media().library_id) == ("tape", 24, "builtin:tape-24")
         assert widget(user, "media-library").value == "builtin:tape-24"
 

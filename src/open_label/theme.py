@@ -254,3 +254,83 @@ WORKSPACE = """
 .ol-quick .q-select .q-field__native > input { width: 1px; }
 .ol-quick .q-select .q-field__native > input:focus { width: auto; }
 """
+
+
+DIALOGS = """
+.q-card.ol-dialog {
+    --q-primary: var(--ol-accent);
+    background: var(--ol-paper);
+    color: var(--ol-ink);
+    font-size: var(--ol-font);
+    max-width: calc(100vw - 48px) !important;
+    max-height: calc(100dvh - 48px) !important;
+    display: flex;
+    flex-flow: column nowrap;
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+}
+.ol-dialog .ol-title, .ol-dialog .ol-actions {
+    width: 100%;
+    flex: none;
+    align-items: center;
+    padding: 10px 16px;
+    gap: var(--ol-inset);
+}
+.ol-dialog .ol-title {
+    background: var(--ol-ink);
+    color: var(--ol-paper);
+    font-size: var(--ol-heading);
+    font-weight: 500;
+    padding-block: 6px;
+    min-height: 44px;
+}
+.ol-dialog .ol-actions {
+    border-top: 1px solid var(--ol-line);
+    background: var(--ol-subtle);
+}
+.ol-dialog .ol-body {
+    width: 100%;
+    min-height: 0;
+    overflow: auto;
+    padding: 16px;
+    gap: 12px;
+    overflow-wrap: anywhere;
+}
+.ol-dialog .q-btn {
+    text-transform: none;
+    font-size: var(--ol-font);
+    min-height: var(--ol-field-height);
+}
+.ol-dialog .q-field { min-width: 0; font-size: var(--ol-font); }
+.ol-dialog :focus-visible { outline: 2px solid var(--ol-focus); outline-offset: 2px; }
+.ol-dialog .ol-split {
+    width: 100%;
+    display: grid;
+    gap: 16px;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+}
+.ol-dialog .ol-split > * { min-width: 0; gap: 10px; }
+.ol-dialog .ol-proof {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: var(--ol-subtle);
+    border: 1px solid var(--ol-line);
+    border-radius: var(--ol-radius);
+    padding: 16px;
+    width: 100%;
+    min-height: 150px;
+    flex: 1;
+}
+.ol-dialog .ol-proof img { max-width: 100%; max-height: 38vh; object-fit: contain; }
+.ol-dialog .ol-preview { grid-template-columns: minmax(0,1fr) 180px; }
+@media (max-width: 700px) {
+    .ol-dialog .ol-split { grid-template-columns: minmax(0,1fr); }
+}
+.ol-results .q-table__middle { max-height: 42vh; overflow: auto; }
+.ol-results thead th { position: sticky; top: 0; background: var(--ol-subtle); z-index: 1; }
+.ol-stock { max-height: 38vh; overflow: auto; }
+.ol-stock .q-radio { width: 100%; padding: 7px; }
+.ol-stock .q-radio[aria-checked=true] { background: var(--ol-subtle); color: var(--ol-accent); }
+"""

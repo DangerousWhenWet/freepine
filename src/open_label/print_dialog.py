@@ -13,6 +13,7 @@ from nicegui import run, ui
 
 from open_label.calibration_dialog import CalibrationDialog
 from open_label.data.dataset import Value
+from open_label.dialogs import Frame
 from open_label.document.model import LabelDocument, Media
 from open_label.media.library import describe
 from open_label.printing import planner
@@ -174,84 +175,95 @@ class PrintDialog:
         self.profile_changed = profile_changed
         self.calibration = CalibrationDialog(backend, fonts, self._calibrated)
 
-        with ui.dialog() as self.dialog, ui.card().classes("min-w-[620px]").mark("print"):
-            with ui.row().classes("w-full items-center"):
-                ui.label("Print").classes("text-lg font-medium")
-                ui.space()
-                ui.button(icon="close", on_click=self.dialog.close).props("flat round dense")
-            with ui.row().classes("w-full items-center no-wrap gap-2"):
-                self.printer = (
-                    ui.select({}, label="Printer", on_change=lambda e: self._choose(e.value))
-                    .classes("flex-1")
-                    .mark("print-printer")
+        with ui.dialog() as self.dialog:
+            frame = Frame("Print", 840, "print", self.dialog.close)
+        with frame.body:
+            with ui.element("div").classes("ol-split"):
+                with ui.column():
+                    ui.label("Job summary").classes("font-medium")
+                    with ui.row().classes("w-full items-center no-wrap gap-2"):
+                        self.printer = (
+                            ui.select(
+                                {}, label="Printer", on_change=lambda e: self._choose(e.value)
+                            )
+                            .props("dense outlined")
+                            .classes("flex-1")
+                            .mark("print-printer")
+                        )
+                        ui.button(icon="refresh", on_click=self.reload).props(
+                            "flat round dense"
+                        ).tooltip("Look for printers again").mark("print-reload")
+                    self.media = ui.label().classes("text-sm").mark("print-media")
+                    with ui.row().classes("w-full items-center gap-4"):
+                        self.records = (
+                            ui.radio(
+                                {False: "This record", True: "All records"},
+                                value=False,
+                                on_change=self._changed,
+                            )
+                            .props("inline dense")
+                            .mark("print-records")
+                        )
+                        ui.space()
+                        self.start = (
+                            ui.number("Start at slot", value=1, min=1, step=1, format="%d")
+                            .props("dense outlined")
+                            .classes("w-28")
+                            .mark("print-start")
+                        )
+                        self.start.on("blur", self._changed)
+                        self.start.on_value_change(self._changed)
+                        self.copies = (
+                            ui.number("Copies", value=1, min=1, max=MAX_COPIES, step=1, format="%d")
+                            .props("dense outlined")
+                            .classes("w-24")
+                            .mark("print-copies")
+                        )
+                        self.copies.on_value_change(self._changed)
+                    with (
+                        ui.row().classes("w-full items-center gap-4").mark("print-counters") as row
+                    ):
+                        self.counter_row = row
+                        self.numbers = (
+                            ui.number(
+                                "Numbers", value=1, min=1, max=MAX_COPIES, step=1, format="%d"
+                            )
+                            .props("dense outlined")
+                            .classes("w-24")
+                            .tooltip("How many numbers to print")
+                            .mark("print-numbers")
+                        )
+                        self.numbers.on_value_change(self._changed)
+                        self.first_fields = ui.row().classes("items-center gap-4")
+                        self.counter_note = (
+                            ui.label().classes("text-xs text-grey-8").mark("print-counter-note")
+                        )
+                with ui.column():
+                    with ui.element("div").classes("ol-proof"):
+                        self.image = (
+                            ui.element("img").props('alt="Print proof"').mark("print-image")
+                        )
+                    self.caption = ui.label().classes("text-xs text-grey-8").mark("print-caption")
+            with ui.row().classes("w-full items-center no-wrap"):
+                self.problem_list = (
+                    ui.column().classes("flex-1 min-w-0 gap-1").mark("print-problems")
                 )
-                ui.button(icon="refresh", on_click=self.reload).props("flat round dense").tooltip(
-                    "Look for printers again"
-                ).mark("print-reload")
                 self.calibrate = (
                     ui.button("Calibrate", icon="straighten", on_click=self._open_calibration)
                     .props("flat dense no-caps")
                     .tooltip("Measure the printable area and offset of this printer")
                     .mark("print-calibrate")
                 )
-            self.media = ui.label().classes("text-sm").mark("print-media")
-            with ui.row().classes("w-full items-center gap-4"):
-                self.records = (
-                    ui.radio(
-                        {False: "This record", True: "All records"},
-                        value=False,
-                        on_change=self._changed,
-                    )
-                    .props("inline")
-                    .mark("print-records")
-                )
-                ui.space()
-                self.start = (
-                    ui.number("Start at slot", value=1, min=1, step=1, format="%d")
-                    .props("dense")
-                    .classes("w-28")
-                    .mark("print-start")
-                )
-                self.start.on("blur", self._changed)
-                self.start.on_value_change(self._changed)
-                self.copies = (
-                    ui.number("Copies", value=1, min=1, max=MAX_COPIES, step=1, format="%d")
-                    .props("dense")
-                    .classes("w-24")
-                    .mark("print-copies")
-                )
-                self.copies.on_value_change(self._changed)
-            with ui.row().classes("w-full items-center gap-4").mark("print-counters") as row:
-                self.counter_row = row
-                self.numbers = (
-                    ui.number("Numbers", value=1, min=1, max=MAX_COPIES, step=1, format="%d")
-                    .props("dense")
-                    .classes("w-24")
-                    .tooltip("How many numbers to print")
-                    .mark("print-numbers")
-                )
-                self.numbers.on_value_change(self._changed)
-                self.first_fields = ui.row().classes("items-center gap-4")
-                self.counter_note = (
-                    ui.label().classes("text-xs text-grey-8").mark("print-counter-note")
-                )
-            with ui.element("div").classes("w-full bg-grey-3 p-4 flex justify-center"):
-                self.image = ui.element("img").style("background: white").mark("print-image")
-            with ui.row().classes("w-full items-center"):
-                self.caption = ui.label().classes("text-xs text-grey-8").mark("print-caption")
-                ui.space()
-                self.summary = ui.label().classes("text-sm").mark("print-summary")
-            self.problem_list = ui.column().classes("w-full gap-1").mark("print-problems")
-            with ui.row().classes("w-full items-center"):
-                ui.space()
-                ui.button("Cancel", on_click=self.dialog.close).props("flat").mark("print-cancel")
-                self.test = (
-                    ui.button("Test print", on_click=self.test_print)
-                    .props("outline")
-                    .tooltip("One label of the current record")
-                    .mark("print-test")
-                )
-                self.send = ui.button("Print", icon="print", on_click=self.print).mark("print-send")
+        with frame.actions:
+            self.summary = ui.label().classes("flex-1 min-w-0 font-medium").mark("print-summary")
+            ui.button("Cancel", on_click=self.dialog.close).props("flat").mark("print-cancel")
+            self.test = (
+                ui.button("Test print", on_click=self.test_print)
+                .props("outline")
+                .tooltip("One label of the current record")
+                .mark("print-test")
+            )
+            self.send = ui.button("Print", icon="print", on_click=self.print).mark("print-send")
 
     # ------------------------------------------------------------ state
 

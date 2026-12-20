@@ -10,6 +10,7 @@ from typing import Literal
 
 from nicegui import app, ui
 
+from open_label.dialogs import Frame
 from open_label.document import container
 from open_label.document.container import EXTENSION
 from open_label.document.serialize import DocumentError
@@ -163,16 +164,19 @@ def make_files() -> DocumentFiles:
 
 async def ask_to_save(name: str) -> Literal["save", "discard", "cancel"]:
     """Ask what to do with unsaved changes."""
-    with ui.dialog() as dialog, ui.card().mark("unsaved-dialog"):
+    with ui.dialog() as dialog:
+        frame = Frame("Unsaved changes", 510, "unsaved-dialog")
+    with frame.body:
         ui.label(f"Save the changes to {name}?").classes("text-base")
         ui.label("Your changes are lost if you do not save them.").classes("text-grey-8")
-        with ui.row().classes("w-full justify-end"):
-            ui.button("Cancel", on_click=lambda: dialog.submit("cancel")).props("flat").mark(
-                "unsaved-cancel"
-            )
+        with frame.actions:
             ui.button("Don't save", on_click=lambda: dialog.submit("discard")).props(
                 "flat color=negative"
             ).mark("unsaved-discard")
+            ui.space()
+            ui.button("Cancel", on_click=lambda: dialog.submit("cancel")).props("flat").mark(
+                "unsaved-cancel"
+            )
             ui.button("Save", on_click=lambda: dialog.submit("save")).mark("unsaved-save")
     answer = await dialog
     dialog.delete()

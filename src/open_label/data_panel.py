@@ -11,6 +11,7 @@ from nicegui import ui
 from open_label.data import sql_source
 from open_label.data.csv_source import SourceUnavailable
 from open_label.data.dataset import ONE_SOURCE
+from open_label.dialogs import Frame
 from open_label.document.model import (
     Counter,
     DateFormat,
@@ -450,16 +451,19 @@ class DataPanel(BoundFields):
                 else (f"Its field {names} is removed too")
             )
             detail += ", also from the text and barcodes that use them." if used else "."
-            with ui.dialog() as dialog, ui.card().mark("remove-source-dialog"):
+            with ui.dialog() as dialog:
+                frame = Frame("Remove source", 510, "remove-source-dialog")
+            with frame.body:
                 ui.label(f'Remove the source "{source.name}"?').classes("text-base")
                 ui.label(detail).classes("text-grey-8")
-                with ui.row().classes("w-full justify-end"):
-                    ui.button("Cancel", on_click=lambda: dialog.submit(False)).props("flat").mark(
-                        "remove-source-cancel"
-                    )
+                with frame.actions:
                     ui.button("Remove", on_click=lambda: dialog.submit(True)).props(
                         "color=negative"
                     ).mark("remove-source-confirm")
+                    ui.space()
+                    ui.button("Cancel", on_click=lambda: dialog.submit(False)).props("flat").mark(
+                        "remove-source-cancel"
+                    )
             confirmed = await dialog
             dialog.delete()  # a closed dialog stays on the page otherwise
             if not confirmed:

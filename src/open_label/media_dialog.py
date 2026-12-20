@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 
 from nicegui import ui
 
+from open_label.dialogs import Frame
 from open_label.document.model import Media
 from open_label.media.library import Entry, LibraryError, MediaLibrary, describe, use_entry
 
@@ -43,44 +44,123 @@ class NewDialog:
     ) -> None:
         self.library = library
         self.create = create
-        with ui.dialog() as self.dialog, ui.card().classes("min-w-[520px]").mark("new-dialog"):
-            ui.label("New label").classes("text-lg font-medium")
-            with ui.row().classes("w-full items-center no-wrap gap-2"):
+        self.kinds = {}
+        with ui.dialog() as self.dialog:
+            frame = Frame("New label", 710, "new-dialog", self.dialog.close)
+        with frame.body, ui.element("div").classes("ol-split"):
+            with ui.column():
+                with ui.row().classes("w-full gap-1 no-wrap"):
+                    for kind, icon in (
+                        ("roll", "receipt_long"),
+                        ("tape", "straighten"),
+                        ("sheet", "grid_on"),
+                    ):
+                        self.kinds[kind] = (
+                            ui.button(
+                                kind.title(), icon=icon, on_click=lambda k=kind: self._filter(k)
+                            )
+                            .classes("flex-1")
+                            .props("dense")
+                            .mark(f"new-{kind}")
+                        )
                 self.media = (
-                    ui.select({}, label="Media", with_input=True, on_change=self._show)
-                    .classes("flex-1")
+                    ui.radio({}, on_change=self._show)
+                    .props("dense")
+                    .classes("ol-stock w-full")
                     .mark("new-media")
                 )
+            with ui.column():
+                with ui.element("div").classes("ol-proof"):
+                    self.diagram = ui.element("div").classes("bg-white border border-blue-400")
+                self.description = ui.label().mark("new-description")
+                self.length = (
+                    ui.number("Label length", min=0.01, step=1, on_change=self._measure)
+                    .props("outlined dense suffix=mm")
+                    .classes("w-full")
+                    .mark("new-length")
+                )
                 self.remove_button = (
-                    ui.button(icon="delete", on_click=self._remove)
-                    .props("flat round dense")
-                    .tooltip("Remove from your media library")
+                    ui.button("Remove from library", icon="delete", on_click=self._remove)
+                    .props("flat dense color=negative")
                     .mark("new-media-remove")
                 )
-            self.description = ui.label().classes("text-sm text-grey-8").mark("new-description")
-            self.problem = ui.label().classes("text-sm text-negative").mark("new-problem")
-            with ui.row().classes("w-full justify-end"):
-                ui.button("Cancel", on_click=self.dialog.close).props("flat").mark("new-cancel")
-                ui.button("Create", on_click=self._create).mark("new-create")
+                self.problem = ui.label().classes("text-negative").mark("new-problem")
+        with frame.actions:
+            self.size = ui.label().classes("flex-1")
+            ui.button("Cancel", on_click=self.dialog.close).props("flat").mark("new-cancel")
+            self.confirm = ui.button("Create label", on_click=self._create).mark("new-create")
 
     def open(self) -> None:
         library = self.library()
         library.load()
-        options = entry_options(library)
-        self.media.set_options(options)
-        wanted = library.default if library.default in options else NEW_MEDIA_ID
-        self.media.value = wanted if wanted in options else next(iter(options), None)
         self.problem.text = library.problem or ""
-        self._show()
+        self._select_default()
         self.dialog.open()
+
+    def _select_default(self) -> None:
+        library = self.library()
+        entry = (
+            library.get(library.default)
+            or library.get(NEW_MEDIA_ID)
+            or next(iter(library.entries()), None)
+        )
+        if entry:
+            self._filter(entry.media.kind, entry.id)
+
+    def _filter(self, kind: str, wanted: str | None = None) -> None:
+        entries = self.library().entries()
+        for key, button in self.kinds.items():
+            button.set_enabled(any(e.media.kind == key for e in entries))
+            button.props(f'aria-pressed="{str(key == kind).lower()}"')
+            if key == kind:
+                button.props(remove="outline")
+            else:
+                button.props("outline")
+        names = entry_options(self.library())
+        options = {e.id: names[e.id] for e in entries if e.media.kind == kind}
+        self.media.set_options(options, value=wanted or next(iter(options), None))
+        self._show()
 
     def _entry(self) -> Entry | None:
         return self.library().get(self.media.value)
 
     def _show(self, _event: object = None) -> None:
         entry = self._entry()
-        self.description.text = describe(entry.media) if entry else ""
+        if entry:
+            self.length.set_visibility(entry.media.kind == "tape")
+            self.length.value = entry.media.width
+        self._measure()
         self.remove_button.set_visibility(entry is not None and not entry.builtin)
+
+    def _measure(self) -> None:
+        entry = self._entry()
+        self.selected = None
+        if entry:
+            media = use_entry(None, entry)
+            try:
+                if media.kind == "tape":
+                    length = self.length.value or 0
+                    media = Media.model_validate(
+                        {
+                            **media.model_dump(),
+                            "width": length,
+                            "pitch_x": length + (media.pitch_x - media.width),
+                        }
+                    )
+                self.selected = media
+            except ValueError:
+                pass
+        self.confirm.set_enabled(self.selected is not None)
+        if not self.selected:
+            self.size.text = "Enter a valid label length."
+            return
+        self.description.text = describe(media)
+        self.size.text = f"{media.width:g} \u00d7 {media.height:g} mm per label"
+        scale = min(225 / media.width, 132 / media.height)
+        self.diagram.style(
+            f"width:{media.width * scale}px;height:{media.height * scale}px;"
+            f"border-radius:{media.corner_radius * scale}px"
+        )
 
     def _remove(self) -> None:
         entry = self._entry()
@@ -92,15 +172,13 @@ class NewDialog:
             ui.notify(str(error), type="negative")
             return
         ui.notify(f'Removed "{entry.name}" from your media library.')
-        options = entry_options(self.library())
-        self.media.set_options(options, value=NEW_MEDIA_ID if NEW_MEDIA_ID in options else None)
-        self._show()
+        self._select_default()
 
     async def _create(self) -> None:
         entry = self._entry()
-        if entry is None:
+        if entry is None or self.selected is None:
             return
         with contextlib.suppress(LibraryError):  # if it fails, the choice is not remembered
             self.library().set_default(entry.id)
         self.dialog.close()
-        await self.create(use_entry(None, entry))
+        await self.create(self.selected)
