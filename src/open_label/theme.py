@@ -33,6 +33,26 @@ CONTROLS = """
     gap: var(--ol-gap);
     --q-primary: var(--ol-accent);
 }
+.ol-form-card, .ol-form-row, .ol-form-sample {
+    width: 100%;
+    padding: var(--ol-gap) var(--ol-inset);
+    border: 1px solid var(--ol-line);
+    border-radius: var(--ol-radius);
+    overflow-wrap: anywhere;
+}
+.ol-form-card {
+    background: var(--ol-subtle);
+    gap: var(--ol-inset);
+}
+.ol-form-card > .q-field { width: 100%; }
+.ol-form-card .q-field__control, .ol-form-sample { background: var(--ol-paper); }
+.ol-form-row { font-size: var(--ol-font); line-height: var(--ol-leading); }
+.ol-form-row[aria-pressed=true] {
+    border-color: var(--ol-accent);
+    background: var(--ol-subtle);
+    color: var(--ol-accent);
+}
+.ol-form-sample { color: var(--ol-muted); }
 .ol-inspector .ol-heading {
     font-size: var(--ol-heading);
     font-weight: 500;

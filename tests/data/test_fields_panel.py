@@ -9,7 +9,7 @@ from nicegui.testing import User, user_simulation
 from open_label import app
 from open_label.data_panel import free_name, uses_text
 from open_label.document import load
-from open_label.document.model import TextElement, Variable
+from open_label.document.model import PrintSettings, TextElement, Variable
 
 EXAMPLES = Path(__file__).parent.parent.parent / "examples"
 
@@ -98,3 +98,80 @@ async def test_without_a_source_add_field_offers_print_date_and_time():
             assert user.find(marker="add-field-time").elements
     finally:
         app.set_document(None)
+
+
+async def test_form_order_preview_and_undo(part_label):
+    doc = part_label.document
+    async with user_simulation(root=app.root) as user:
+        await open_data(user)
+        widget(user, "data-view").value = "form"
+        user.find(marker="add-prompt").click()
+        first = doc.prompted()[0]
+        widget(user, "prompt-name").value = "Attendee"
+        widget(user, "prompt-caption").value = "Your name"
+        widget(user, "prompt-remember").value = True
+        assert first.prompt.remember
+        assert widget(user, "preview-1-caption").text == "1 · Your name *"
+        user.find(marker="add-prompt").click()
+        widget(user, "prompt-frequency").value = True
+        second = doc.prompted()[1]
+        assert second.prompt.per_label
+        user.find(marker="add-prompt").click()
+        third = doc.prompted()[2]
+        widget(user, "form-enter").value = True
+        assert widget(user, "preview-3-caption").text == f"3 · {second.name} *"
+        user.find("Earlier").click()
+        assert doc.prompted() == [third, second, first]
+        assert doc.print.print_when_complete
+        user.find(marker="undo").click()
+        assert doc.prompted() == [first, second, third]
+        user.find(marker="preview-1").click()
+        assert widget(user, "prompt-name").value == "Attendee"
+        widget(user, "prompt-required").value = False
+        assert widget(user, "prompt-1-caption").text == "1 · Your name"
+        assert widget(user, "preview-1-caption").text == "1 · Your name"
+
+
+async def test_prompt_validation_and_input_changes(part_label):
+    doc = part_label.document
+    async with user_simulation(root=app.root) as user:
+        await open_data(user)
+        widget(user, "data-view").value = "form"
+        user.find(marker="add-prompt").click()
+        field = doc.prompted()[0]
+        widget(user, "prompt-max_length").value = "32"
+        assert field.prompt.max_length == 32
+        widget(user, "prompt-input").value = "number"
+        assert field.prompt.max_length is None
+        widget(user, "prompt-min").value = "5"
+        widget(user, "prompt-max").value = "2"
+        assert field.prompt.max is None
+        assert widget(user, "prompt-max").error
+        widget(user, "prompt-max").value = "20"
+        assert field.prompt.max == "20"
+        widget(user, "prompt-input").value = "date"
+        assert field.prompt.min is None
+        widget(user, "prompt-input").value = "checkbox"
+        widget(user, "prompt-on_value").value = "Yes"
+        assert field.prompt.checked_value == "Yes"
+        widget(user, "prompt-input").value = "choice"
+        widget(user, "choice-0-value").value = "A"
+        widget(user, "choice-0-caption").value = "Adult"
+        widget(user, "prompt-default").value = "A"
+        assert field.prompt.default.text == "A"
+        assert field.prompt.choices[0].caption == "Adult"
+        assert field.prompt.on_value is None
+
+
+async def test_per_label_refused_for_quantity_field(part_label):
+    doc = part_label.document
+    async with user_simulation(root=app.root) as user:
+        await open_data(user)
+        widget(user, "data-view").value = "form"
+        user.find(marker="add-prompt").click()
+        field = doc.prompted()[0]
+        doc.print = PrintSettings(quantity_field=field.id)
+        widget(user, "prompt-frequency").value = True
+        assert not field.prompt.per_label
+        assert widget(user, "prompt-frequency").value is False
+        assert doc.print.quantity_field == field.id
