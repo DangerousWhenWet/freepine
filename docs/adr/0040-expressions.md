@@ -156,6 +156,15 @@ Functions are added only by a later decision. There are no user-defined function
 - Missing or empty values in a computed field are not "missing data": the fields it uses
   are checked on their own. A hidden element's fields, and the fields of its condition,
   are not checked in that record.
+- In the Data panel, **Field > Computed field** adds a computed field. Each field card
+  shows "In expressions: <name>". A field that an expression uses cannot be removed.
+- The inspector has a **Condition** section with a **Print when** input for every element.
+  Empty means always.
+- Both inputs show the text with the current field names, and the error with its
+  position, for example "Unknown name 'x' (character 11)."
+- **Show hidden elements** is a toolbar button. It is on when the program starts, and the
+  label does not store it.
+- The layers panel (#69) does not exist yet. It marks conditional elements when it comes.
 - The source module is `freepine.expressions`: `compile_expression`, `evaluate`,
   `to_text`, `truthy`, `expression_name`, `unique_names`, `name_positions` and `rename`.
 

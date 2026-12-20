@@ -62,6 +62,7 @@ class Node:
     ops: list[Op] = field(default_factory=list)  # shapes and lines (geometry.py)
     end: tuple[float, float] | None = None  # a line's end point, local
     image: ImageSource | None = None
+    hidden: bool = False  # its condition is false: the editor shows it faded (ADR-0040)
 
     @property
     def text_overflows(self) -> bool:
@@ -304,15 +305,32 @@ def _node(
     document: LabelDocument | None = None,
     assets: Mapping[str, bytes] | None = None,
     hidden: Mapping[str, str] | None = None,
+    keep_hidden: bool = False,
 ) -> Node | None:
-    if hidden and element.id in hidden:  # its condition is false (ADR-0040)
+    if hidden and element.id in hidden and not keep_hidden:  # ADR-0040
         return None
+    node = _visible_node(element, values, fonts, dpi, document, assets, hidden, keep_hidden)
+    if node is not None and hidden and element.visible_when is not None:
+        node.hidden = element.id in hidden  # the editor shows it faded
+    return node
+
+
+def _visible_node(
+    element: ElementBase,
+    values: Mapping[str, Value],
+    fonts: FontLibrary,
+    dpi: float | None,
+    document: LabelDocument | None,
+    assets: Mapping[str, bytes] | None,
+    hidden: Mapping[str, str] | None,
+    keep_hidden: bool,
+) -> Node | None:
     common = {"id": element.id, "x": element.x, "y": element.y, "rotation": element.rotation}
     if isinstance(element, GroupElement):
         children = [
             n
             for c in element.children
-            if (n := _node(c, values, fonts, dpi, document, assets, hidden))
+            if (n := _node(c, values, fonts, dpi, document, assets, hidden, keep_hidden))
         ]
         return Node(kind="group", children=children, **common)
     if isinstance(element, BarcodeElement):
@@ -367,8 +385,11 @@ def build_scene(
     fonts: FontLibrary,
     dpi: float | None = None,
     assets: Mapping[str, bytes] | None = None,
+    keep_hidden: bool = False,
 ) -> Scene:
     """Build the scene for one record. With `dpi`, barcode modules snap to whole dots.
+    With `keep_hidden`, elements whose condition is false are kept, marked `hidden`, for
+    the editor (ADR-0040).
 
     `assets` holds the bytes of the document's images by SHA-256 (DocumentPackage.assets).
     """
@@ -381,7 +402,7 @@ def build_scene(
     nodes = [
         n
         for e in document.elements
-        if (n := _node(e, values, fonts, dpi, document, assets, hidden))
+        if (n := _node(e, values, fonts, dpi, document, assets, hidden, keep_hidden))
     ]
     media = document.media
     return Scene(media.width, media.height, nodes, media.corner_radius)
@@ -414,6 +435,8 @@ def canvas_data(scene: Scene, fonts: FontLibrary) -> tuple[dict, dict[str, str]]
             "y": node.y,
             "rotation": node.rotation,
         }
+        if node.hidden:
+            data["hidden"] = True
         if node.kind == "group":
             data["children"] = [convert(c) for c in node.children]
         elif node.kind == "barcode":

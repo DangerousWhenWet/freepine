@@ -596,6 +596,7 @@ def test_text_inspector_field_order(serve, example, run_steps):
         "Width",
         "Height",
         "Rotation",
+        "Print when",
         "Name",
     ]
 
@@ -627,7 +628,7 @@ def test_compact_mixed_text_controls(serve, example, run_steps):
     )
     icon, heights, grew, bound = result
     assert icon == "data_object"
-    assert len(heights) == 12  # with the hidden smallest size of shrink to fit (ADR-0047)
+    assert len(heights) == 13  # with the hidden smallest size (ADR-0047) and the condition
     assert max(heights) <= 32
     assert grew and bound
 
@@ -780,3 +781,38 @@ def test_control_focus_canvas_nudges_and_fit(serve, example, run_steps):
         width=640,
     )
     assert result == [True, True, False, True, True, True, True, True, True, True]
+
+
+def test_an_element_hidden_by_its_condition_is_faded_and_selectable(serve, example, run_steps):
+    """ADR-0040: the editor shows it with a dashed outline; Show hidden elements leaves it
+    out."""
+    (result,) = run_steps(
+        serve(example),
+        [
+            KEYS
+            + """
+            canvas.select(["part-number-text"]);
+            const field = () => document.querySelector("[aria-label='Print when']");
+            for (let i = 0; i < 80 && !field(); i++) await pause(50);
+            field().focus();
+            document.execCommand("insertText", false, "partnumber == 'none'");
+            const konva = () => canvas.stage.findOne("#part-number-text");
+            for (let i = 0; i < 80 && !konva()?.getAttr("hiddenByCondition"); i++) await pause(50);
+            const faded = konva().opacity();
+            canvas.select([]);
+            canvas.select(["part-number-text"]); // still selectable
+            await pause();
+            const selected = [...canvas.selected];
+            const toggle = [...document.querySelectorAll("button")].find(
+                b => (b.getAttribute("aria-label") || "").startsWith("Show hidden elements"));
+            toggle.click();
+            for (let i = 0; i < 80 && konva(); i++) await pause(50);
+            return [faded, selected, Boolean(konva())];
+            """
+        ],
+        width=960,
+    )
+    faded, selected, still_drawn = result
+    assert faded == 0.35
+    assert selected == ["part-number-text"]
+    assert not still_drawn
