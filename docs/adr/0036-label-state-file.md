@@ -1,6 +1,6 @@
 # ADR-0036: A state file next to each label for counters and print history
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-20
 - Source: #230, format review #253
 - Supersedes: the storage parts of [ADR-0026](0026-counters.md)

@@ -1,6 +1,6 @@
 # ADR-0026: Counters
 
-- Status: Accepted
+- Status: Accepted, storage parts superseded by ADR-0036
 - Date: 2026-12-18
 - Source: decision issue #21
 - Refines: [ADR-0005](0005-central-variables-and-live-sources.md), [ADR-0025](0025-provisional-values-test-prints-and-missing-data.md)

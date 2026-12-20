@@ -1,6 +1,6 @@
 # ADR-0037: One driving source and lookup sources
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-20
 - Source: #231, format review #253
 - Refines: [ADR-0027](0027-first-data-manager.md) (joins were left out),

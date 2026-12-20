@@ -36,7 +36,7 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0023](0023-dots-for-black-only-printers.md) | OpenLabel makes the dots for black-only printers | Accepted |
 | [0024](0024-font-embedding-and-packaging.md) | Font embedding and packaging | Accepted |
 | [0025](0025-provisional-values-test-prints-and-missing-data.md) | Provisional values, test prints and missing data | Accepted |
-| [0026](0026-counters.md) | Counters | Accepted |
+| [0026](0026-counters.md) | Counters | Accepted, storage superseded by 0036 |
 | [0027](0027-first-data-manager.md) | The first version of the data manager | Accepted |
 | [0028](0028-sql-sources.md) | SQL sources | Accepted |
 | [0029](0029-symbologies-gs1-and-dot-rounding.md) | Symbologies, GS1 and dot rounding | Accepted |
@@ -46,5 +46,5 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0033](0033-release-signing-keys.md) | Release signing keys: two minisign keys, stored offline | Accepted |
 | [0034](0034-editor-theme.md) | Shared inspector theme | Accepted |
 | [0035](0035-tool-rail.md) | Tool rail workspace | Accepted |
-| [0036](0036-label-state-file.md) | A state file next to each label for counters and print history | Proposed |
-| [0037](0037-driving-and-lookup-sources.md) | One driving source and lookup sources | Proposed |
+| [0036](0036-label-state-file.md) | A state file next to each label for counters and print history | Accepted |
+| [0037](0037-driving-and-lookup-sources.md) | One driving source and lookup sources | Accepted |
