@@ -35,6 +35,7 @@ def test_self_test_passes_and_keeps_its_output(tmp_path):
         "ok   data files",
         "ok   fonts",
         "ok   render",
+        "ok   update check",
         "ok   web engine",
     ]
     assert (tmp_path / "out" / "self-test.pdf").read_bytes().startswith(b"%PDF")

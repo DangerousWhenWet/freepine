@@ -1,0 +1,2 @@
+# Signed release files: a line-ending change breaks the signature.
+tests/fixtures/release-*/** -text

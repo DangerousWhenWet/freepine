@@ -122,6 +122,25 @@ changes are not saved, the copy stays. The next start offers to restore it.
 UI tests use the NiceGUI simulated user (`nicegui.testing.user_simulation`). They
 do not open a window or a browser.
 
+### Update check
+
+`src/open_label/updates.py` finds a newer release, checks the signed `SHA256SUMS` and
+downloads the package (ADR-0030, ADR-0033). It reads a release list in the format of the
+Gitea and GitHub API: `https://SERVER/api/v1/repos/OWNER/REPO/releases` on Gitea,
+`https://api.github.com/repos/OWNER/REPO/releases` on GitHub. Only HTTPS is used. The
+system's certificate store is used, through truststore.
+
+There is no default release address yet: it will be the GitHub mirror (#184). To try the
+check against a server, set `OPEN_LABEL_UPDATE_URL` to its release list, or set
+`releases_url` in `update-settings.json` in the app data folder. The environment
+variable wins.
+
+The check trusts a release only when one of the two public keys in `TRUSTED_KEYS`
+signed `SHA256SUMS`, and the signed comment names the offered version. The keys are the
+same as in [release-keys.md](release-keys.md). Change both places together.
+`tests/fixtures/release-0.0.1rc1/` holds a checksum file that the release workflow signed
+with key 1.
+
 ## Change the file format
 
 The format is described in [`file-format.md`](file-format.md).
