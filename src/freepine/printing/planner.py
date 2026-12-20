@@ -10,7 +10,7 @@ line will use it too, so that all print the same labels for the same choices.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -19,8 +19,8 @@ from itertools import islice
 from threading import Event
 from typing import Any
 
-from freepine.data.dataset import KEY_LIMIT, Value
-from freepine.data.formats import clock_text
+from freepine.data.computed import Expressions
+from freepine.data.dataset import KEY_LIMIT, Value, clock_value, counter_value
 from freepine.document.model import LabelDocument, NumberFormat, Variable, field_parameters
 from freepine.printing.check import (
     BarcodeFailure,
@@ -216,6 +216,8 @@ class Job:
                 failed.setdefault(record, []).append(failure)
         used = used_variables(self.document)
         names = {v.id: v.name for v in self.document.variables}
+        expressions = Expressions(self.document)
+        computed = {v.id for v in expressions.computed}
         plans = []
         printing = 0  # records that print so far: the position of the next one
         moment = datetime.now() if self.fonts is not None else None  # one time for the pass
@@ -241,7 +243,10 @@ class Job:
                 for f in failed.get(record, [])
             ]
             if not any(r.skips for r in reasons):
-                reasons += _data_reasons(values, used, names)
+                hidden = expressions.hidden(values)
+                here = used_variables(self.document, hidden) if hidden else used
+                reasons += _data_reasons(values, here, names, computed)
+                reasons += _hidden_reasons(self.document, hidden)
                 if self.fonts is not None:
                     counters = self.counter_values(0 if self.counted else printing, moment)
                     values = {**values, **counters}
@@ -339,15 +344,11 @@ class Job:
         and the print date and time. `moment` is the job time; all labels of a job share
         it (ADR-0027)."""
         moment = moment or datetime.now()
-        values = {
-            v.id: Value(clock_text(v.clock, v.format, moment))
-            for v in self.document.variables
-            if v.clock is not None
-        }
+        values = {v.id: clock_value(v, moment) for v in self.document.variables if v.clock}
         for variable in used_counters(self.document):
             counter = variable.counter
             number = self.first_numbers()[variable.id] + position * counter.step
-            values[variable.id] = Value(counter.text(number))
+            values[variable.id] = counter_value(counter, number)
         return values
 
     def first_numbers(self) -> dict[str, int]:
@@ -451,6 +452,9 @@ class Job:
 
     def blocked(self) -> str | None:
         """Why the job cannot print at all, or None."""
+        broken = expression_problems(self.document)
+        if broken:  # ADR-0040
+            return broken[0]
         incomplete = self.document.incomplete_lookups()
         if incomplete:  # the records would miss their looked-up values (ADR-0037)
             return incomplete[0]
@@ -530,16 +534,50 @@ def _text_reason(fit: TextFit) -> Reason:
     )
 
 
+def expression_problems(document: LabelDocument) -> list[str]:
+    """Messages for computed fields and conditions that cannot be used: the label does not
+    print until they are fixed (ADR-0040)."""
+    messages = []
+    for problem in Expressions(document).problems():
+        if problem.field is not None:
+            where = f'The expression of "{problem.field.name}"'
+        else:
+            element = document.find(problem.element_id or "")
+            where = f"The condition of {element_name(element)}" if element else "A condition"
+        messages.append(f"{where} has an error: {problem.error}")
+    return messages
+
+
+def _hidden_reasons(document: LabelDocument, hidden: Mapping[str, str]) -> list[Reason]:
+    """Elements left out because their condition failed for the record (ADR-0040)."""
+    reasons = []
+    for element_id, error in hidden.items():
+        element = document.find(element_id)
+        if error and element is not None:
+            message = f"{element_name(element)} is left out: {error}"
+            reasons.append(Reason("condition-failed", message, element=element_id))
+    return reasons
+
+
 def _data_reasons(
-    values: Mapping[str, Value], used: Sequence[str], names: Mapping[str, str]
+    values: Mapping[str, Value],
+    used: Sequence[str],
+    names: Mapping[str, str],
+    computed: Collection[str] = (),
 ) -> list[Reason]:
-    """Provisional and empty values of the fields that the label uses (ADR-0025)."""
+    """Provisional and empty values of the fields that the label uses (ADR-0025), and
+    computed fields that failed (ADR-0040)."""
     reasons = []
     for variable in used:
         value = values.get(variable)
         if value is None:
             continue
-        if value.provisional:
+        if value.failed:
+            message = f'"{names[variable]}" is empty: {value.problem}'
+            reasons.append(Reason("expression-failed", message, variable))
+        elif variable in computed:
+            continue  # an intended empty value; its inputs are checked on their own
+        elif value.provisional:
             why = f": {value.problem}" if value.problem else "."
             message = f'"{names[variable]}" uses its provisional value "{value.text}"{why}'
             reasons.append(Reason("missing-value", message, variable))

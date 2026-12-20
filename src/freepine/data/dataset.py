@@ -9,18 +9,24 @@ import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
 from freepine.data import credentials, csv_source, paths, sql_source
+from freepine.data.computed import Expressions
 from freepine.data.csv_source import SourceUnavailable, Table
 from freepine.data.formats import apply, clock_text
+from freepine.data.value import Value
 from freepine.document.model import (
+    Counter,
     CsvSource,
     LabelDocument,
     Lookup,
     Source,
     SqlSource,
+    ValueFormat,
+    Variable,
     field_parameters,
 )
 
@@ -50,20 +56,6 @@ TOO_MANY_KEYS = (
     "The query would run for more than 1,000 different values. Use a key column instead "
     "of a parameter."
 )
-
-
-@dataclass(frozen=True)
-class Value:
-    """The value of a variable for one record.
-
-    `provisional` is True when the value is the stored stand-in, not live data.
-    `problem` says why, when there is a reason the user should know.
-    """
-
-    text: str
-    provisional: bool = False
-    problem: str | None = None
-    no_match: bool = False  # a lookup found no row for the record's key (ADR-0037)
 
 
 @dataclass(frozen=True)
@@ -360,12 +352,15 @@ class DataSet:
     def lookups(self, values: Mapping[str, Value]) -> dict[str, Value]:
         """The values with the fields of lookup sources filled for the keys in them. Call
         it again when an input changes a key, for example a prompted part number."""
+        expressions = Expressions(self.document)
         result = dict(values)
         fields = {v.id: v for v in self.document.variables}
         for source in self.document.lookup_order():
             lookup = source.lookup
             members = [v for v in self.document.variables if v.source == source.id]
             parameters = field_parameters(source)
+            keys = [p.field for p in parameters] + [lookup.key_field] * lookup.complete
+            result = expressions.resolve(result, needed=keys)  # a computed key (ADR-0040)
             missing = ""  # what the record's row was looked up by, for "no row"
             row = None
             problem: str | None = None
@@ -398,7 +393,7 @@ class DataSet:
             for variable in members:
                 shown = variable.format
                 if row is not None and variable.column in table.columns:
-                    result[variable.id] = Value(apply(shown, table.value(row, variable.column)))
+                    result[variable.id] = formatted(shown, table.value(row, variable.column))
                 elif problem is not None or variable.column not in table.columns:
                     why = problem or f"The column {variable.column!r} does not exist."
                     result[variable.id] = Value(
@@ -408,7 +403,7 @@ class DataSet:
                     result[variable.id] = Value(
                         "", problem=f"{source.name} has no row for {missing}.", no_match=True
                     )
-        return result
+        return expressions.resolve(result)
 
     def values(self, record: int = 0, now: datetime | None = None) -> dict[str, Value]:
         """Return the value of every variable for one record: a row of the driving source,
@@ -418,17 +413,18 @@ class DataSet:
         roles = {s.id: s.lookup for s in self.document.sources}
         for variable in self.document.variables:
             if variable.clock is not None:
-                moment = now or datetime.now()
-                result[variable.id] = Value(clock_text(variable.clock, variable.format, moment))
+                result[variable.id] = clock_value(variable, now or datetime.now())
                 continue
             if variable.counter is not None:  # the number record `record` would get
                 counter = variable.counter
                 first = self.counter_next.get(variable.id, max(counter.start, counter.next or 0))
-                result[variable.id] = Value(counter.text(first + record * counter.step))
+                result[variable.id] = counter_value(counter, first + record * counter.step)
+                continue
+            if variable.expression is not None:  # calculated by lookups()
                 continue
             shown = variable.format  # applied to live, fixed and stand-in values
             if variable.source is None:
-                result[variable.id] = Value(apply(shown, variable.provisional))
+                result[variable.id] = formatted(shown, variable.provisional)
                 continue
             lookup = roles.get(variable.source)
             if lookup is not None:
@@ -449,14 +445,32 @@ class DataSet:
             elif not 0 <= record < len(state.table.rows):
                 problem = "There is no such record."
             else:
-                result[variable.id] = Value(
-                    apply(shown, state.table.value(record, variable.column))
-                )
+                result[variable.id] = formatted(shown, state.table.value(record, variable.column))
                 continue
             result[variable.id] = Value(
                 apply(shown, variable.provisional), provisional=True, problem=problem
             )
         return self.lookups(result)
+
+
+def formatted(value_format: ValueFormat | None, text: str) -> Value:
+    """A value in its format. Expressions use it as it was (ADR-0040)."""
+    shown = apply(value_format, text)
+    return Value(shown, typed=text if shown != text else None)
+
+
+def counter_value(counter: Counter, number: int) -> Value:
+    """A counter's value: padded text, and its number in expressions."""
+    return Value(counter.text(number), typed=Decimal(number))
+
+
+def clock_value(variable: Variable, moment: datetime) -> Value:
+    """A print date or time: its text, and the date in expressions. A print date has the
+    time 00:00 (ADR-0040)."""
+    moment = moment.replace(microsecond=0, tzinfo=None)
+    if variable.clock == "date":
+        moment = moment.replace(hour=0, minute=0, second=0)
+    return Value(clock_text(variable.clock, variable.format, moment), typed=moment)
 
 
 def build_index(table: Table, lookup: Lookup) -> tuple[dict[str, int], dict[str, int]]:

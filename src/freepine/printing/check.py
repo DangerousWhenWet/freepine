@@ -6,10 +6,11 @@ The user can print anyway. Each problem has a message for the user.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from freepine.barcode.encode import LINEAR, SYMBOLOGIES, BarcodeError, encode
+from freepine.data.computed import Expressions
 from freepine.data.dataset import Value
 from freepine.document.model import (
     BarcodeElement,
@@ -18,6 +19,7 @@ from freepine.document.model import (
     TextElement,
     VariablePart,
     VariableRun,
+    field_inputs,
 )
 from freepine.editing.arrange import Box, box
 from freepine.printing.compose import printable_areas
@@ -219,15 +221,24 @@ def missing_font_problems(document: LabelDocument, scene: Scene) -> list[Problem
 MAX_LISTED = 10  # record numbers listed in one message
 
 
-def used_variables(document: LabelDocument) -> list[str]:
-    """The IDs of the variables that text and barcodes use, in document order."""
-    found: dict[str, None] = {}
+def used_variables(document: LabelDocument, hidden: Collection[str] = ()) -> list[str]:
+    """The IDs of the variables that text, barcodes and conditions use, in field order,
+    also through computed fields (ADR-0040). Elements in `hidden` do not count."""
+    direct: set[str] = set()
     for element in document.walk():
+        if element.id in hidden:
+            continue
         if isinstance(element, TextElement):
-            found.update((r.variable, None) for r in element.runs if isinstance(r, VariableRun))
+            direct.update(r.variable for r in element.runs if isinstance(r, VariableRun))
         elif isinstance(element, BarcodeElement):
-            found.update((p.variable, None) for p in element.data if isinstance(p, VariablePart))
-    return list(found)
+            direct.update(p.variable for p in element.data if isinstance(p, VariablePart))
+        if element.visible_when is not None:
+            direct.update(element.visible_when.refs.values())
+    if not direct:
+        return []
+    fields = {v.id: v for v in document.variables}
+    reached = field_inputs(direct, fields)
+    return [v.id for v in document.variables if v.id in reached]
 
 
 def record_list(records: Sequence[int]) -> str:
@@ -247,18 +258,30 @@ def data_problems(
     records: Sequence[int],
 ) -> list[Problem]:
     """Provisional and empty values in the records that print (ADR-0025)."""
+    expressions = Expressions(document)
     used = used_variables(document)
     names = {v.id: v.name for v in document.variables}
+    computed = {v.id for v in expressions.computed}
     provisional: dict[str, Value] = {}
     empty: dict[str, list[int]] = {}
     unmatched: dict[str, list[int]] = {}  # lookups without a row (ADR-0037)
+    failed: dict[str, tuple[str, list[int]]] = {}  # computed fields (ADR-0040)
+    hidden_by_error: dict[str, tuple[str, list[int]]] = {}
     for record in sorted(set(records)):
         values = values_for(record)
-        for variable in used:
+        hidden = expressions.hidden(values)
+        for element_id, error in hidden.items():
+            if error:
+                hidden_by_error.setdefault(element_id, (error, []))[1].append(record)
+        for variable in used_variables(document, hidden) if hidden else used:
             value = values.get(variable)
             if value is None:
                 continue
-            if value.provisional:
+            if value.failed:
+                failed.setdefault(variable, (value.problem or "", []))[1].append(record)
+            elif variable in computed:
+                continue  # an empty or provisional input is reported for that field
+            elif value.provisional:
                 provisional.setdefault(variable, value)
             elif value.no_match:
                 unmatched.setdefault(variable, []).append(record)
@@ -281,6 +304,13 @@ def data_problems(
             problems.append(
                 Problem(f'"{names[variable]}" is empty in {where}: the lookup found no row.')
             )
+        if variable in failed:
+            error, where = failed[variable][0], record_list(failed[variable][1])
+            problems.append(Problem(f'"{names[variable]}" is empty in {where}: {error}'))
+    for element_id, (error, where) in hidden_by_error.items():
+        element = document.find(element_id)
+        name = element_name(element) if element is not None else "An element"
+        problems.append(Problem(f"{name} is left out in {record_list(where)}: {error}", element_id))
     return problems
 
 
@@ -360,8 +390,11 @@ def text_fit(
     out. `cache` keeps results by element and text, for a pass over many records or for
     the refreshes of a dialog."""
     found = []
+    expressions = Expressions(document)
+    values = expressions.resolve(values)
+    hidden = expressions.hidden(values)
     for element in document.walk():
-        if not isinstance(element, TextElement):
+        if not isinstance(element, TextElement) or element.id in hidden:
             continue
         spans = tuple(text_spans(element, values))
         key = (element.model_dump_json(), spans)
@@ -406,9 +439,13 @@ def barcode_failures(
     """The barcodes that cannot be encoded, and in which of the records."""
     barcodes = [e for e in document.walk() if isinstance(e, BarcodeElement)]
     failures: dict[str, BarcodeFailure] = {}
+    expressions = Expressions(document)
     for record in sorted(set(records)) if barcodes else []:
         values = values_for(record)
+        hidden = expressions.hidden(values)
         for element in barcodes:
+            if element.id in hidden:
+                continue
             try:
                 encode(
                     element.symbology,

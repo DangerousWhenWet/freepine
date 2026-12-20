@@ -149,6 +149,13 @@ Functions are added only by a later decision. There are no user-defined function
   `2026-12-20`.
 - An expression name that would start with a digit, or be a Python keyword or
   `true`/`false`, gets `_` in front: "2nd line" is `_2nd_line`.
+- Expressions use a field's value before its format: a price `2.50` shown as `2,50` is
+  still `2.50` in `price * 3`. A computed field's own format applies to its result.
+- A failed computed field is empty for the fields that use it: they are calculated with
+  the empty text, and do not fail themselves.
+- Missing or empty values in a computed field are not "missing data": the fields it uses
+  are checked on their own. A hidden element's fields, and the fields of its condition,
+  are not checked in that record.
 - The source module is `freepine.expressions`: `compile_expression`, `evaluate`,
   `to_text`, `truthy`, `expression_name`, `unique_names`, `name_positions` and `rename`.
 

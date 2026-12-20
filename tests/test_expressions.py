@@ -14,6 +14,7 @@ from freepine.expressions import (
     expression_name,
     format_date,
     name_positions,
+    rebind,
     rename,
     to_text,
     truthy,
@@ -373,6 +374,7 @@ def test_rename_uses_positions():
     assert rename("'ü' + lot", "lot", "größe") == "'ü' + größe"
     assert [n for n, _, _ in name_positions("a + b | pad(c)")] == ["a", "b", "c"]
     assert rename("lot +", "lot", "x") == "lot +"  # a syntax error: unchanged
+    assert rebind("a + b | pad(a)", {"a": "b", "b": "a"}) == "b + a | pad(b)"  # a swap
 
 
 def test_functions_are_the_adrs():
