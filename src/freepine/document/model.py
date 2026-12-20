@@ -459,6 +459,8 @@ class ElementBase(Model):
     y: Mm = 0.0
     rotation: Degrees = 0.0
     visible_when: Expression | None = None  # prints only when true (ADR-0040)
+    locked: bool = False  # not selected or moved on the canvas (ADR-0042)
+    do_not_print: bool = False  # shown in the editor only (ADR-0042)
 
 
 class TextElement(ElementBase):

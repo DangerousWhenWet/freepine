@@ -62,6 +62,17 @@ ADR-0016). The maintainer accepted these decisions on 2026-12-20.
 
 Both keys are left out when false.
 
+### Details settled in the editor (#257)
+
+- The context menu has **Lock**, **Unlock**, **Do not print** and **Print**. The inspector
+  has a **Lock and print** section with **Locked** and **Do not print** checkboxes, and the
+  condition (ADR-0040).
+- On the canvas a locked element does not take clicks: they reach the element below. It
+  is not dragged. Selected from the inspector, the layers panel or Python, it shows a dashed
+  box labelled "Locked" without handles.
+- An element that does not print has a dotted purple outline labelled "Not printed".
+- There is no selection rectangle yet. When it comes, it leaves locked elements out.
+
 ## Consequences
 
 - Two optional keys on every element, made before the format freezes.

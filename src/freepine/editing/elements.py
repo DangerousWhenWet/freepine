@@ -22,6 +22,7 @@ from freepine.document.model import (
     Variable,
     VariablePart,
     VariableRun,
+    field_inputs,
     new_id,
 )
 from freepine.editing.commands import (
@@ -138,7 +139,36 @@ def _variable_refs(element: ElementBase) -> set[str]:
             refs |= {r.variable for r in item.runs if isinstance(r, VariableRun)}
         elif isinstance(item, BarcodeElement):
             refs |= {p.variable for p in item.data if isinstance(p, VariablePart)}
+        if item.visible_when is not None:  # ADR-0040
+            refs |= set(item.visible_when.refs.values())
     return refs
+
+
+def _with_inputs(refs: set[str], document: LabelDocument) -> set[str]:
+    """The fields and the fields that their expressions and prompt defaults use."""
+    fields = {v.id: v for v in document.variables}
+    while True:
+        found = field_inputs(refs, fields)
+        for field_id in list(found):
+            prompt = fields[field_id].prompt if field_id in fields else None
+            if prompt is not None and prompt.default is not None:
+                found |= set(prompt.default.refs.values())
+        if found == refs:
+            return refs
+        refs = found
+
+
+def _remap_expressions(item: ElementBase | Variable, mapping: dict[str, str]) -> None:
+    """Point the refs of an element's condition, or of a field's expression and default,
+    at the fields of the document that it is pasted into."""
+    owners = [(item, "visible_when"), (item, "expression")]
+    if isinstance(item, Variable) and item.prompt is not None:
+        owners.append((item.prompt, "default"))
+    for owner, attribute in owners:
+        expression = getattr(owner, attribute, None)
+        if expression is not None:
+            refs = {name: mapping.get(i, i) for name, i in expression.refs.items()}
+            setattr(owner, attribute, expression.model_copy(update={"refs": refs}))
 
 
 def _rebind(element: ElementBase, mapping: dict[str, str]) -> None:
@@ -147,6 +177,7 @@ def _rebind(element: ElementBase, mapping: dict[str, str]) -> None:
         for part in parts:
             if isinstance(part, VariableRun | VariablePart) and part.variable in mapping:
                 part.variable = mapping[part.variable]
+        _remap_expressions(item, mapping)
 
 
 def selected_roots(document: LabelDocument, ids: list[str]) -> list[ElementBase]:
@@ -191,7 +222,8 @@ def copy(
     refs: set[str] = set()
     for element in elements:
         refs |= _variable_refs(element)
-    variables = [v.model_copy() for v in document.variables if v.id in refs]
+    refs = _with_inputs(refs, document)
+    variables = [v.model_copy(deep=True) for v in document.variables if v.id in refs]
     used = {e.asset for root in elements for e in _walk(root) if isinstance(e, ImageElement)}
     assets = {
         a.sha256: (a.model_copy(), asset_data[a.sha256])
@@ -219,17 +251,21 @@ def paste(
     by_name = {v.name: v for v in document.variables}
     taken = {v.id for v in document.variables} | {e.id for e in document.walk()}
     sources = {s.id for s in document.sources}
+    added_variables = []
     for variable in clip.variables:
         match = by_name.get(variable.name)
         if match is not None:
             mapping[variable.id] = match.id
             continue
-        added = variable.model_copy()
+        added = variable.model_copy(deep=True)
         if added.id in taken:
             added.id = new_id()
         if added.source not in sources:
             added.source = added.column = None
         mapping[variable.id] = added.id
+        added_variables.append(added)
+    for added in added_variables:  # once every field has its ID here
+        _remap_expressions(added, mapping)
         commands.append(AddVariable(added))
     listed = {a.sha256 for a in document.assets}
     for sha, (asset, _data) in clip.assets.items():
@@ -263,6 +299,25 @@ def duplicate(document: LabelDocument, ids: list[str]) -> tuple[Command, list[st
     # Insert from the end so the earlier indexes stay correct.
     ordered = [c for _, c in sorted(commands, key=lambda item: item[0], reverse=True)]
     return Compound(ordered, "Duplicate"), new_ids
+
+
+FLAG_LABELS = {
+    ("locked", True): "Lock",
+    ("locked", False): "Unlock",
+    ("do_not_print", True): "Do not print",
+    ("do_not_print", False): "Print",
+}
+
+
+def set_flag(document: LabelDocument, ids: list[str], flag: str, on: bool) -> Command:
+    """Lock or unlock the selected elements, or mark whether they print (ADR-0042)."""
+    roots = [e for e in selected_roots(document, ids) if getattr(e, flag) != on]
+    if not roots:
+        raise EditError("Nothing to change.")
+    label = FLAG_LABELS[(flag, on)]
+    return Compound(
+        [SetProperties.build(document, e.id, label, **{flag: on}) for e in roots], label
+    )
 
 
 def delete(document: LabelDocument, ids: list[str]) -> Command:

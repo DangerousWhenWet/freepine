@@ -76,6 +76,12 @@ STACK_ITEMS = (
     ("backward", "arrow_downward", "Send backward", "Ctrl+["),
     ("back", "flip_to_back", "Send to back", "Ctrl+Shift+["),
 )
+FLAG_ITEMS = (  # ADR-0042
+    ("Lock", "lock", "locked", True, "lock", "unlocked"),
+    ("Unlock", "lock_open", "locked", False, "unlock", "locked"),
+    ("Do not print", "print_disabled", "do_not_print", True, "no-print", "printed"),
+    ("Print", "print", "do_not_print", False, "print-again", "unprinted"),
+)
 DISTRIBUTE_ITEMS = (
     ("horizontal", "horizontal_distribute", "Distribute horizontally"),
     ("vertical", "vertical_distribute", "Distribute vertically"),
@@ -257,11 +263,11 @@ class LabelView:
         record: int,
         dpi: float | None = None,
         overrides: Mapping[str, Value] | None = None,
-        keep_hidden: bool = False,
+        editor: bool = False,
     ) -> Scene:
         """The scene of one record. With `dpi`, barcode modules snap to printer dots.
-        `overrides` replaces values, for example the counter numbers of a print job. With
-        `keep_hidden`, elements whose condition is false stay, marked (ADR-0040)."""
+        `overrides` replaces values, for example the counter numbers of a print job. The
+        `editor` scene keeps elements that do not print, marked (ADR-0040, ADR-0042)."""
         values = {**self.session.data.values(record), **(overrides or {})}
         return build_scene(
             self.session.document,
@@ -269,7 +275,8 @@ class LabelView:
             self.fonts,
             dpi,
             self.session.package.assets,
-            keep_hidden=keep_hidden,
+            keep_hidden=editor and self.show_hidden,
+            keep_unprinted=editor,
         )
 
     def problems(self) -> list[str]:
@@ -531,6 +538,10 @@ class LabelView:
             "two": len(roots) >= 2,
             "three": len(roots) >= 3,
             "group": any(isinstance(e, GroupElement) for e in roots),
+            "unlocked": any(not e.locked for e in roots),
+            "locked": any(e.locked for e in roots),
+            "printed": any(not e.do_not_print for e in roots),
+            "unprinted": any(e.do_not_print for e in roots),
         }
         for item, need in self.context_needs:
             item.set_enabled(state[need])
@@ -595,6 +606,11 @@ class LabelView:
                 [element.id],
             )
         )
+
+    def flag_selection(self, flag: str, on: bool) -> None:
+        """Lock or unlock, or mark whether the selection prints (ADR-0042)."""
+        ids = list(self.selection)
+        self._run(lambda: (elements.set_flag(self.session.document, ids, flag, on), ids))
 
     def delete_selection(self) -> None:
         self._run(lambda: (elements.delete(self.session.document, self.selection), []))
@@ -895,7 +911,7 @@ class LabelView:
 
     def redraw(self) -> None:
         # Barcodes at the dots of the editor's printer: as they will print (#275).
-        self.last_scene = self.scene(self.record, self.area_dpi(), keep_hidden=self.show_hidden)
+        self.last_scene = self.scene(self.record, self.area_dpi(), editor=True)
         data, outlines = canvas_data(self.last_scene, self.fonts)
         data["guides"] = self.session.document.guides.model_dump()
         data["printable"] = self.printable_area()
@@ -1138,6 +1154,15 @@ class LabelView:
             ("Ungroup", "layers_clear", self.ungroup_selection, "ungroup", "Ctrl+Shift+G", "group"),
         ):
             item = self.menu_entry(text, icon, action, prefix + marker, keys)
+            self.context_needs.append((item, need))
+        ui.separator()
+        for text, icon, flag, on, marker, need in FLAG_ITEMS:
+            item = self.menu_entry(
+                text,
+                icon,
+                lambda f=flag, o=on: self.flag_selection(f, o),
+                prefix + marker,
+            )
             self.context_needs.append((item, need))
         ui.separator()
         for how, icon, text, keys in STACK_ITEMS:
