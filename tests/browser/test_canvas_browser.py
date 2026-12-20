@@ -470,41 +470,40 @@ def test_right_click_selects_and_brackets_restack(serve, example, run_steps):
 
 
 def test_inspector_in_narrow_windows(serve, example, run_steps):
-    # Fixed pauses: waits that poll for the state timed out on the CI VM only (#277).
-    body = (
-        KEYS
-        + """
-        canvas.select(["part-number-text"]);
-        await pause();
-        const button = [...document.querySelectorAll("button")]
-            .find(b => b.innerText.includes("Inspector"));
-        const visible = () => document.querySelector("aside").getBoundingClientRect().x
-            < innerWidth;
-        const initial = visible();
-        button.click();
-        await pause(500);
-        const closed = !visible() && document.activeElement === button;
-        const key = press("F4");
-        await pause(500);
-        const focused = document.activeElement.innerText;
-        const tabs = document.querySelectorAll("aside .q-tab");
-        tabs[1].click();
-        await pause();
-        const data = document.querySelector("aside").innerText.includes("Sources");
-        press("F4");
-        await pause(500);
-        button.click();
-        await pause(500);
-        return [innerWidth, initial, closed, key, focused, data, visible(),
-                document.activeElement.innerText, canvas.selectedIds()];
-        """
-    )
-    widths = (960, 1023, 1024)
-    steps = [body]
-    for width in widths[1:]:
-        steps += [{"width": width}, body]  # one browser, a new page for each width
-    results = run_steps(serve(example), steps, width=widths[0])
-    for width, result in zip(widths, results, strict=True):
+    url = serve(example)
+    for width in (960, 1023, 1024):
+        (result,) = run_steps(
+            url,
+            [
+                KEYS
+                + """
+                canvas.select(["part-number-text"]);
+                await pause();
+                const button = [...document.querySelectorAll("button")]
+                    .find(b => b.innerText.includes("Inspector"));
+                const visible = () => document.querySelector("aside").getBoundingClientRect().x
+                    < innerWidth;
+                const initial = visible();
+                button.click();
+                await pause(500);
+                const closed = !visible() && document.activeElement === button;
+                const key = press("F4");
+                await pause(500);
+                const focused = document.activeElement.innerText;
+                const tabs = document.querySelectorAll("aside .q-tab");
+                tabs[1].click();
+                await pause();
+                const data = document.querySelector("aside").innerText.includes("Sources");
+                press("F4");
+                await pause(500);
+                button.click();
+                await pause(500);
+                return [innerWidth, initial, closed, key, focused, data, visible(),
+                        document.activeElement.innerText, canvas.selectedIds()];
+                """
+            ],
+            width=width,
+        )
         assert result == [
             width,
             True,
