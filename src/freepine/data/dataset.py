@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
 from freepine.data import credentials, csv_source, paths, sql_source
 from freepine.data.csv_source import SourceUnavailable, Table
@@ -63,6 +64,32 @@ class Value:
     provisional: bool = False
     problem: str | None = None
     no_match: bool = False  # a lookup found no row for the record's key (ADR-0037)
+
+
+@dataclass(frozen=True)
+class DrivingRead:
+    """The driving source read for the values of a print form (ADR-0037, #326).
+
+    `status`:
+    - "needs-input": a prompted field that the query takes has no value (`missing`).
+    - "ready": the query ran; `count` rows are the records.
+    - "empty": the query ran and found no rows.
+    - "failed": the query did not run or failed; `problem` says why.
+    While `DataSet.read_driving` runs, the caller shows that the records are loading."""
+
+    status: Literal["needs-input", "ready", "empty", "failed"]
+    inputs: tuple[tuple[str, str], ...] = ()  # (field ID, stripped value) of the form
+    missing: tuple[str, ...] = ()  # prompted field IDs without a value
+    problem: str | None = None
+    state: SourceState | None = None  # the result, for `DataSet.with_driving`
+
+    @property
+    def count(self) -> int:
+        return len(self.state.table.rows) if self.state and self.state.table else 0
+
+    def matches(self, inputs: Mapping[str, Value | str]) -> bool:
+        """The read used these form values: it is not stale."""
+        return all(_plain(inputs.get(f)).strip() == v for f, v in self.inputs)
 
 
 @dataclass
@@ -184,6 +211,51 @@ class DataSet:
         self._forget_keys(source.id)
         return True
 
+    # ------------------------------------- the driving source from a form (#326)
+
+    def read_driving(
+        self, inputs: Mapping[str, Value | str], now: datetime | None = None
+    ) -> DrivingRead:
+        """Run the driving source's query with the print form's values of the prompted
+        fields that it takes (`document.driving_inputs()`). Other field parameters take
+        the fields' values, as in a record. This changes nothing in the data set: call
+        it off the UI thread, then use `with_driving`. It can take up to the time limit."""
+        source = self.document.driving()
+        wanted = self.document.driving_inputs()
+        if source is None or not wanted:
+            raise ValueError("The driving source does not take values from the form.")
+        assert isinstance(source, SqlSource)
+        # without spaces at the start and the end, as lookup keys (ADR-0037)
+        given = tuple((f, _plain(inputs.get(f)).strip()) for f in wanted)
+        missing = tuple(f for f, v in given if not v)
+        if missing:
+            return DrivingRead("needs-input", given, missing)
+        if not self.trust(source):
+            problem = UNTRUSTED
+            return DrivingRead("failed", given, problem=problem)
+        moment = now or datetime.now()
+        values = {}  # the model allows only fields without a source and without a counter
+        for variable in self.document.variables:
+            if variable.clock is not None:
+                values[variable.id] = clock_text(variable.clock, variable.format, moment)
+            elif variable.source is None and variable.counter is None:
+                values[variable.id] = apply(variable.format, variable.provisional)
+        values |= dict(given)
+        state = self._query(source, sql_source.bind_fields(source, values))
+        state = replace(state, definition=source.model_copy(deep=True))
+        if state.table is None:
+            return DrivingRead("failed", given, problem=state.problem, state=state)
+        status = "ready" if state.table.rows else "empty"
+        return DrivingRead(status, given, state=state)
+
+    def with_driving(self, read: DrivingRead) -> DataSet:
+        """A data set for a print form: the driving source has the rows of `read`. The
+        editor's data set does not change. Lookup results are shared."""
+        source = self.document.driving()
+        assert source is not None
+        state = read.state or SourceState(problem=read.problem or "The records are not read.")
+        return replace(self, sources={**self.sources, source.id: state})
+
     # ------------------------------------------- queries for each record (ADR-0037)
 
     def _key_state(self, source: SqlSource, values: tuple[str, ...]) -> SourceState:
@@ -299,10 +371,10 @@ class DataSet:
             problem: str | None = None
             if parameters:  # the query runs for the record's values (ADR-0037)
                 assert isinstance(source, SqlSource)
-                given = tuple(_text(result.get(p.field)) for p in parameters)
+                given = tuple(_text(result.get(p.field)).strip() for p in parameters)
                 state = self._key_state(source, given)
                 missing = ", ".join(
-                    f':{p.name} "{v.strip()}"' for p, v in zip(parameters, given, strict=True)
+                    f':{p.name} "{v}"' for p, v in zip(parameters, given, strict=True)
                 )
             else:
                 state = self.sources.get(source.id)
@@ -406,6 +478,12 @@ def build_index(table: Table, lookup: Lookup) -> tuple[dict[str, int], dict[str,
 
 def _text(value: Value | None) -> str:
     return value.text if value is not None else ""
+
+
+def _plain(value: Value | str | None) -> str:
+    if value is None:
+        return ""
+    return value if isinstance(value, str) else value.text
 
 
 def normalize_key(text: str, ignore_case: bool) -> str:

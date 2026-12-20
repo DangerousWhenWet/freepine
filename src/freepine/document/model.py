@@ -748,6 +748,16 @@ class LabelDocument(Model):
         """The source that gives the records, or None: then the label has one record."""
         return next((s for s in self.sources if s.lookup is None), None)
 
+    def driving_inputs(self) -> list[str]:
+        """The prompted fields that the driving source's query takes (ADR-0037, #326): the
+        records come from the values that the print form gives them."""
+        driving = self.driving()
+        if driving is None:
+            return []
+        prompted = {v.id for v in self.variables if v.prompt is not None}
+        used = [p.field for p in field_parameters(driving) if p.field in prompted]
+        return list(dict.fromkeys(used))
+
     def lookup_order(self) -> list[CsvSource | SqlSource]:
         """The complete lookup sources, each after the sources that its key comes from."""
         fields = {v.id: v for v in self.variables}

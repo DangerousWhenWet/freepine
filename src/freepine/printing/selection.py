@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from freepine.data.dataset import Value
+from freepine.data.dataset import DrivingRead, Value
 from freepine.document.model import Condition, LabelDocument
 
 RecordId = int
@@ -35,6 +35,9 @@ class Snapshot:
     # Fills the fields of lookup sources again after the inputs (ADR-0037): a prompted
     # field can be the key of a lookup. `DataSet.lookups`.
     lookup: Callable[[Mapping[str, Value]], Mapping[str, Value]] | None = None
+    # The driving source read for the form's values, when its query takes prompted
+    # fields (#326): `DataSet.read_driving`. The planner blocks until it is current.
+    driving: DrivingRead | None = None
     _cache: dict[RecordId, Mapping[str, Value]] = field(default_factory=dict, repr=False)
 
     @property
