@@ -1,5 +1,6 @@
 """Issue #54: the desktop window does not close while the title shows unsaved changes."""
 
+import contextlib
 import json
 import os
 import subprocess
@@ -43,9 +44,14 @@ def _alive(pid: int) -> bool:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    # A zombie is gone for our purpose.
-    stat = Path(f"/proc/{pid}/stat")
-    return not (stat.exists() and stat.read_text().split()[2] == "Z")
+    # A zombie is gone for our purpose. The process can exit at any moment, so a missing
+    # stat file means it is gone (#309). The state follows the name in parentheses, which
+    # can contain spaces.
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+    return stat.rsplit(")", 1)[1].split()[0] != "Z"
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="uses /proc")
@@ -72,7 +78,8 @@ def test_window_process_ends_with_the_app():
         time.sleep(0.1)
     left = [pid for pid in [child, *helpers] if _alive(pid)]
     for pid in left:
-        os.kill(pid, 9)  # do not leave them running after a failure
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, 9)  # do not leave them running after a failure
     assert not left
     # the window closed normally, before the hard-exit fallback
     assert time.monotonic() - start < EXIT_GRACE
