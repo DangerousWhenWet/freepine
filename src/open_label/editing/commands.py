@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from open_label.data.dataset import ONE_SOURCE
 from open_label.document.model import (
     FIT,
     Asset,
@@ -297,6 +298,8 @@ class AddSource(Command):
     def apply(self, document: LabelDocument) -> None:
         if any(s.id == self.source.id for s in document.sources):
             raise EditError("A source with the same ID already exists.")
+        if document.sources:  # until lookup sources exist (ADR-0037, #249)
+            raise EditError(ONE_SOURCE)
         document.sources.append(self.source.model_copy(deep=True))
 
     def revert(self, document: LabelDocument) -> None:

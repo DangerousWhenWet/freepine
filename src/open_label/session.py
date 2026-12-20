@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 from open_label.data import credentials, csv_source, paths, trust
-from open_label.data.dataset import DataSet, document_dir
+from open_label.data.dataset import ONE_SOURCE, DataSet, document_dir
 from open_label.data.trust import TrustStore
 from open_label.document import container
 from open_label.document.container import DocumentPackage
@@ -164,6 +164,8 @@ class DocumentSession:
 
     def link_csv(self, file: str | os.PathLike, name: str | None = None) -> CsvSource:
         """Add a CSV file as a source, with detected encoding and delimiter, and read it."""
+        if self.document.sources:  # until lookup sources exist (ADR-0037, #249)
+            raise ValueError(ONE_SOURCE)
         settings = csv_source.detect(file)
         path, absolute = paths.source_paths(file, document_dir(self.path))
         source = CsvSource(

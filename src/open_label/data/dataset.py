@@ -16,6 +16,14 @@ from open_label.data.csv_source import SourceUnavailable, Table
 from open_label.data.formats import apply, clock_text
 from open_label.document.model import CsvSource, LabelDocument, Source, SqlSource
 
+# Until lookup sources exist (ADR-0037), a label uses only its first source. Rows of
+# several sources were combined by row number, which mixed unrelated records (#249).
+EXTRA_SOURCE = (
+    "Only the first data source is used. Lookup sources are not available yet: "
+    "remove this source, or join the data before you link it."
+)
+ONE_SOURCE = "A label can have only one data source for now. Remove the current source first."
+
 
 @dataclass(frozen=True)
 class SourceState:
@@ -65,6 +73,10 @@ class DataSet:
         """Read every source again. A source that fails gets a problem, not an exception."""
         self.sources = {s.id: self._read(s) for s in self.document.sources}
 
+    def _extra(self, source: Source) -> bool:
+        """A source after the first: it is not read (#249)."""
+        return bool(self.document.sources) and self.document.sources[0].id != source.id
+
     def sync(self) -> None:
         """Read sources that are new or changed in the document; forget removed ones."""
         states = {}
@@ -82,6 +94,8 @@ class DataSet:
         return next(s for s in self.document.sources if s.id == source_id)
 
     def _read(self, source: Source) -> SourceState:
+        if self._extra(source):
+            return SourceState(problem=EXTRA_SOURCE, definition=source.model_copy(deep=True))
         state = self._read_sql(source) if isinstance(source, SqlSource) else self._read_csv(source)
         return replace(state, definition=source.model_copy(deep=True))
 

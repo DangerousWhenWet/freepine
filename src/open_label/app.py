@@ -20,7 +20,7 @@ from nicegui import run as nicegui_run
 from open_label import files, recovery, theme
 from open_label.canvas import LabelCanvas
 from open_label.data import credentials, sql_source, trust
-from open_label.data.dataset import Value
+from open_label.data.dataset import EXTRA_SOURCE, Value
 from open_label.data_panel import DataPanel
 from open_label.document.model import Asset, GroupElement, Media, SqlSource
 from open_label.editing import arrange, elements
@@ -283,6 +283,8 @@ class LabelView:
         self.record_selector.refresh()
         self.history_changed()
         self._not_now = set()
+        if len(session.document.sources) > 1:  # possible in files made before #249
+            ui.notify(EXTRA_SOURCE, type="warning", multi_line=True, timeout=0, close_button=True)
         self.review_queries()
 
     def review_queries(self) -> None:
