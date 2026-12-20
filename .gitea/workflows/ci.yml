@@ -132,7 +132,10 @@ jobs:
         run: tests/printing/driver/setup-queue.sh "$OPEN_LABEL_TEST_PTOUCH_QUEUE"
 
       - name: Pytest
-        run: .venv/bin/pytest -n auto --dist loadgroup
+        # 4 workers on the 6-vCPU VM: two run the browser groups, two the rest. Other jobs
+        # (package, appimage) can run at the same time; all 6 workers then starved the
+        # browser tests into timeouts (#277).
+        run: .venv/bin/pytest -n 4 --dist loadgroup
 
   package:
     # The PyInstaller folder, its self-test, and the AppImage (ADR-0030). Built on
