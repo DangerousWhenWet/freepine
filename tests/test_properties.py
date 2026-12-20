@@ -7,6 +7,8 @@ from nicegui import ui
 from nicegui.testing import User, user_simulation
 
 from freepine import app
+from freepine.text.fonts import OUTLINE_EM
+from freepine.text.layout import PT_TO_MM
 
 EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.fpine"
 
@@ -295,3 +297,30 @@ async def test_wrapped_text_warns_without_resizing():
         assert excerpt.startswith("M3 x 8 socket") and excerpt.endswith("...")
         widget(user, "run-0-value").value = "M3"
         await user.should_not_see(marker="text-overflow")
+
+
+async def test_shrink_to_fit_in_the_inspector():
+    """#240, ADR-0047."""
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        select(user, "part-number-text")
+        await user.should_not_see(marker="prop-shrink-min")
+        widget(user, "prop-height").value = 1
+        await user.should_see("Text extends beyond this box. Enlarge it or reduce the font size.")
+        size = document().find("part-number-text").style.size
+        widget(user, "prop-shrink").value = True
+        await user.should_see(marker="prop-shrink-min")
+        element = document().find("part-number-text")
+        assert element.shrink_min == round(min(6.0, size / 2), 1)
+        widget(user, "prop-shrink-min").value = 0.5
+        assert document().find("part-number-text").shrink_min == 0.5
+        await user.should_not_see(marker="text-overflow")
+        scales = [g[3] for g in canvas_node(user, "part-number-text")["glyphs"]]  # mm per unit
+        assert max(scales) * OUTLINE_EM / PT_TO_MM < size
+        widget(user, "prop-shrink-min").value = size
+        await user.should_see(f"Text extends beyond this box even at {size:g} pt.")
+        widget(user, "prop-shrink").value = False
+        assert document().find("part-number-text").shrink_min is None
+        await user.should_not_see(marker="prop-shrink-min")
+        history().undo()
+        assert document().find("part-number-text").shrink_min == size

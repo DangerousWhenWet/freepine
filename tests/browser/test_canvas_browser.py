@@ -627,7 +627,7 @@ def test_compact_mixed_text_controls(serve, example, run_steps):
     )
     icon, heights, grew, bound = result
     assert icon == "data_object"
-    assert len(heights) == 11
+    assert len(heights) == 12  # with the hidden smallest size of shrink to fit (ADR-0047)
     assert max(heights) <= 32
     assert grew and bound
 
