@@ -105,3 +105,18 @@ async def test_save_media_to_the_library_and_update_it():
         user.find(marker="new-media-remove").click()
         await user.should_see('Removed "Bin labels" from your media library.')
         assert MediaLibrary().user == []
+
+
+async def test_sheet_diagram_tracks_stock_and_clears_on_tape():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        user.find(marker="new").click()
+        user.find(marker="new-sheet").click()
+        diagram = widget(user, "new-diagram")
+        widget(user, "new-media").value = "builtin:avery-5160"
+        assert "3 across and 10 down" in diagram.content
+        assert "translate(4.762 12.7)" in diagram.content
+        widget(user, "new-media").value = "builtin:avery-5163"
+        assert "2 across and 5 down" in diagram.content
+        user.find(marker="new-tape").click()
+        assert "pattern" not in diagram.content
