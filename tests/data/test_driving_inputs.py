@@ -310,3 +310,48 @@ def test_a_per_label_prompt_cannot_drive_the_records():
     with pytest.raises(EditError, match="asked for each label"):
         checked(mixed, MakeDriving("items"))
     assert mixed.driving().id == "d"  # unchanged
+
+
+@pytest.mark.parametrize("operator", [False, True])
+async def test_final_enter_waits_for_current_records(folder, printing, operator):
+    from nicegui.testing import user_simulation
+
+    from freepine import app
+    from freepine.document import container
+    from freepine.document.model import PrintSettings
+
+    path = folder / "scan.fpine"
+    document = label()
+    document.print = PrintSettings(print_when_complete=True)
+    container.save(container.DocumentPackage(document), path)
+    app.set_document(path)
+    app._current_session().allow_query("items", always=False)
+    printing.states = type(printing)(printers=["Office"]).states
+    printing._profile = dict(margin_left=0, margin_right=0, margin_top=0, margin_bottom=0)
+    try:
+        async with user_simulation(root=app.operator_root if operator else app.root) as user:
+            await user.open("/")
+            if not operator:
+                user.find(marker="label-canvas").trigger("shortcut", {"action": "print"})
+            await user.should_see(marker="live-1-input")
+            (field,) = user.find(marker="live-1-input").elements
+            (page,) = user.find(marker="print-view").elements
+            field.value = "W1"
+            user.find(marker="live-1-input").trigger("keydown.enter", {})
+            field.value = "W2"
+            await user.should_see("1 record returned", retries=40)
+            assert not printing.jobs
+            field.value = "W1"
+            user.find(marker="live-1-input").trigger("keydown.enter", {})
+            page.value = "records"
+            page.value = "job"
+            await user.should_see("2 records returned", retries=40)
+            assert not printing.jobs
+            field.value = "W2"
+            user.find(marker="live-1-input").trigger("keydown.enter", {})
+            assert not printing.jobs
+            await user.should_see("Sent 1 label to Office", retries=40)
+            (job,) = printing.jobs
+            assert job["scenes"][0].find(document.elements[0].id).text.text == "PN-3"
+    finally:
+        app.set_document(None)
