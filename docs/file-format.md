@@ -171,6 +171,10 @@ first print of a saved label.
 - Every job of a saved label is reserved before it is sent, also without counters. A
   label without a document ID must be saved before it prints. A test print writes a
   `test` event only to a state file that exists.
+- For a per-label run, the `reserve` event includes a `series` object. Its `id` is
+  shared by the run. The fields `number`, `total`, `record`, `copy` and `printer`
+  identify the attempted label before the printer answers. Numbering starts at 1.
+  A job without this object stands alone.
 - A reprint has its own `reserve` with no counters and `reprint_of` (the first job's ID),
   then `result` and `job`. It prints the stored values with the current design.
   `document_hash` is the SHA-256 of the canonical `document.json` of the open label: when

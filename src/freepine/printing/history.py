@@ -21,7 +21,7 @@ from freepine.printing import planner
 from freepine.printing.check import used_counters
 from freepine.printing.planner import Choices, Job
 from freepine.printing.profiles import Profile
-from freepine.printing.state import JobRecord, Reservation
+from freepine.printing.state import JobRecord, Reservation, SeriesStep
 from freepine.render.scene import Scene
 
 SceneFor = Callable[[int, float | None, Mapping[str, Value]], Scene]
@@ -112,6 +112,8 @@ class HistoryEntry:
     reprint_of: str | None
     can_reprint: bool  # an accepted job whose labels are stored
 
+    series: SeriesStep | None = None
+
     @property
     def outcome_text(self) -> str:
         return {"submitted": "Printed", "voided": "Failed"}.get(self.outcome, "Unknown")
@@ -122,14 +124,16 @@ def history(jobs: Sequence[JobRecord]) -> list[HistoryEntry]:
     entries = []
     for job in reversed(jobs):
         details = job.details or {}
+        step = SeriesStep.read(job.reserve)
         entries.append(
             HistoryEntry(
                 job_id=job.job_id,
                 time=str(details.get("time") or job.reserve.get("time", "")),
                 computer=str(job.reserve.get("computer", "")),
                 user=str(job.reserve.get("user", "")),
-                printer=str(details.get("printer", "")),
-                records=list(details.get("records", [])),
+                printer=str(details.get("printer", step.printer if step else "")),
+                series=step,
+                records=list(details.get("records", [step.record] if step else [])),
                 numbers=job.reservations,
                 outcome=job.outcome,
                 error=str((job.result or {}).get("error", "")),
@@ -139,6 +143,33 @@ def history(jobs: Sequence[JobRecord]) -> list[HistoryEntry]:
             )
         )
     return entries
+
+
+def history_groups(jobs: Sequence[JobRecord]) -> list[list[HistoryEntry]]:
+    """Newest activity first. Only an explicit series ID joins jobs."""
+    groups: dict[tuple[str, str], list[HistoryEntry]] = {}
+    for entry in history(jobs):
+        key = ("series", entry.series.id) if entry.series else ("job", entry.job_id)
+        groups.setdefault(key, []).append(entry)
+    for group in groups.values():
+        if group[0].series:
+            group.reverse()
+    return list(groups.values())
+
+
+def series_title(group: Sequence[HistoryEntry]) -> str:
+    latest = group[-1]
+    total = latest.series.total
+    printed = len({e.series.number for e in group if e.outcome == "submitted"})
+    failed = sum(e.outcome == "voided" for e in group)
+    unknown = sum(e.outcome == "unknown" for e in group)
+    parts = ["Series", f"{printed} of {total} printed"]
+    if failed:
+        parts.append(f"{failed} failed")
+    if unknown:
+        parts.append(f"{unknown} unknown")
+    parts += [latest.printer, latest.time.replace("T", " ")]
+    return " · ".join(filter(None, parts))
 
 
 # ---------------------------------------------------------------- reprint

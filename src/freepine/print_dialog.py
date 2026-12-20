@@ -38,10 +38,11 @@ from freepine.printing.form import FormState, LabelSteps, Remembered, StaleProof
 from freepine.printing.history import (
     Reprint,
     ReprintError,
-    history,
+    history_groups,
     job_details,
     label_entries,
     reprint,
+    series_title,
 )
 from freepine.printing.planner import MAX_COPIES, Choices, Job, clamp
 from freepine.printing.profiles import (
@@ -53,7 +54,7 @@ from freepine.printing.profiles import (
 )
 from freepine.printing.selection import RangeError, Snapshot, selected
 from freepine.printing.settings import PrintSettings
-from freepine.printing.state import LabelState, Reservation, StateError
+from freepine.printing.state import LabelState, Reservation, SeriesStep, StateError
 from freepine.record_review import MODES, RecordReview
 from freepine.recovery import data_dir
 from freepine.render.dots import dots_image, page_dots
@@ -1212,7 +1213,16 @@ class PrintDialog:
             }
             counts = dict.fromkeys(shown, 1) if proof.step.copy == 1 else {}
             first = {k: n for k, n in shown.items() if k in self.chosen}
-            reserved = await self._reserve(state, counts, first)
+            step = proof.step
+            series = SeriesStep(
+                self.steps.series_id,
+                step.index + 1,
+                step.total,
+                step.record + 1,
+                step.copy,
+                self.queue,
+            )
+            reserved = await self._reserve(state, counts, first, series)
             if reserved is None:
                 return
             job_id, made = reserved
@@ -1249,7 +1259,8 @@ class PrintDialog:
                 else:
                     ui.label(problem[1] if problem else "No saved jobs for this label.")
                 return
-            entries = history(jobs)
+            groups = history_groups(jobs)
+            sources = {job.job_id: job for job in jobs}
             ready = (
                 self.queue is not None and self.profile is not None and not self.backend.unavailable
             )
@@ -1259,61 +1270,79 @@ class PrintDialog:
                     if ready
                     else "Choose a printer on the Job tab to reprint."
                 ).classes("flex-1 font-medium")
-                if len(entries) > 8:
-                    ui.pagination(
-                        1, (len(entries) + 7) // 8, on_change=lambda e: display(e.value)
-                    ).props("dense max-pages=5")
-            rows = ui.column().classes("w-full gap-0")
 
-            def display(page):
-                rows.clear()
-                with rows:
-                    for index in range((page - 1) * 8, min(page * 8, len(entries))):
-                        entry = entries[index]
-                        source = jobs[-1 - index]
-                        with ui.row().classes("w-full items-center py-1"):
-                            with ui.column().classes("flex-1 min-w-0 gap-0"):
-                                ui.label(
-                                    " · ".join(
-                                        filter(
-                                            None,
-                                            (
-                                                entry.time.replace("T", " "),
-                                                entry.printer,
-                                                _label_count(entry.label_count)
-                                                if entry.label_count
-                                                else "",
-                                                "Reprint" if entry.reprint_of else "",
-                                            ),
-                                        )
-                                    )
-                                ).classes("font-medium")
-                                info = [entry.user, entry.computer]
-                                if entry.records:
-                                    info.append(record_list([n - 1 for n in entry.records]))
-                                numbers = _numbers(entry, source)
-                                if numbers:
-                                    info.append("Numbers " + numbers)
-                                ui.label(" · ".join(filter(None, info))).classes(
-                                    "text-xs break-all"
-                                )
-                                if entry.error:
-                                    ui.label(entry.error).classes("text-negative text-xs")
-                            ui.label(entry.outcome_text).classes(
-                                "text-positive" if entry.can_reprint else "font-medium"
-                            )
-                            if entry.can_reprint:
-                                ui.button(
-                                    "Reprint…",
-                                    on_click=partial(self._confirm_reprint, source, numbers),
-                                ).props("outline dense no-caps").mark(
-                                    "history-reprint"
-                                ).set_enabled(ready)
-                            elif entry.outcome == "submitted":
-                                ui.label("No stored labels").classes("text-xs")
-                        ui.separator()
+            def show_group(group):
+                def show_entry(entry):
+                    self._history_row(entry, sources[entry.job_id], ready)
 
-            display(1)
+                if group[0].series:
+                    with (
+                        ui.expansion(series_title(group), icon="layers")
+                        .classes("w-full")
+                        .props("dense")
+                        .mark("history-series")
+                    ):
+                        self._history_pages(group, show_entry)
+                    ui.separator()
+                else:
+                    show_entry(group[0])
+
+            self._history_pages(groups, show_group)
+
+    @staticmethod
+    def _history_pages(items, render):
+        def display(page):
+            rows.clear()
+            with rows:
+                for item in items[(page - 1) * 8 : page * 8]:
+                    render(item)
+
+        if len(items) > 8:
+            ui.pagination(1, (len(items) + 7) // 8, on_change=lambda e: display(e.value)).props(
+                "dense max-pages=5"
+            )
+        rows = ui.column().classes("w-full gap-0")
+        display(1)
+
+    def _history_row(self, entry, source, ready):
+        with ui.row().classes("w-full items-center py-1"):
+            with ui.column().classes("flex-1 min-w-0 gap-0"):
+                ui.label(
+                    " · ".join(
+                        filter(
+                            None,
+                            (
+                                f"Label {entry.series.number} · Copy {entry.series.copy}"
+                                if entry.series
+                                else "",
+                                entry.time.replace("T", " "),
+                                entry.printer,
+                                _label_count(entry.label_count) if entry.label_count else "",
+                                "Reprint" if entry.reprint_of else "",
+                            ),
+                        )
+                    )
+                ).classes("font-medium")
+                info = [entry.user, entry.computer]
+                if entry.records:
+                    info.append(record_list([n - 1 for n in entry.records]))
+                numbers = _numbers(entry, source)
+                if numbers:
+                    info.append("Numbers " + numbers)
+                ui.label(" · ".join(filter(None, info))).classes("text-xs break-all")
+                if entry.error:
+                    ui.label(entry.error).classes("text-negative text-xs")
+            ui.label(entry.outcome_text).classes(
+                "text-positive" if entry.can_reprint else "font-medium"
+            )
+            if entry.can_reprint:
+                ui.button(
+                    "Reprint…",
+                    on_click=partial(self._confirm_reprint, source, numbers),
+                ).props("outline dense no-caps").mark("history-reprint").set_enabled(ready)
+            elif entry.outcome == "submitted":
+                ui.label("No stored labels").classes("text-xs")
+        ui.separator()
 
     async def _confirm_reprint(self, source, numbers):
         if self.busy or self.page.value != "history":
@@ -1332,6 +1361,11 @@ class PrintDialog:
                     f"Original job · {details.get('time', '').replace('T', ' ')}"
                     f" · {details.get('printer', '')}"
                 )
+                if step := SeriesStep.read(source.reserve):
+                    ui.label(
+                        f"Label {step.number} of {step.total} · Record {step.record}"
+                        f" · Copy {step.copy}"
+                    )
                 if again.warning:
                     ui.label(again.warning).classes("text-negative font-medium")
                 ui.label(
@@ -1382,7 +1416,11 @@ class PrintDialog:
         await self._send(None, again.job(document), title, "", state, new_id, again=again)
 
     async def _reserve(
-        self, state: LabelState, counts: Mapping[str, int], first: Mapping[str, int]
+        self,
+        state: LabelState,
+        counts: Mapping[str, int],
+        first: Mapping[str, int],
+        series: SeriesStep | None = None,
     ) -> tuple[str | None, list[Reservation]] | None:
         """Reserve the numbers of a job before it is sent (ADR-0036). Every job of a saved
         label is written, also without counters. None: nothing may print."""
@@ -1390,7 +1428,7 @@ class PrintDialog:
             return None, []
         try:
             with self._working():
-                return await run.io_bound(state.reserve, counts, first)
+                return await run.io_bound(state.reserve, counts, first, series)
         except StateError as error:
             ui.notify(f"Nothing was printed. {error}", type="negative", multi_line=True)
             return None
