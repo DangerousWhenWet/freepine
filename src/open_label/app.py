@@ -1377,6 +1377,11 @@ class LabelView:
                 self.canvas.on("close-requested", self.close_requested)
                 self.canvas.classes("w-full h-full").mark("label-canvas")
                 self.context_menu()
+            editor = self.data_panel.form_editor
+            editor.build_preview()
+            tabs.on_value_change(lambda: editor.hide_preview())
+            self.inspector.on_value_change(lambda: editor.hide_preview())
+            self.data_panel.switch.on_value_change(lambda: editor.hide_preview())
 
         with ui.footer().classes("ol-foot no-wrap items-center"):
             self.selection_status()

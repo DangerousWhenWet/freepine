@@ -6,6 +6,8 @@ from nicegui import ui
 
 from open_label.document.model import INPUTS, LabelDocument, PrintSettings, Prompt, Variable
 from open_label.editing.commands import AddVariable, EditError, History, SetPrint, SetVariable
+from open_label.form_view import FormView
+from open_label.printing.form import FormState, form
 from open_label.properties import BoundFields
 
 FREQUENCY = {False: "Once per job", True: "Each label"}
@@ -19,16 +21,30 @@ SPECIFIC = {
 
 
 def moved_order(document: LabelDocument, field: str, offset: int) -> list[str]:
-    """Swap adjacent prompts of one frequency. Preserve slots for inactive fields."""
+    """Move within a group or swap adjacent groups. Keep inactive slots."""
     order = list(document.print.form if document.print else [])
     prompts = document.prompted()
     order.extend(v.id for v in prompts if v.id not in order)
-    current = next(v for v in prompts if v.id == field)
-    peers = [v.id for v in prompts if v.prompt.per_label == current.prompt.per_label]
-    target = peers.index(field) + offset
-    if 0 <= target < len(peers):
-        a, b = order.index(field), order.index(peers[target])
-        order[a], order[b] = order[b], order[a]
+    model = form(document)
+    peers = model.label_fields if model.level(field) == "label" else model.job_fields
+    ids = [item.id for item in peers]
+    index = ids.index(field)
+    target = index + offset
+    if 0 <= target < len(ids):
+        if peers[index].group == peers[target].group:
+            ids[index], ids[target] = ids[target], ids[index]
+        else:
+            # At a group boundary move the adjacent groups as units.
+            def block(i):
+                group = peers[i].group
+                return [v.id for v in peers if v.group == group] if group else [ids[i]]
+
+            first, second = block(min(index, target)), block(max(index, target))
+            start = ids.index(first[0])
+            ids[start : start + len(first) + len(second)] = second + first
+        slots = set(ids)
+        replacements = iter(ids)
+        return [next(replacements) if key in slots else key for key in order]
     return order
 
 
@@ -44,11 +60,21 @@ class FormEditor(BoundFields):
         self.free_name = free_name
         self.selected: str | None = None
         self.shape = None
+        self.view: FormView | None = None
+        self.opened = False
+        self.preview = None
+        self.current_doc = None
         self.container = ui.column().classes("w-full ol-inspector").mark("form-editor")
 
     def refresh(self) -> None:
         doc = self.document()
-        fields = doc.prompted()
+        if self.current_doc is not doc:
+            self.hide_preview()
+            self.current_doc = doc
+        variables = {v.id: v for v in doc.prompted()}
+        fields = [variables[item.id] for item in form(doc).fields]
+        if not fields:
+            self.hide_preview()
         if self.selected not in {v.id for v in fields}:
             self.selected = fields[0].id if fields else None
         shape = (
@@ -64,11 +90,87 @@ class FormEditor(BoundFields):
             with self.container:
                 self._build(fields)
         self._sync()
+        if self.opened:
+            self._render_preview()
+
+    def build_preview(self) -> None:
+        with ui.column().classes("ol-inspector ol-preview-pane").mark("form-preview") as pane:
+            self.preview = pane
+            pane.set_visibility(False)
+            with ui.row().classes("items-center w-full gap-1"):
+                ui.label("Operator preview").classes("ol-heading")
+                ui.space()
+                ui.button("Reset", on_click=self._reset).props("flat dense no-caps size=sm").mark(
+                    "reset-preview"
+                )
+                ui.button(icon="close", on_click=self._close).props(
+                    'flat dense round size=sm aria-label="Close form preview"'
+                ).mark("close-preview")
+            ui.label("Try the inputs here. Answers are temporary.").classes("ol-note")
+            self.body = ui.column().classes("ol-preview-body w-full no-wrap")
+
+    def _close(self) -> None:
+        self.hide_preview()
+        self.container.client.run_javascript(f"getHtmlElement({self.toggle.id})?.focus()")
+
+    def hide_preview(self) -> None:
+        if self.opened:
+            self.opened = False
+            self.preview.set_visibility(False)
+            self.toggle.props["aria-expanded"] = "false"
+            self.body.clear()
+            self.view = None
+
+    def _toggle(self) -> None:
+        if self.opened:
+            self.hide_preview()
+        else:
+            self.opened = True
+            self.preview.set_visibility(True)
+            self._render_preview()
+            self.view.inputs[self.selected].run_method("focus")
+
+    def _reset(self) -> None:
+        self.view = None
+        self._render_preview()
+
+    def _choose(self, key: str) -> None:
+        if key != self.selected:
+            self.selected = key
+            self.refresh()
+            self.container.client.run_javascript(
+                f"getHtmlElement({self.name.id})?.scrollIntoView({{block:'nearest'}})"
+            )
+
+    def _render_preview(self) -> None:
+        self.toggle.props["aria-expanded"] = "true"
+        model = form(self.document())
+        if not self.view or self.view.state.form != model:
+            state = FormState.start(model)
+            if self.view:
+                old = self.view.state
+                for item in model.fields:
+                    if (
+                        item.id in old.typed
+                        and old.form.field(item.id).prompt.input == item.prompt.input
+                    ):
+                        state.set(item.id, old.value(item.id))
+            self.body.clear()
+            with self.body:
+                self.view = FormView(state, "preview", self._choose)
+                self.view.section("job", FREQUENCY[False])
+                self.view.section("label", FREQUENCY[True])
+        self.view.highlight(self.selected)
 
     def select(self, field: str) -> None:
         self.selected = field
         self.refresh()
         self.name.run_method("focus")
+        if self.opened:
+            row = self.view.rows[field]
+            self.container.client.run_javascript(
+                f"getHtmlElement({row.id})?.scrollIntoView({{block:'nearest'}})"
+            )
 
     def _add(self) -> None:
         v = Variable(name=self.free_name(self.document(), "Input"), prompt=Prompt(input="text"))
@@ -92,14 +194,11 @@ class FormEditor(BoundFields):
             ui.label("Prompted fields").classes("ol-heading")
             ui.space()
             if fields:
-                ui.button("Preview").on(
-                    "click",
-                    js_handler="""() => {
-                    const title = document.querySelector('.ol-form-preview')
-                    title.focus()
-                    title.scrollIntoView({block:'start'})
-                }""",
-                ).props("flat dense no-caps size=sm").mark("show-form-preview")
+                self.toggle = (
+                    ui.button("Preview", on_click=self._toggle)
+                    .props("flat dense no-caps size=sm aria-expanded=false")
+                    .mark("show-form-preview")
+                )
             ui.button("Input", icon="add", on_click=self._add).props(
                 "flat dense no-caps size=sm"
             ).mark("add-prompt")
@@ -116,19 +215,10 @@ class FormEditor(BoundFields):
                 ui.label(title).classes("ol-note ol-section")
             for index, v in enumerate(peers):
                 number += 1
-                self._row(v.id, number, False)
+                self._row(v.id, number)
                 if self.selected == v.id:
                     with ui.column().classes("ol-form-card"):
                         self._edit(v, index, len(peers))
-        (
-            ui.label("Operator preview")
-            .classes("ol-heading ol-section ol-form-preview")
-            .props("tabindex=-1")
-        )
-        for n, v in enumerate(ordered, 1):
-            if n == 1 or v.prompt.per_label != ordered[n - 2].prompt.per_label:
-                ui.label(FREQUENCY[v.prompt.per_label]).classes("ol-note")
-            self._row(v.id, n, True)
         self._field(
             ui.checkbox("Print on final Enter").props("dense").mark("form-enter"),
             lambda: self._settings().print_when_complete,
@@ -141,9 +231,9 @@ class FormEditor(BoundFields):
     def _variable(self, field: str) -> Variable:
         return next(v for v in self.document().variables if v.id == field)
 
-    def _row(self, field: str, number: int, preview: bool) -> None:
+    def _row(self, field: str, number: int) -> None:
         selected = self.selected == field
-        marker = "preview" if preview else "prompt"
+        marker = "prompt"
         button = (
             ui.button(on_click=lambda: self.select(field))
             .props(f"flat dense no-caps align=left aria-pressed={str(selected).lower()}")
@@ -152,35 +242,12 @@ class FormEditor(BoundFields):
         )
         with button, ui.column().classes("w-full gap-0 text-left"):
             caption = ui.label().mark(f"{marker}-{number}-caption")
-            if preview:
-                sample = ui.label().classes("ol-form-sample")
-                help_line = ui.label().classes("ol-note")
 
         def sync():
             v = self._variable(field)
             p = v.prompt
             title = p.caption or v.name
             caption.set_text(f"{number} · {title}" + (" *" if p.required else ""))
-            if preview:
-                value = p.default.text if p.default else ""
-                if p.input == "choice":
-                    value = next(
-                        (c.caption or c.value for c in p.choices if c.value == value), value
-                    )
-                hint = {
-                    "text": "Text",
-                    "number": "Number",
-                    "date": "YYYY-MM-DD",
-                    "choice": "Choose…",
-                    "checkbox": p.unchecked_value,
-                }[p.input]
-                suffix = " ▾" if p.input == "choice" else ""
-                if p.input == "checkbox":
-                    suffix = " ☑" if (value or hint) == p.checked_value else " ☐"
-                sample.set_text((value or hint) + suffix)
-                help_line.set_text(
-                    " · ".join(filter(None, [p.group, p.help, "Remembered" if p.remember else ""]))
-                )
 
         self._watchers.append(sync)
 
@@ -218,7 +285,7 @@ class FormEditor(BoundFields):
         )
         self._text("caption", "Caption")
         self._text("help", "Help")
-        self._text("group", "Group")
+        self.group = self._text("group", "Group")
         self._field(
             ui.select({k: k.title() for k in INPUTS})
             .props("prefix=Input aria-label=Input")
@@ -236,6 +303,7 @@ class FormEditor(BoundFields):
         if v.prompt.input == "choice":
             self._choices(len(v.prompt.choices))
         default = self._input("Default", "default")
+        default.tooltip("Use quotes for text, for example 'Hello'. Enter numbers without quotes.")
         self._field(
             default,
             lambda: p.text if (p := self._prompt().default) else "",
@@ -252,7 +320,7 @@ class FormEditor(BoundFields):
         return ui.input().props(f'prefix="{title}" aria-label="{title}"').mark(f"prompt-{key}")
 
     def _text(self, key, title, optional=False):
-        self._field(
+        return self._field(
             self._input(title, key),
             lambda: "" if (value := getattr(self._prompt(), key)) is None else str(value),
             lambda text: self._change(key, None if optional and text == "" else text),
@@ -310,4 +378,8 @@ class FormEditor(BoundFields):
                 return
             super()._commit(widget, lambda _: command, value, old)
             return
+        editing_group = not self._syncing and widget is getattr(self, "group", None)
         super()._commit(widget, make, value, old)
+        if editing_group and widget is not self.group:
+            # Joining or leaving a group can move the card while typing.
+            self.group.run_method("focus")
