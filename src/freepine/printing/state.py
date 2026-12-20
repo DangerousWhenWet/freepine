@@ -16,7 +16,7 @@ import socket
 import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -85,6 +85,35 @@ class Reservation:
             "last": self.last,
             "step": self.step,
         }
+
+
+@dataclass(frozen=True)
+class SeriesStep:
+    """One attempted label, saved before submission so failures stay in the series."""
+
+    id: str
+    number: int
+    total: int
+    record: int
+    copy: int
+    printer: str
+
+    @classmethod
+    def read(cls, reserve: Mapping[str, Any]) -> SeriesStep | None:
+        raw = reserve.get("series")
+        if not isinstance(raw, dict):
+            return None
+        try:
+            step = cls(**raw)
+        except TypeError:
+            return None
+        if not isinstance(step.id, str) or not step.id or not isinstance(step.printer, str):
+            return None
+        if any(
+            type(n) is not int or n < 1 for n in (step.number, step.total, step.record, step.copy)
+        ):
+            return None
+        return step if step.number <= step.total else None
 
 
 @dataclass
@@ -368,6 +397,7 @@ class StateFile:
         job_id: str | None = None,
         seed: Mapping[str, int] | None = None,
         reprint_of: str | None = None,
+        series: SeriesStep | None = None,
     ) -> tuple[str, list[Reservation]]:
         """Reserve `counts[variable]` numbers of each counter, before the job is sent. The
         first number is the next value read under the lock, unless the user set one in
@@ -398,6 +428,7 @@ class StateFile:
                     **_who(),
                     "counters": [r.to_json() for r in made],
                     **({"reprint_of": reprint_of} if reprint_of else {}),
+                    **({"series": asdict(series)} if series else {}),
                 },
             ]
 
@@ -569,7 +600,10 @@ class LabelState:
         self.file.set_next(variable, value)
 
     def reserve(
-        self, counts: Mapping[str, int], first: Mapping[str, int] | None = None
+        self,
+        counts: Mapping[str, int],
+        first: Mapping[str, int] | None = None,
+        series: SeriesStep | None = None,
     ) -> tuple[str | None, list[Reservation]]:
         """Reserve the numbers of a job before it is sent. An unsaved label reserves in
         memory and has no job ID. Raises StateError: then the job must not be sent."""
@@ -586,7 +620,7 @@ class LabelState:
                 self.memory[variable] = max(next_values[variable], start + count * step)
             return None, made
         self.read()  # refuses a foreign or newer file before anything is written
-        return self.file.reserve(counters, counts, first, seed=self._seed())
+        return self.file.reserve(counters, counts, first, seed=self._seed(), series=series)
 
     def reserve_reprint(self, job_id: str) -> str:
         """Reserve a reprint of an earlier job: no new numbers (ADR-0036). Returns the new

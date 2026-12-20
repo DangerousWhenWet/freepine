@@ -612,3 +612,66 @@ def test_a_reprint_warns_when_the_design_changed_and_refuses_failed_jobs(saved):
         reprint(document, JobRecord("v", {}, {"outcome": "voided"}, details))
     with pytest.raises(ReprintError, match="no stored labels"):
         reprint(document, JobRecord("o", {}, {"outcome": "submitted"}, {"printer": "p"}))
+
+
+async def test_history_groups_a_stopped_series_and_reprints_one_step(printing, stepped):
+    async with user_simulation(root=app.root) as user:
+        await open_operator(user)
+        for index, value in enumerate(("First", "Second"), 1):
+            widget(user, "live-1-input").value = value
+            user.find(marker="print-send").click()
+            await user.should_see(f"Label {index + 1} of 4")
+        user.find(marker="print-stop").click()
+
+    app.set_document(stepped)
+    async with user_simulation(root=app.operator_root) as user:
+        await user.open("/")
+        await user.should_see(marker="print-view")
+        widget(user, "print-view").value = "history"
+        series = widget(user, "history-series")
+        assert "2 of 4 printed" in series.props["label"]
+        series.value = True
+        await user.should_see("Label 2 · Copy 1")
+        buttons = list(user.find(marker="history-reprint").elements)
+        assert len(buttons) == 2
+        first = min(buttons, key=lambda button: button.id)
+        first.mark("first-attempt")
+        user.find(marker="first-attempt").click()
+        await user.should_see("Label 1 of 4 · Record 1 · Copy 1")
+        user.find(marker="confirm-reprint").click()
+        await user.should_see("Sent 1 label")
+    assert printed(printing.jobs[-1]) == ["1043"]
+    assert next_value(stepped) == 1045
+    events = [e for e in history(stepped) if e["type"] == "reserve"]
+    assert events[0]["series"]["id"] == events[1]["series"]["id"]
+    assert "series" not in events[2]
+    assert events[2]["reprint_of"] == events[0]["job"]
+
+
+def test_interleaved_series_with_failed_unknown_and_legacy_jobs():
+    from freepine.printing.history import history_groups, series_title
+    from freepine.printing.state import JobRecord
+
+    def job(key, number, outcome):
+        step = dict(id=key, number=number, total=4, record=1, copy=number, printer="Office")
+        return JobRecord(
+            f"{key}-{number}", {"series": step}, {"outcome": outcome} if outcome else None
+        )
+
+    groups = history_groups(
+        [
+            job("a", 1, "submitted"),
+            job("b", 1, "submitted"),
+            JobRecord("legacy", {}),
+            job("a", 2, "voided"),
+            job("a", 3, None),
+        ]
+    )
+    assert [[entry.job_id for entry in group] for group in groups] == [
+        ["a-1", "a-2", "a-3"],
+        ["legacy"],
+        ["b-1"],
+    ]
+    assert series_title(groups[0]) == "Series · 1 of 4 printed · 1 failed · 1 unknown · Office"
+    assert groups[1][0].series is None
+    assert not any(entry.can_reprint for entry in groups[0])

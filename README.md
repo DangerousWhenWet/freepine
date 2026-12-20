@@ -68,7 +68,9 @@ preview keeps its own data.
 Choose **File → Operator** for the print-only view. You can also start it
 directly with `freepine run FILE.fpine`. Operator mode simplifies the
 interface. It does not restrict access to the editor. The History tab shows
-jobs saved for this label. Choose **Reprint** to review the destination printer
+jobs saved for this label. Expand a series to review its individual labels.
+The count shows how many printed, including for a run you stopped early.
+Choose **Reprint** to review the destination printer
 and send the saved values and numbers with the current design. The confirmation
 warns you if the design changed. **Test print** sends a real label to the printer.
 

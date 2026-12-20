@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -391,6 +392,7 @@ class LabelSteps:
 
     def __init__(self, job: Job, state: FormState) -> None:
         self.job = job
+        self.series_id = str(uuid.uuid4())
         self.state = state
         plans = {p.record: p for p in job.record_plans()}
         labels = job.plan()
