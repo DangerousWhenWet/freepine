@@ -21,7 +21,7 @@ from nicegui import run as nicegui_run
 from open_label import files, local_access, recovery, theme
 from open_label.canvas import LabelCanvas
 from open_label.data import credentials, sql_source, trust
-from open_label.data.dataset import EXTRA_SOURCE, Value
+from open_label.data.dataset import Value
 from open_label.data_panel import DataPanel
 from open_label.dialogs import Frame
 from open_label.document.model import Asset, GroupElement, Media, SqlSource
@@ -246,8 +246,8 @@ class LabelView:
 
     @property
     def record_count(self) -> int:
-        sources = self.session.document.sources
-        return self.session.data.record_count(sources[0].id) if sources else 0
+        """The rows of the driving source (ADR-0037)."""
+        return self.session.data.records()
 
     def scene(
         self, record: int, dpi: float | None = None, overrides: Mapping[str, Value] | None = None
@@ -267,6 +267,8 @@ class LabelView:
                 messages.append(f"{source.name}: {state.problem} Showing provisional values.")
             elif state is not None:
                 messages.extend(f"{source.name}: {w}" for w in state.warnings)
+        messages += self.session.document.incomplete_lookups()
+        messages += self.session.data.duplicate_warnings()
         missing = missing_fonts(self.session.document, default_library())
         if missing:
             messages.append(missing_message(missing))
@@ -287,8 +289,6 @@ class LabelView:
         self.record_selector.refresh()
         self.history_changed()
         self._not_now = set()
-        if len(session.document.sources) > 1:  # possible in files made before #249
-            ui.notify(EXTRA_SOURCE, type="warning", multi_line=True, timeout=0, close_button=True)
         self.review_queries()
 
     def review_queries(self) -> None:
@@ -1265,6 +1265,7 @@ class LabelView:
             self.redraw,
             lambda record: self.session.data.values(record),
             label_state=lambda: self.session.state,
+            lookups=lambda values: self.session.data.lookups(values),
             counters_changed=self.counters_changed,
             save_defaults=self.save_print_defaults,
             reload_data=self.reload_print_data,

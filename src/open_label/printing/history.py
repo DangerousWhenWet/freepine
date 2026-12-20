@@ -51,11 +51,10 @@ def label_entries(
             entries[-1]["copies"] += 1
             continue
         previous = (record, position)
-        values = {
-            **job.snapshot.values(record),
-            **(inputs or {}),
-            **job.counter_values(position, job.moment),
-        }
+        values = {**job.snapshot.values(record), **(inputs or {})}
+        if inputs and job.snapshot.lookup is not None:  # a step's entry can be a key
+            values = dict(job.snapshot.lookup(values))
+        values.update(job.counter_values(position, job.moment))
         entries.append(
             {
                 "record": record + 1,

@@ -437,6 +437,9 @@ class Job:
 
     def blocked(self) -> str | None:
         """Why the job cannot print at all, or None."""
+        incomplete = self.document.incomplete_lookups()
+        if incomplete:  # the records would miss their looked-up values (ADR-0037)
+            return incomplete[0]
         if not self.choices.records:
             return "No records are selected."
         if not self.plan():
@@ -472,6 +475,9 @@ def _data_reasons(
             why = f": {value.problem}" if value.problem else "."
             message = f'"{names[variable]}" uses its provisional value "{value.text}"{why}'
             reasons.append(Reason("missing-value", message, variable))
+        elif value.no_match:  # a lookup found no row: missing data (ADR-0037)
+            message = f'"{names[variable]}" is empty: {value.problem}'
+            reasons.append(Reason("no-match", message, variable))
         elif not value.text.strip():
             reasons.append(Reason("missing-value", f'"{names[variable]}" is empty.', variable))
     return reasons

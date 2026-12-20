@@ -11,7 +11,6 @@ from nicegui import ui
 from open_label import theme
 from open_label.data import sql_source
 from open_label.data.csv_source import SourceUnavailable
-from open_label.data.dataset import ONE_SOURCE
 from open_label.dialogs import Frame
 from open_label.document.model import (
     Counter,
@@ -171,18 +170,12 @@ class DataPanel(BoundFields):
         with ui.row().classes("w-full items-center"):
             ui.label("Sources").classes("ol-heading")
             ui.space()
-            full = bool(sources)  # one source until lookup sources exist (#249)
-            for button in (
-                ui.button("Link CSV", icon="add_link", on_click=self.link)
-                .props("flat dense no-caps size=sm")
-                .mark("link-csv"),
-                ui.button("SQL", icon="add", on_click=lambda: self.edit_sql(None))
-                .props("flat dense no-caps size=sm")
-                .mark("add-sql"),
-            ):
-                if full:
-                    button.disable()
-                    button.tooltip(ONE_SOURCE)
+            ui.button("Link CSV", icon="add_link", on_click=self.link).props(
+                "flat dense no-caps size=sm"
+            ).mark("link-csv")
+            ui.button("SQL", icon="add", on_click=lambda: self.edit_sql(None)).props(
+                "flat dense no-caps size=sm"
+            ).mark("add-sql")
         if not sources:
             ui.label("No data source. Link a CSV file to print one label for each row.").classes(
                 "text-xs text-grey-7"
