@@ -16,8 +16,8 @@ The studies include alternatives. See the [ADRs](../adr/README.md) for accepted 
 Read the [dialog audit](dialog-audit.md) and open the
 [interactive comparison](dialogs.html). Keep the `dialogs` and `workspace`
 folders beside it. The study includes 26 original captures and six tasks.
-Try both sizes. Select an alternative for each task independently. The
-update scenarios for #156 run offline and simulate all checks.
+Each task starts on the layout selected in [ADR-0044](../adr/0044-compact-dialogs.md).
+The update scenarios for #156 run offline and simulate all checks.
 
 ## Workspace study (#212)
 

@@ -4,6 +4,18 @@ Study #225, part of #194. [Open the study](dialogs.html) in a browser.
 Use the buttons to compare A, B and the current dialog. The audit below
 the study contains the original captures. Updates has no current dialog.
 
+## Review outcome
+
+[ADR-0044](../adr/0044-compact-dialogs.md) records the six selected layouts.
+The study opens each task on the selected layout. A check mark identifies
+it when comparing alternatives. The original captures remain unchanged.
+
+Try **Print → Calibrate** to see the worked example. In **Data**, use
+**Test** and **Show results** to inspect all 50 sample rows. Change Test
+outcome to Empty or Failure and run Test again. The real SQL dialog at
+the audit revision already lists the count and the first 20 rows. The
+study demonstrates access to the rest of the returned rows.
+
 ## Method and limits
 
 The audit covers 13 NiceGUI dialogs. It uses Qt WebEngine at 1366 × 768 and
@@ -36,9 +48,9 @@ system windows, notifications and menus.
 | Open document | The upload shows zero progress before selection. | Show the accepted file type and a Choose file action first. |
 | Add image | The format hint is useful. The upload uses the same small icon as Open. | Use the same file selection pattern. Keep the list of formats. |
 
-## Review tasks
+## Original review tasks
 
-Use both window sizes. Switch layouts in the same task. Record where you
+These starting recommendations predate the review. Use both window sizes. Record where you
 hesitate, which value you look for first and whether the final action matches
 your intent. A and B are local to each task. Choose them independently.
 
@@ -54,7 +66,7 @@ your intent. A and B are local to each task. Choose them independently.
 These are task models. Only two sample record images are available.
 Resolution changes update the dot count. The study does not render new
 printer dots. It omits advanced controls such as sheet start positions,
-SQL parameters and some calibration inputs. The proposed stock and copy
+SQL parameters and calibration calculations. The proposed stock and copy
 ranges are illustrative. Existing application limits still apply. No action
 writes a file, starts a query, submits a job or contacts a release service.
 
@@ -99,8 +111,7 @@ does not change the update implementation.
 
 ## Scope and sequence
 
-Review the proposals before changing production dialogs. Start with #196
+Use the choices in ADR-0044 for production dialogs. Start with #196
 and the reusable header, body and action row. Then apply the selected
 patterns to New label, Print and calibration. Track data and secondary
-prompts separately. Coordinate the update UI with #156. Record the chosen
-behavior before expanding the shared theme.
+prompts separately. Coordinate the update UI with #156. Review the extended print workflow with the maintainer.

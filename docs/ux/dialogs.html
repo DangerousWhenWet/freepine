@@ -64,11 +64,25 @@ details img{width:100%;max-width:850px;display:block;border:1px solid var(--line
 #toast:empty{display:none}
 code{background:#e4eaf1;padding:1px 4px}
 @media(max-width:850px){main{padding:0 10px 20px}header{flex-wrap:wrap}nav{gap:5px}nav button{font-size:13px}}
+
+.stock-kind{display:flex;align-items:center;justify-content:center;gap:5px;height:38px;padding:0 4px}
+.stock-kind svg{width:23px;height:23px}
+#guide{width:100%;background:#f3f7fc;border:1px solid var(--line);border-radius:5px}
+.readings{display:grid;grid-template-columns:auto 1fr 1fr;align-items:center;gap:7px}
+.readings input{width:100%}
+.result{padding:8px 10px;border-radius:4px}
+.problem{background:#fff0ef;color:#932a28;border-left:3px solid #ba3535}
+.results{overflow:auto;border:1px solid var(--line);border-radius:4px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:5px 10px;border-bottom:1px solid #dae3ed}
+th{background:#eef3f9;color:var(--muted);font-size:12px}
+tr:last-child td{border:0}
+td:first-child{width:48px;color:var(--muted)}
 </style>
 <main>
 <header><b>OpenLabel</b><small>Design study / 04</small><span class="fill"></span><a href="#survey">Audit · 13 dialogs</a></header>
 <h1>From a blank label to a printed batch</h1>
-<p class="muted">Try the same task in two layouts. All actions are simulated. Nothing is saved, printed, downloaded or sent.</p>
+<p class="muted">✓ marks the chosen layout for each task. All actions are simulated. Nothing is saved, printed, downloaded or sent.</p>
 <nav id="tasks"></nav>
 <nav id="modes"></nav>
 <div id="frame"><div id="desktop"></div></div>
@@ -100,11 +114,12 @@ const audit={
 };
 const tasks={new:'New label',preview:'Preview / PDF',print:'Print',sql:'Data',unsaved:'Confirmations',updates:'Updates'};
 const modes={new:['Stock browser','Quick picker'],preview:['Wide proof','Side controls'],print:['Job summary','Preview first'],sql:['Connection first','Query first'],unsaved:['Separated actions','Grouped actions'],updates:['One panel','Separate settings']};
-const hints={new:'Find 12 mm tape. Change the length to 64 mm. Compare it with Avery 5160, then return to tape.',preview:'Inspect the second record, change resolution and save all records. Check both actions at 740 × 600.',print:'Set two copies of all four records. Can you confirm eight labels and find the calibration warning?',sql:'Try a file source, then switch to SQL. Follow Test through to query approval.',unsaved:'Compare the distance between Save and Discard. Try removing a linked source and recovering a document.',updates:'Start without a release address. Use the sample feed, check manually, and try the failed verification scenario.'};
-const notes={new:'A exposes the collection and dimensions together. B suits a familiar stock and needs fewer controls. The adjustable tape length here is a proposal.',preview:'A gives the proof more width. B keeps resolution and output scope in a separate column. Both reserve the bottom row for actions.',print:'A keeps printer, copies and total together. B gives more space to the proof. The example uses the current tape job and a simulated printer.',sql:'A keeps connection fields before the query. B puts the editor first. CSV uses a native picker in the desktop app. The review step is proposed.',unsaved:'A keeps the destructive choice apart from the default. B clusters all decisions at the right. Neither option makes discard the default.',updates:'A keeps preferences in view. B separates settings from release notes. Manual checks are independent of automatic checks. Verification and installation here are simulations.'};
+const hints={new:'Find 12 mm tape. Change the length to 64 mm. Compare it with Avery 5160, then return to tape.',preview:'Inspect the second record, change resolution and save all records. Check both actions at 740 × 600.',print:'Set two copies of all four records. Select Calibrate to compare the scale reading and the measured gap.',sql:'Select Test, expand the results and page through the sample. Change the outcome to try an empty result or a failed query.',unsaved:'Compare the distance between Save and Discard. Try removing a linked source and recovering a document.',updates:'Start without a release address. Use the sample feed, check manually, and try the failed verification scenario.'};
+const notes={new:'A exposes the collection and dimensions together. B suits a familiar stock and needs fewer controls. The adjustable tape length here is a proposal.',preview:'A gives the proof more width. B keeps resolution and output scope in a separate column. Both reserve the bottom row for actions.',print:'A keeps printer, copies and total together. B gives more space to the proof. The example uses the current tape job and a simulated printer.',sql:'A keeps connection fields before the query. B puts the editor first. CSV uses a native picker in the desktop app. The review step is proposed.',unsaved:'A keeps the destructive choice apart from the default. B clusters all decisions at the right. Neither option makes discard the default.',updates:'A keeps preferences in view. A future Settings entry opens this same dialog. Manual checks are independent of automatic checks. Verification and installation here are simulations.'};
+const selected={new:0,preview:1,print:0,sql:1,unsaved:0,updates:0};
 let task='new',mode=0,width=1366,live=false,closed=false;
 const stocks=[['Roll','Brother DK-11209',62,29],['Roll','Brother DK-11204',54,17],['Roll','Brother DK-11202',100,62],['Tape','12 mm tape',50,12],['Tape','18 mm tape',50,18],['Tape','24 mm tape',50,24],['Sheet','Avery 5160',66.675,25.4],['Sheet','Avery 5163',101.6,50.8]];
-let stock=0,lengthMM=50,record=0,all=false,copies=1,dpi=300,smooth=false,db='CSV',confirm='unsaved',scenario='Available',phase='idle',automatic=false,pre=false,feed=false,prefs=false,cal=false;
+let stock=0,lengthMM=50,record=0,all=false,copies=1,dpi=300,smooth=false,db='SQLite',confirm='unsaved',scenario='Available',phase='idle',automatic=false,pre=false,feed=false,prefs=false,cal=false;
 const btn=(text,action,cls='',active=null)=>`<button class="${cls}" data-do="${action}" ${active===null?'':'aria-pressed="'+active+'"'}>${text}</button>`;
 const pick=(name,id,options,current)=>`<label>${name}<select id="${id}">${options.map((o,i)=>`<option ${o===current?'selected':''}>${o}</option>`).join('')}</select></label>`;
 const check=(text,id,on)=>`<label class="check"><input type="checkbox" id="${id}" ${on?'checked':''}>${text}</label>`;
@@ -112,15 +127,53 @@ const space='<span class="fill"></span>';
 function panel(title,body,actions,size=660,cls=''){
  return `<section data-size="${size}" class="dialog ${cls}" aria-label="${title}"><div class="title"><strong>${title}</strong>${space}<small>OpenLabel</small>${btn('×','close')}</div><div class="content">${body}</div><div class="actions">${actions}</div></section>`
 }
+const stockIcons={
+ Roll:'<ellipse cx="7" cy="11" rx="5" ry="8"/><ellipse cx="7" cy="11" rx="1.6" ry="3"/><path d="M7 3h8c3 0 5 4 5 8v4l2 4H7M12 13h8"/>',
+ Tape:'<path d="M2 7h20l-2 3 2 3-2 4H2zM6 7v10M10 11h6M10 14h4"/>',
+ Sheet:'<rect x="4" y="2" width="16" height="20" rx="1"/><path d="M12 2v20M4 9h16M4 15h16"/>'
+};
+function stockIcon(k){
+ return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">${stockIcons[k]}</svg>`;
+}
 function create(){
  let [kind,name,w,h]=stocks[stock];if(kind==='Tape')w=lengthMM;
  const subset=stocks.filter(s=>s[0]===kind);
- let tabs='<div class="pills">'+['Roll','Tape','Sheet'].map(k=>btn(k,'type'+k,'',kind===k)).join('')+'</div>';
+ let tabs='<div class="pills">'+['Roll','Tape','Sheet'].map(k=>btn(stockIcon(k)+k,'type'+k,'stock-kind',kind===k)).join('')+'</div>';
  let rows=subset.map(s=>btn(`<span>${s[1]}<small>${kind==='Tape'?'Continuous':s[2]+' × '+s[3]+' mm'}</small></span>`,'stock'+stocks.indexOf(s),'stock',name===s[1])).join('');
  let sizes=kind==='Tape'?`<label>Label length (mm)<input id="length" type="number" min="10" max="300" value="${w}"></label>`:`<div class="box"><b>${w} × ${h} mm</b><br>${kind==='Roll'?'One label per position':stock===6?'Letter · 3 across × 10 down':'Letter · 2 across × 5 down'}</div>`;
  const diagram=kind==='Sheet'?`<div style="display:grid;grid-template-columns:repeat(${stock===6?3:2},1fr);gap:2px;width:96px;height:122px;padding:6px;background:white">${'<i style="background:#d9e6f5;border:1px solid #92a9c4"></i>'.repeat(stock===6?30:10)}</div>`:`<div class="blank" style="width:${Math.min(245,w*110/h)}px;aspect-ratio:${w}/${h};min-height:10px;border-radius:${kind==='Roll'?6:0}px"></div>`;
  const proof=`<div class="stage">${diagram}</div>`;
  return panel('New label',mode?`<div class="form">${pick('Stock','stock',stocks.map(s=>s[1]),name)}${sizes}${proof}</div>`:`<div class="split"><div class="form">${tabs}${rows}</div><div class="form">${proof}${sizes}</div></div>`,`<small>${w} × ${h} mm per label</small>`+space+btn('Cancel','close')+btn('Create label','finish','primary'),mode?420:650)
+}
+const readings={};
+function calibration(){
+ // Top scale at 24 px/mm vertically. The simulated print is shifted by 0.25 mm.
+ const blocks=Array.from({length:10},(_,i)=>{
+  const y=30+i*6,top=Math.max(56,y),x=24+i*22;
+  return `<rect x="${x}" y="${top}" width="15" height="${y+29-top}" fill="${i===5?'#155da5':'#33495e'}"/>
+   ${i%4===0?`<text x="${x+7}" y="130" text-anchor="middle">${i/4}</text>`:''}`
+ }).join('');
+ const guide=`<svg id="guide" viewBox="0 0 310 169" role="img" aria-label="Top tape edge. Five clipped blocks line up. The first complete block is one step past 1 mm. Its gap to the tape edge measures 1.50 mm.">
+ <g font-family="system-ui" font-size="12" fill="#23415d">
+ <text x="12" y="16">Tape edge</text><path d="M10 24H300V144H10Z" fill="white" stroke="#93a7bb"/>
+ ${blocks}
+ <path d="M14 56H129" stroke="#ab5b12" stroke-width="1.5" stroke-dasharray="4 2"/>
+ <text x="24" y="47" fill="#914a0a">Clipped</text>
+ <path d="M142 60V24m-4 4 4-4 4 4m-8 28 4 4 4-4" stroke="#155da5" fill="none" stroke-width="1.5"/>
+ <text x="151" y="42" fill="#155da5">Gap 1.50 mm</text>
+ <path d="M142 92v12H119" fill="none" stroke="#155da5"/>
+ <text x="18" y="108" fill="#155da5">First whole block</text>
+ <text x="12" y="161">Scale steps · 0.25 mm</text></g></svg>`;
+ const rows=['Top','Bottom','Left','Right'].map(side=>`<b>${side}</b>`+
+ ['Scale','Gap'].map(name=>`<input type="number" aria-label="${side} ${name} in mm" data-reading="${side+name}" min="0" step="${name==='Scale'?0.25:'any'}" value="${readings[side+name]||''}">`).join('')).join('');
+ return panel('Calibrate · Studio 300',`<div class="split">
+ <div class="form"><h3>How to read the top scale</h3>${guide}
+ <div>Find the first whole block. One step past 1 gives a <b>1.25 mm scale reading</b>.</div>
+ <div>Measure from the tape edge to that block with a ruler or calipers. Here the <b>gap is 1.50 mm</b>.</div></div>
+ <div class="form"><h3>12 mm tape · readings in mm</h3>
+ <div class="readings"><span>Edge</span><span>Scale</span><span>Gap</span>${rows}</div>
+ <small>Use your printed label for all four edges. The drawing is an enlarged example.</small></div></div>`,
+ btn('Back to Print','cal')+space+btn('Print calibration label','finish')+btn('Save readings','finish','primary'),700)
 }
 function output(){
  const print=task==='print',n=(all?4:1)*copies;
@@ -132,21 +185,42 @@ function output(){
   const dots=`<small>${Math.round(50*dpi/25.4)} × ${Math.round(12*dpi/25.4)} dots</small>`;
   return panel('Preview / PDF',mode?`<div class="split"><div class="form">${proof}${browse}</div><div class="form">${settings}${dots}<h3>PDF pages</h3>${pick('Records','range',['This record','All 4 records'],all?'All 4 records':'This record')}</div></div>`:`<div class="form"><div class="row">${settings}${space}${dots}</div>${proof}${browse}</div>`,(mode?'':scope)+space+btn('Close','close')+btn('Save PDF','finish','primary'),880,'preview')
  }
- if(cal)return panel('Calibrate · Studio 300',`<div class="form"><h3>12 mm tape</h3><div class="box">1　Print a calibration label on the selected tape.</div><div class="notice">2　Hold the label as shown in the editor. Find the first complete block on each edge. Measure its gap in mm.</div><div class="split">${['Top','Bottom','Left','Right'].map(k=>`<label>${k} gap (mm)<input type="number" min="0" step=".25"></label>`).join('')}</div></div>`,btn('Back to Print','cal')+space+btn('Print calibration label','finish','primary'));
+ if(cal)return calibration();
  const job=`<div class="form">${pick('Printer','printer',['Studio 300 · Idle','No printer'],offline?'No printer':'Studio 300 · Idle')}${scope}<label>Copies per record<input type="number" min="1" max="99" id="copies" value="${copies}"></label></div>`;
  const issue=offline?'<div class="notice">No printer available. Select a printer to continue.</div>':`<div class="notice row"><span class="fill"><b>Printable area unknown</b><br>Check the margins before printing.</span>${btn('Calibrate','cal')}</div>`;
  return panel('Print',`<div class="form">${mode?proof+job:`<div class="split">${job}${proof}</div>`}${issue}</div>`,`<b>${n} label${n===1?'':'s'} · 12 mm tape</b>`+space+btn('Cancel','close')+(offline?'<button disabled>Print</button>':btn('Test print','finish')+btn('Print anyway','finish','primary')),mode?540:680)
 }
 let offline=false,trust=false,notesOpen=false;
+let outcome='50 rows',tested=false,expanded=false,page=0,limit=10000;
+const pageSize=8;
+function queryResult(){
+ if(!tested)return '';
+ if(outcome==='Failure')return '<div class="result problem" role="alert"><b>Query failed</b> · Table “parts” was not found. Check the database and table name.</div>';
+ if(outcome==='Empty')return '<div class="result good" role="status"><b>✓ 0 rows returned</b> · The query ran successfully.</div>';
+ const start=page*pageSize, end=Math.min(start+pageSize,50);
+ const rows=Array.from({length:end-start},(_,i)=>{
+  const n=start+i+1;
+  const part=['Hex bolt','Socket screw','Lock nut','Washer','Pan head screw'][(n-1)%5];
+  return `<tr><td>${n}</td><td>PN-${String(n).padStart(4,'0')}</td><td>${part} M${[6,4,8,5,3][(n-1)%5]} · Bin ${Math.ceil(n/5)}</td></tr>`;
+ }).join('');
+ const toggle=`<button data-do="expand" aria-expanded="${expanded}">${expanded?'Hide':'Show'} results</button>`;
+ return `<div class="row result good"><b role="status">✓ 50 rows returned</b>${space}${toggle}</div>`+
+ (expanded?`<div class="results"><table aria-label="Query results"><thead><tr><th>#</th><th>part_number</th><th>description</th></tr></thead><tbody>${rows}</tbody></table></div>
+ <div class="row"><small>Rows ${start+1}–${end} of 50 · sample</small>${space}
+ <button data-do="backPage" ${page===0?'disabled':''}>Previous</button>
+ <button data-do="nextPage" ${end===50?'disabled':''}>Next</button></div>`:'')
+}
 function data(){
  const tabs='<div class="pills">'+['CSV','SQLite','PostgreSQL'].map(d=>btn(d,'db'+d,'',db===d)).join('')+'</div>';
  const sql=`<label>Query<textarea readonly>SELECT part_number, description
 FROM parts</textarea></label>`;
- if(trust)return panel('Allow this query?',`<div class="form"><b>Catalogue · ${db} · ${db==='PostgreSQL'?'example.invalid / parts':'parts.sqlite'}</b>${sql}<small>Run once applies to this session. Always allow remembers this query on this computer.</small></div>`,btn('Not now','trust')+space+btn('Always allow this query','finish')+btn('Run once','finish','primary'),540);
+ if(trust)return panel('Allow this query?',`<div class="form"><b>Catalogue · ${db} · ${db==='PostgreSQL'?'example.invalid / parts':'parts.sqlite'}</b>${sql}<small>Run once applies to this session. Always allow remembers this query on this computer.</small></div>`,btn('Not now','trust')+space+btn('Always allow this query','approve')+btn('Run once','approve','primary'),540);
  const conn=db==='PostgreSQL'?'<div class="split"><label>Connection<input value="example.invalid" readonly></label><label>Database<input value="parts" readonly></label></div>':`<div class="box row">${db==='CSV'?'parts.csv':'parts.sqlite'}${space}${btn('Choose file','finish')}</div>`;
  const fields='<div class="box"><h3>First record · 4 rows</h3><p>PartNumber　 PN-0001</p>Description　 Hex bolt M6 × 20</div>';
- const body=db==='CSV'?(mode?fields+conn:conn+fields):(mode?sql+conn:conn+sql)+pick('Row limit','limit',[100,1000,10000,100000],10000);
- return panel('Link a data source',`<div class="form">${tabs}${body}</div>`,(db==='CSV'?'':btn('Test','trust'))+space+btn('Cancel','close')+btn(db==='CSV'?'Link CSV':'Add source','finish','primary'),550)
+ const body=db==='CSV'?(mode?fields+conn:conn+fields):(mode?sql+conn:conn+sql)+pick('Row limit','limit',[100,1000,10000,100000],limit);
+ const form=expanded?'':tabs+body;
+ return panel('Link a data source',`<div class="form">${form}${queryResult()}</div>`,
+ (db==='CSV'?'':btn('Test','test')+btn('Review permission','trust'))+space+btn('Cancel','close')+btn(db==='CSV'?'Link CSV':'Add source','finish','primary'),580)
 }
 function decision(){
  const [title,copy,bad,good]={
@@ -184,8 +258,8 @@ function render(){
  const focus=document.activeElement;
  const prior=focus?.dataset?.do, id=focus?.id;
  $('tasks').innerHTML=Object.entries(tasks).map(([k,t])=>btn(t,'task'+k,'',task===k)).join('');
- const extras=task==='unsaved'?pick('Example','example',['unsaved','remove','recovery'],confirm):task==='updates'?pick('Scenario','scenario',['Available','Current','Offline','Verification fails'],scenario):'';
- $('modes').innerHTML=modes[task].map((v,i)=>btn((i?'B · ':'A · ')+v,'mode'+i,'',i===mode&&!live)).join('')+extras+space+(task==='updates'?'':btn(task==='sql'&&!trust?'Current SQL':'Current','current','',live))+btn('1366 × 768','wide','',width===1366)+btn('740 × 600','small','',width===740)+btn('Reset','reset');
+ const extras=task==='sql'&&db!=='CSV'?pick('Test outcome','outcome',['50 rows','Empty','Failure'],outcome):task==='unsaved'?pick('Example','example',['unsaved','remove','recovery'],confirm):task==='updates'?pick('Scenario','scenario',['Available','Current','Offline','Verification fails'],scenario):'';
+ $('modes').innerHTML=modes[task].map((v,i)=>btn((i?'B · ':'A · ')+v+(selected[task]===i?' ✓':''),'mode'+i,'',i===mode&&!live)).join('')+extras+space+(task==='updates'?'':btn(task==='sql'&&!trust?'Current SQL':'Current','current','',live))+btn('1366 × 768','wide','',width===1366)+btn('740 × 600','small','',width===740)+btn('Reset','reset');
  const desktop=$('desktop');
  desktop.style.width=width+'px';desktop.style.height=(width===740?600:768)+'px';
  desktop.className=live?'live':'';
@@ -205,7 +279,7 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('[data-do]');if(!b)return;
  const a=b.dataset.do;let message='';
  if(a==='reset'){location.reload();return}
- if(a.startsWith('task')){task=a.slice(4);live=closed=cal=trust=prefs=false}
+ if(a.startsWith('task')){task=a.slice(4);mode=selected[task];live=closed=cal=trust=prefs=false}
  if(a.startsWith('mode')){mode=+a.slice(-1);closed=live=prefs=false}
  if(a==='close')closed=true;
  if(a==='open')closed=false;
@@ -216,7 +290,12 @@ document.addEventListener('click',e=>{
  if(a==='next'||a==='prev')record=1-record;
  if(a==='one'||a==='all')all=a==='all';
  if(a==='cal')cal=!cal;
- if(a.startsWith('db'))db=a.slice(2);
+ if(a.startsWith('db')){db=a.slice(2);tested=expanded=false}
+ if(a==='test'){tested=true;expanded=false;page=0}
+ if(a==='expand')expanded=!expanded;
+ if(a==='backPage'&&page>0)page--;
+ if(a==='nextPage'&&page<6)page++;
+ if(a==='approve'){trust=false;message='Simulated permission only'}
  if(a==='trust')trust=!trust;
  if(a==='prefs')prefs=!prefs;
  if(a==='feed'){feed=!feed;phase='idle'}
@@ -228,9 +307,14 @@ document.addEventListener('click',e=>{
  if(a==='finish')message=b.innerText+' · Simulation only';
  render();$('toast').textContent=message
 });
+document.addEventListener('input',e=>{
+ if(e.target.dataset.reading)readings[e.target.dataset.reading]=e.target.value;
+});
 document.addEventListener('change',e=>{
  const t=e.target,v=t.value;
  switch(t.id){
+ case 'limit':limit=+v;tested=expanded=false;break;
+ case 'outcome':outcome=v;tested=expanded=false;break;
  case 'stock':stock=t.selectedIndex;break;
  case 'length':lengthMM=Math.max(10,Math.min(300,+v||50));break;
  case 'range':all=!!t.selectedIndex;break;

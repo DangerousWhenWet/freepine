@@ -54,3 +54,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0041](0041-prompted-fields-and-forms.md) | Prompted fields and operator input forms | Accepted |
 | [0042](0042-lock-and-do-not-print.md) | Locked and do-not-print elements, and hiding while editing | Accepted |
 | [0043](0043-data-bound-images.md) | Images chosen by data | Accepted |
+| [0044](0044-compact-dialogs.md) | Compact dialogs | Accepted |
