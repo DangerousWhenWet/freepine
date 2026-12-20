@@ -92,7 +92,17 @@ The examples, built by `examples/build_examples.py`:
 - `part-label-24mm.olabel`: the same label on 24 mm tape, inside the printable band of the
   PT-D600 on Linux. Use it for test prints.
 
-Both modes listen on 127.0.0.1 only.
+Both modes listen on 127.0.0.1 only, and only the window of this launch can use the
+server (#229):
+
+- Each launch makes a random token. The window opens `/?token=…`; the server sets a cookie
+  and removes the token from the address. Requests without the cookie get 403.
+- The Host header must be the server's own loopback address and port, and Socket.IO accepts
+  only the app's own origin. This stops web pages that use DNS rebinding.
+- Browser mode prints the address with the token, for example
+  `OpenLabel is at http://127.0.0.1:8080/?token=…`, and opens it. With `--no-show`, open the
+  printed address. `http://127.0.0.1:8080/` alone gets 403.
+- Tests set `OPEN_LABEL_UI_TOKEN` to a fixed token.
 
 The desktop window uses pywebview:
 

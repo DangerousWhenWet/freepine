@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import time
+import webbrowser
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from fastapi import Response
 from nicegui import Client, app, background_tasks, context, ui
 from nicegui import run as nicegui_run
 
-from open_label import files, recovery, theme
+from open_label import files, local_access, recovery, theme
 from open_label.canvas import LabelCanvas
 from open_label.data import credentials, sql_source, trust
 from open_label.data.dataset import Value
@@ -1410,8 +1411,17 @@ def run(
     *, native: bool = True, port: int | None = None, file: str | None = None, show: bool = True
 ) -> None:
     set_document(file)
+    # Only this launch's window may use the server (#229).
+    from nicegui import core
+    from nicegui.native import find_open_port
+
+    port = port or (find_open_port(host="127.0.0.1") if native else 8080)
+    token = local_access.new_token()
+    url = local_access.start_url(port, token)
+    local_access.protect(app, core.sio, port, token)
     if native:
         configure_native_backend()
+        app.native.window_args["url"] = url  # NiceGUI would open the address without the token
         ui.run(
             root,
             title=TITLE,
@@ -1422,4 +1432,15 @@ def run(
             show_welcome_message=False,
         )
     else:
-        ui.run(root, title=TITLE, host="127.0.0.1", port=port or 8080, reload=False, show=show)
+        print(f"{TITLE} is at {url}", flush=True)
+        if show:
+            app.on_startup(lambda: webbrowser.open(url))
+        ui.run(
+            root,
+            title=TITLE,
+            host="127.0.0.1",
+            port=port,
+            reload=False,
+            show=False,
+            show_welcome_message=False,
+        )
