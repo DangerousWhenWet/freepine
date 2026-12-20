@@ -25,6 +25,7 @@ Units: millimetres for lengths, degrees for angles, points for font sizes.
 {
   "format": "open-label",
   "format_version": 1,
+  "document_id": "2f7c0a3e-1b2d-4c5e-8f90-123456789abc",
   "media": {
     "name": "",
     "kind": "roll",
@@ -53,6 +54,7 @@ Units: millimetres for lengths, degrees for angles, points for font sizes.
 
 | Key | Contents |
 | --- | --- |
+| `document_id` | A random UUID made when the label is created (ADR-0036). It never changes, also not on Save. A file without one gets one when it is opened and keeps it from the next save. The state file names it |
 | `media` | The label stock (ADR-0017). See [Media](#media) |
 | `sources` | Data sources. `"type": "csv"`: `path` (relative to the document), `absolute_path`, `encoding`, `delimiter`, `has_header`. `"type": "sql"` (ADR-0028): `driver` (`sqlite`, `postgresql`, `mysql`, `odbc`), `path` and `absolute_path` for SQLite only, `host`, `port`, `database`, `user`, for ODBC `odbc_driver` and `options` (more `key=value;` pairs; without a host, `database` is a DSN), `query`, `parameters` (`name` and `value`; `:name` in the query) and `row_limit` (100, 1000, 10000 or 100000). The password is never stored |
 | `variables` | `id`, `name`, `provisional` value, and optionally `source` and `column` (set together), or a `counter` (ADR-0026): `start`, `step`, `digits` (zero padding) and `next` (the number of the next label). A counter has no source. A variable that is not a counter can have a `format` (ADR-0027): `{"kind": "text", "case": "as_is" | "upper" | "lower"}`, `{"kind": "number", "decimals": 0-6, "thousands": "" | "," | "." | " "}` or `{"kind": "date", "pattern": "yyyy-mm-dd" | "dd.mm.yyyy" | "mm/dd/yyyy"}`. A variable with `clock` (`"date"` or `"time"`) has the time the print job is made as its value. It has no source and is not a counter. Only a print date can have a format, and only a date format. A variable with a `prompt` (ADR-0041) gets its value when the label prints: see [Prompts](#prompts). It has no source, counter or clock |
@@ -147,6 +149,26 @@ drawn without external resources (ADR-0020).
 open-label writes the same text for the same document: keys in a fixed order, 2-space
 indentation, numbers rounded to 4 decimal places, and no keys whose value is empty
 (`null`). Two saves of an unchanged document give identical files.
+
+## State file
+
+Counter numbers and the print history are not in the label. They are in the state file
+next to it (ADR-0036): `part-label.olabel` has `part-label.olabel-state`. It is made at the
+first print of a saved label.
+
+- UTF-8 JSON Lines. Lines are only appended. Readers ignore a last line that is not
+  complete, lines that are not JSON, and event types that they do not know.
+- The first line is the header:
+  `{"type": "header", "format": "open-label-state", "format_version": 1, "document_id": "…"}`.
+  A file with another document ID belongs to another label and is not used.
+- Events: `reserve` (before a job is sent: `job`, `time`, `computer`, `user`, and
+  `counters`, each with `variable`, `first`, `last` and `step`), `result` (`job`, `outcome`
+  `submitted` or `voided`, and `error` for `voided`), `job` (the details of an accepted job),
+  `test` (`time`, `printer`), `next` (`variable`, `value`: set in the Data panel) and `note`.
+- A counter's next value is the largest of its start, its last `next` event and its highest
+  reserved number plus the step. Reserved numbers count also when their job has no result.
+- A writer holds `part-label.olabel-state.lock`, made with exclusive create, while it reads
+  the new lines and appends. A lock older than 60 seconds is removed, with a `note`.
 
 ## Versions
 

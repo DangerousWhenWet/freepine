@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -30,7 +31,10 @@ def test_example_files_load_and_match_the_expected_text(path):
     """Each example opens with the current code and gives the stored current-version text."""
     package = load(path)
     expected = path.with_suffix(".expected.json")
-    assert to_json(package.document) == expected.read_text(encoding="utf-8")
+    data = json.loads(to_json(package.document))
+    # A file without a document ID gets a new one when it opens (ADR-0036).
+    assert re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", data.pop("document_id"))
+    assert data == json.loads(expected.read_text(encoding="utf-8"))
 
 
 def test_newer_version_is_refused_with_the_needed_version():
