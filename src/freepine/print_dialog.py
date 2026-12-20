@@ -19,6 +19,7 @@ from freepine.data.dataset import DataSet, DrivingRead, Value
 from freepine.dialogs import Frame
 from freepine.document.model import LabelDocument, Media
 from freepine.form_view import FormView
+from freepine.lookup_feedback import LookupFeedback
 from freepine.media.library import describe
 from freepine.printing import planner
 from freepine.printing.check import Problem, TextFitCache, record_list, used_counters
@@ -399,9 +400,15 @@ class PrintDialog:
             self.form_view.section(
                 self.level, "Once per job" if self.level == "job" else "Each label"
             )
+            self.feedback = LookupFeedback(self.document(), self.form_view)
+            self.editing_key = None
             self.cue = ui.label().classes("ol-note").props("role=status").mark("form-cue")
             for key, widget in self.form_view.inputs.items():
-                widget.on_value_change(self._changed)
+                if key in self.feedback.keys and isinstance(widget, ui.input):
+                    widget.on_value_change(lambda k=key: self._edit_key(k))
+                    widget.on("blur", lambda k=key: self._commit_key(k))
+                else:
+                    widget.on_value_change(self._changed)
                 widget.on(
                     "keydown.enter",
                     self._enter_handler(key),
@@ -414,6 +421,27 @@ class PrintDialog:
                 }""",
                 )
 
+    def _edit_key(self, key):
+        if self.busy or not self.dialog.value:
+            return
+        self.editing_key = key
+        self.waiting_enter = None
+        self.generation += 1
+        self.job = None
+        self.proof = None
+        self.proof_box.set_visibility(False)
+        self.feedback.clear()
+        self.problem_list.clear()
+        self.cue.text = "Press Enter or leave the field to look up the value."
+        self.summary.text = "Editing lookup key"
+        self.send.disable()
+        self.test.disable()
+
+    def _commit_key(self, key):
+        if self.editing_key == key and self.dialog.value:
+            self.editing_key = None
+            self.refresh()
+
     def _enter_handler(self, key):
         def enter():
             if self.busy or self.page.value != "job" or key not in self.form_view.inputs:
@@ -425,6 +453,7 @@ class PrintDialog:
                 self.form_view.messages[key].text = result.message
                 self._focus(key)
                 return
+            self._commit_key(key)
             keys = list(self.form_view.inputs)
             index = keys.index(key)
             if index + 1 < len(keys):
@@ -555,7 +584,7 @@ class PrintDialog:
             self.reload_data()
 
     def data_changed(self):
-        if not self.dialog.value or self.busy:
+        if not self.dialog.value or self.busy or self.editing_key:
             return
         if self.started:
             # Keep the original series, but resolve the current step against the new lookup.
@@ -733,7 +762,7 @@ class PrintDialog:
             background_tasks.create(self._resume_enter(self.generation))
 
     def refresh(self, *, keep_enter=False):
-        if self.busy:
+        if self.busy or self.editing_key:
             return
         if not keep_enter:
             self.waiting_enter = None
@@ -882,6 +911,7 @@ class PrintDialog:
             self.start.max = len(slot_origins(media))
             self.start.update()
         if self.query and not count:
+            self.feedback.clear()
             self.blocked = job.blocked() if self.driving else "Reading records…"
             for field in self.state.form.label_fields:
                 if field.id in document.driving_inputs():
@@ -990,6 +1020,11 @@ class PrintDialog:
             "Black dots only. " if self.profile is not None and self.profile.black_only else ""
         )
         self.caption.text = f"{dpi} dpi. {dots_note}" + ("Grey: does not print." if shaded else "")
+        if self.feedback.dependencies:
+            shown = actual if step else job
+            self.feedback.display(shown.snapshot.values(record), record)
+            if not missing and any(note.text for note in self.feedback.notes.values()):
+                self.cue.text = ""
         if self.pending_lookup:
             self.cue.text = "Waiting for lookup results…"
         self._show_problems()

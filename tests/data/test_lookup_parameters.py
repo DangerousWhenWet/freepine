@@ -276,8 +276,10 @@ async def test_the_sql_dialog_sets_a_field_parameter_and_keeps_the_lookup(folder
 @pytest.mark.parametrize("operator", [False, True])
 async def test_pending_prompt_lookup_stops_production(folder, printing, monkeypatch, operator):
     started, release = threading.Event(), threading.Event()
+    calls = []
 
     def delayed(source, password):
+        calls.append(source.parameters[0].value)
         if source.parameters[0].value == "ABC":
             started.set()
             release.wait(10)
@@ -299,15 +301,23 @@ async def test_pending_prompt_lookup_stops_production(folder, printing, monkeypa
                 user.find(marker="label-canvas").trigger("shortcut", {"action": "print"})
             await user.should_see(marker="live-1-input")
             (field,) = user.find(marker="live-1-input").elements
+            field.value = "A"
+            field.value = "AB"
             field.value = "ABC"
+            assert not any(key in calls for key in ("A", "AB", "ABC"))
             user.find(marker="live-1-input").trigger("keydown.enter", {})
+            user.find(marker="live-1-input").trigger("blur", {})
             assert await asyncio.to_thread(started.wait, 4)
+            assert calls.count("ABC") == 1
             await user.should_see("Waiting for lookup results")
             (send,) = user.find(marker="print-send").elements
             assert not send.enabled
             assert not printing.jobs
             release.set()
             await user.should_see("Ready to print", retries=40)
+            await user.should_see("Weight · 5 g")
+            assert not any(key in calls for key in ("A", "AB"))
+            assert calls.count("ABC") == 1
             assert send.enabled
             assert not printing.jobs
             user.find(marker="print-send").click()
@@ -315,4 +325,40 @@ async def test_pending_prompt_lookup_stops_production(folder, printing, monkeypa
             assert "5 g" in printing.jobs[0]["scenes"][0].find("part-number-text").text.text
     finally:
         release.set()
+        app.set_document(None)
+
+
+async def test_lookup_on_blur_shows_missing_match_and_recovers(folder, printing):
+    document, _ = with_query(folder, sqlite_lookup())
+    document.variables.append(Variable(id="scan", name="Scan", prompt=Prompt(input="text")))
+    document.sources[1].parameters[0].field = "scan"
+    path = folder / "weight.fpine"
+    container.save(container.DocumentPackage(document), path)
+    app.set_document(path)
+    app._current_session().allow_query("w", always=False)
+    printing.states = type(printing)(printers=["Office"]).states
+    try:
+        async with user_simulation(root=app.operator_root) as user:
+            await user.open("/")
+            await user.should_see(marker="live-1-input")
+            (field,) = user.find(marker="live-1-input").elements
+            field.value = "unknown"
+            user.find(marker="live-1-input").trigger("blur", {})
+            await user.should_see("No match. Review before printing.")
+            await user.should_see("Weight · No match")
+            await user.should_see("Print anyway")
+            field.value = "PN-0001"
+            await user.should_not_see("Weight · No match")
+            user.find(marker="live-1-input").trigger("keydown.enter", {})
+            await user.should_see("Weight · 5 g")
+            await user.should_not_see("No match. Review before printing.")
+            session = app._current_session()
+            session.run_once.clear()
+            session.data.refresh_source("w")
+            field.value = "PN-0002"
+            user.find(marker="live-1-input").trigger("blur", {})
+            await user.should_see("Lookup failed. Review before printing.")
+            await user.should_not_see("Weight · 5 g")
+            assert not printing.jobs
+    finally:
         app.set_document(None)
