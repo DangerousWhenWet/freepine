@@ -1,6 +1,6 @@
 # ADR-0038: Table element
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-20
 - Source: #232, format review #253
 - Refines: [ADR-0002](0002-composite-elements.md)

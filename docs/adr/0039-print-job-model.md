@@ -1,6 +1,6 @@
 # ADR-0039: Print jobs: record selection, quantity per record and operator mode
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-20
 - Source: #250, format review #253
 - Refines: [ADR-0026](0026-counters.md), [ADR-0027](0027-first-data-manager.md),
