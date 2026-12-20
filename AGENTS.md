@@ -75,9 +75,11 @@ open-label: an open-source desktop label designer and printing tool. Read
 2. Gitea CI runs only on PRs and on pushes to `main`, not on branch pushes. Open the PR
    to start CI.
 3. Wait until the combined commit status is `success`
-   (`tea api ... /repos/<owner>/<repo>/commits/<sha>/status`). It includes the Windows
-   job, not only the required check.
-4. If `main` moved, rebase and run the checks again.
+   (`tea api ... /repos/<owner>/<repo>/commits/<sha>/status`). It includes every job
+   that ran for the PR, not only the required check.
+4. If `main` moved, do not update the branch and run CI again only for that. Update it
+   only when Gitea reports a conflict, or when `main` changed the same code. CI on
+   `main` runs after each merge: if it fails, fix it first, before other work.
 5. Merge with `tea pr merge ... --style merge --title "Merge PR #N: <PR title>" N`.
 6. Make sure that the merge message has no `Reviewed-on:` line and no host name.
 7. Delete the branch. Make sure that `Closes #N` closed the issue.
