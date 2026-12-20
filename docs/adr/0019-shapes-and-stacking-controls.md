@@ -54,7 +54,8 @@ within the parent group (stacking order is sibling order).
   paste, duplicate, group, ungroup and delete.
 - Not in the Properties panel.
 
-A layers panel (a list of elements in stacking order) is deferred.
+A layers panel (a list of elements in stacking order) was deferred. It came with #69: see
+ADR-0042.
 
 ## Consequences
 

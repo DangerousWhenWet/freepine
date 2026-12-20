@@ -866,3 +866,61 @@ def test_a_locked_element_lets_clicks_through_and_does_not_move(serve, run_steps
         "moved": False,
         "noPrint": True,
     }
+
+
+def test_the_layers_panel_selects_and_reorders_by_drag(serve, run_steps, tmp_path):
+    """#69: a click on a row selects, a click on its lock button does not, and a drag
+    onto the upper half of another row puts the element in front of it."""
+    document = LabelDocument(
+        media=Media(width=40, height=20),
+        elements=[
+            TextElement(id=i, x=5, y=5, width=10, height=5, runs=[LiteralRun(text=i)])
+            for i in ("back", "front")
+        ],
+    )
+    path = tmp_path / "layers.fpine"
+    container.save(container.DocumentPackage(document), path)
+    (result,) = run_steps(
+        serve(path),
+        [
+            """
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            async function until(test) {
+              for (let i = 0; i < 80 && !test(); i++) await wait(50);
+              return test();
+            }
+            const tabs = [...document.querySelectorAll(".q-tab")];
+            tabs.find((t) => t.innerText.includes("Layers")).click();
+            const rows = () => [...document.querySelectorAll('[role="treeitem"]')];
+            await until(() => rows().length === 2);
+            const name = (r) => r.innerText.split("\\n").find((s) => s.startsWith("Text"));
+            const names = () => rows().map(name);
+            const first = names();
+            rows()[1].click();  // "back"
+            await until(() => canvas.selectedIds().length === 1);
+            const selected = [...canvas.selectedIds()];
+            rows()[0].querySelector('button[aria-label="Lock"]').click();
+            await until(() => canvas.nodes["front"].getAttr("locked"));
+            const after = [...canvas.selectedIds()];
+            const data = new DataTransfer();
+            const [front, back] = rows();
+            back.dispatchEvent(new DragEvent("dragstart", {bubbles: true, dataTransfer: data}));
+            await wait(200);
+            const r = front.getBoundingClientRect();
+            const at = {bubbles: true, cancelable: true, dataTransfer: data,
+                        clientX: r.x + 20, clientY: r.y + r.height * 0.2};
+            front.dispatchEvent(new DragEvent("dragover", at));
+            front.dispatchEvent(new DragEvent("drop", at));
+            await until(() => canvas.scene.nodes.at(-1).id === "back");
+            const order = canvas.scene.nodes.map((n) => n.id);
+            return {first, selected, after, order, rows: names()};
+            """
+        ],
+    )
+    assert result == {
+        "first": ['Text "front"', 'Text "back"'],
+        "selected": ["back"],
+        "after": ["back"],  # the lock button did not select its row
+        "order": ["front", "back"],
+        "rows": ['Text "back"', 'Text "front"'],
+    }

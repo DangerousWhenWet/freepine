@@ -7,7 +7,7 @@ It keeps the element tree, so each node can be matched to its element. Units: mm
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from freepine.barcode.encode import GS1, BarcodeError, Symbol, encode, snap_module
@@ -331,8 +331,11 @@ class Shown:
     conditional: Mapping[str, str] = field(default_factory=dict)
     keep_hidden: bool = False
     keep_unprinted: bool = False
+    left_out: Collection[str] = ()  # hidden while editing, with their children (ADR-0042)
 
     def drops(self, element_id: str) -> bool:
+        if element_id in self.left_out:
+            return True
         if element_id not in self.hidden:
             return False
         if element_id in self.conditional:
@@ -412,11 +415,12 @@ def build_scene(
     assets: Mapping[str, bytes] | None = None,
     keep_hidden: bool = False,
     keep_unprinted: bool = False,
+    left_out: Collection[str] = (),
 ) -> Scene:
     """Build the scene for one record. With `dpi`, barcode modules snap to whole dots.
-    With `keep_unprinted`, elements marked "do not print" are kept (ADR-0042), for the
-    editor. With `keep_hidden`, elements whose condition is false are kept, marked `hidden`, for
-    the editor (ADR-0040).
+    For the editor: `keep_unprinted` keeps elements marked "do not print" (ADR-0042), and
+    `keep_hidden` keeps elements whose condition is false, marked `hidden` (ADR-0040).
+    `left_out` elements are not drawn at all (hidden while editing).
 
     `assets` holds the bytes of the document's images by SHA-256 (DocumentPackage.assets).
     """
@@ -430,6 +434,7 @@ def build_scene(
         expressions.hidden(values, conditions_only=True),
         keep_hidden,
         keep_unprinted,
+        left_out,
     )
     nodes = [
         n for e in document.elements if (n := _node(e, values, fonts, dpi, document, assets, shown))

@@ -101,6 +101,12 @@ CONTROLS = """
 .ol-inspector .ol-expression input { font-family: ui-monospace, monospace; }
 .ol-inspector .ol-expression-error { color: var(--q-negative); }
 .ol-inspector .ol-expression-error:empty, .ol-inspector .ol-note:empty { display: none; }
+.ol-layer { min-height: 30px; padding-right: 4px; border-radius: 4px; cursor: default; }
+.ol-layer:hover { background: rgba(0, 0, 0, 0.05); }
+.ol-layer.ol-layer-selected { background: rgba(25, 118, 210, 0.14); }
+.ol-layer:focus-visible { outline: 2px solid var(--q-primary); outline-offset: -2px; }
+.ol-layer .ol-layer-button { color: #607d8b; }
+.ol-layer .ol-layer-button[aria-pressed="true"] { color: var(--q-primary); }
 .ol-inspector > .q-field { width: 100%; }
 .ol-inspector .ol-field-card .q-field__control { background: var(--ol-paper); }
 .ol-inspector .q-field, .ol-inspector .q-checkbox { font-size: var(--ol-font); }
