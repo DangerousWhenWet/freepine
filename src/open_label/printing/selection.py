@@ -29,6 +29,9 @@ class Snapshot:
     count: int  # rows of the driving source; 0 without one
     values_for: Callable[[RecordId], Mapping[str, Value]]
     revision: int = 0
+    # Values from the print form (`FormState.values("job")`): they replace the stored
+    # stand-ins of prompted fields in every record.
+    inputs: Mapping[str, Value] = field(default_factory=dict)
     _cache: dict[RecordId, Mapping[str, Value]] = field(default_factory=dict, repr=False)
 
     @property
@@ -44,7 +47,8 @@ class Snapshot:
     def values(self, record: RecordId) -> Mapping[str, Value]:
         """Every field's value for a record, checked or not, selected or not."""
         if record not in self._cache:
-            self._cache[record] = self.values_for(record)
+            values = self.values_for(record)
+            self._cache[record] = {**values, **self.inputs} if self.inputs else values
         return self._cache[record]
 
     def fingerprint(self, record: RecordId) -> str:
