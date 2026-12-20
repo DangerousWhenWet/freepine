@@ -78,6 +78,8 @@ async def test_missing_data_file_shows_provisional_values(tmp_path):
     app.set_document(tmp_path / "label.olabel")
     async with user_simulation(root=app.root) as user:
         await user.open("/")
+        await user.should_see("Provisional values")
+        user.find(marker="warnings").click()
         await user.should_see("parts.csv was not found")
         await user.should_see("no records")
         assert glyph_count(canvas_of(user)) > 0  # "Part Number: PN-0001" from provisional values

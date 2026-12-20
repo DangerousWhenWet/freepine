@@ -178,7 +178,8 @@ class PropertiesPanel(BoundFields):
 
     # ------------------------------------------------------------ state
 
-    def build(self) -> None:
+    def build(self, quick_fields: ui.row | None = None) -> None:
+        self.quick_fields = quick_fields
         self.container = ui.column().classes("w-full ol-inspector").mark("properties")
         self.refresh()
 
@@ -230,6 +231,10 @@ class PropertiesPanel(BoundFields):
             self.container.clear()
             with self.container:
                 self._build_fields()
+            if self.quick_fields is not None:
+                self.quick_fields.clear()
+                with self.quick_fields:
+                    self._quick_fields()
         self._sync()
 
     # ------------------------------------------------------------ changes
@@ -277,6 +282,119 @@ class PropertiesPanel(BoundFields):
         )
 
     # ------------------------------------------------------------ fields
+
+    def _quick_fields(self) -> None:
+        """Bind the contextual toolbar and inspector in the same sync pass."""
+        element = self.element()
+        if element is None:
+            if len(self.ids) > 1:
+                ui.label(f"{len(self.ids)} selected").classes("font-bold")
+            else:
+                ui.label("Label").classes("font-bold")
+                media = ui.label()
+
+                def describe() -> None:
+                    stock = self.document().media
+                    media.text = (
+                        f"{stock.kind.capitalize()}  {stock.width:g} \u00d7 {stock.height:g} mm"
+                    )
+
+                self._watchers.append(describe)
+            return
+        ui.label(element.type.capitalize()).classes("font-bold")
+        ui.separator().props("vertical inset")
+        if isinstance(element, TextElement):
+            family = ui.select(list(self._family_options or []), with_input=True)
+            family.props('aria-label="Text font"').classes("ol-family").mark("quick-family")
+
+            def current_family() -> str:
+                name = self.element().style.family
+                if name not in family.options:
+                    family.set_options([*family.options, name])
+                return name
+
+            self._field(family, current_family, lambda v: self._set_style(family=v))
+            size = (
+                ui.number(step=0.5, min=0.5)
+                .props('suffix=pt aria-label="Text size"')
+                .classes("ol-size")
+                .mark("quick-size")
+            )
+            self._field(size, self._style("size"), lambda v: self._set_style(size=v))
+            bold = (
+                ui.checkbox("")
+                .props("dense checked-icon=format_bold unchecked-icon=format_bold aria-label=Bold")
+                .tooltip("Bold")
+                .mark("quick-bold")
+            )
+            self._field(
+                bold,
+                lambda: self.element().style.weight >= 600,
+                lambda v: self._set_style(weight=BOLD if v else REGULAR),
+            )
+            italic = (
+                ui.checkbox("")
+                .props(
+                    "dense checked-icon=format_italic unchecked-icon=format_italic "
+                    "aria-label=Italic"
+                )
+                .tooltip("Italic")
+                .mark("quick-italic")
+            )
+            self._field(italic, self._style("italic"), lambda v: self._set_style(italic=v))
+            align = (
+                ui.select({"left": "Left", "center": "Center", "right": "Right"})
+                .props('aria-label="Text alignment"')
+                .classes("ol-align")
+                .mark("quick-align")
+            )
+            self._field(align, self._attr("align"), lambda v: self._set("Align", align=v))
+        elif isinstance(element, BarcodeElement):
+            code = (
+                ui.select(SYMBOLOGY_NAMES)
+                .props("aria-label=Symbology")
+                .classes("ol-family")
+                .mark("quick-code")
+            )
+            self._field(code, self._attr("symbology"), self._change_symbology)
+            module = (
+                ui.number(step=0.05, min=0.01, format="%.3f")
+                .props("prefix=Module suffix=mm aria-label=Module")
+                .classes("ol-module")
+                .mark("quick-module")
+            )
+            self._field(
+                module,
+                self._attr("module_size"),
+                lambda v: self._set("Change module", module_size=v),
+            )
+            if element.symbology == "qr":
+                level = (
+                    ui.select(
+                        {k: v.removesuffix(" recovery") for k, v in ERROR_CORRECTION_NAMES.items()}
+                    )
+                    .props('aria-label="Error correction"')
+                    .classes("ol-level")
+                    .mark("quick-level")
+                )
+                self._field(
+                    level,
+                    self._attr("error_correction"),
+                    lambda v: self._set("Change error correction", error_correction=v),
+                )
+        elif not isinstance(element, LineElement):
+            for name in ("x", "y", "rotation"):
+                field = (
+                    ui.number(step=1)
+                    .props(f"prefix={name.capitalize()} aria-label={name}")
+                    .classes("ol-geometry")
+                    .mark("quick-" + name)
+                )
+                self._field(
+                    field,
+                    self._attr(name),
+                    lambda v, key=name: self._set(f"Change {key}", **{key: v}),
+                )
 
     def _build_fields(self) -> None:
         element = self.element()

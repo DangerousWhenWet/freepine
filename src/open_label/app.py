@@ -190,6 +190,15 @@ def _close_dialog(dialog: ui.dialog) -> None:
     dialog.delete()
 
 
+def _tool(icon: str | None, tip: str, action: Callable, marker: str, label: str = "") -> ui.button:
+    return (
+        ui.button(label, icon=icon, on_click=action, color=None)
+        .props(f'flat dense no-caps aria-label="{tip}"')
+        .mark(marker)
+        .tooltip(tip)
+    )
+
+
 class LabelView:
     """The page for the open document: header, canvas and footer."""
 
@@ -220,16 +229,12 @@ class LabelView:
         self.data_panel: DataPanel | None = None
         self._not_now: set[str] = set()  # queries the user did not let run yet (ADR-0028)
         self._reading = False  # server queries run in the background
-        self.selection_tools: list[ui.button] = []
-        self.paste_button: ui.button | None = None
-        self.group_button: ui.button | None = None
-        self.ungroup_button: ui.button | None = None
-        self.align_button: ui.button | None = None
         self.context_needs: list[tuple[ui.menu_item, str]] = []
         self.snap_button: ui.button | None = None
         self.fit_button: ui.button | None = None
         self.zoom_label: ui.label | None = None
         self.snap = True
+        self.rail_tools: dict[str, ui.button] = {}
         self._last_nudge = 0.0
         self.last_scene: Scene | None = None
 
@@ -481,6 +486,7 @@ class LabelView:
         if self.properties is not None:
             self.properties.show(ids)
         self.update_tools()
+        self.selection_status.refresh()
 
     def set_selection(self, ids: list[str]) -> None:
         """Select elements from Python, for example the ones just added."""
@@ -490,28 +496,25 @@ class LabelView:
         if self.properties is not None:
             self.properties.show(self.selection)
         self.update_tools()
+        self.selection_status.refresh()
 
     def update_tools(self) -> None:
         document = self.session.document
-        selected = any(document.find(i) for i in self.selection)
-        for button in self.selection_tools:
-            button.set_enabled(selected)
-        if self.paste_button is not None:
-            self.paste_button.set_enabled(_clip is not None)
         roots = elements.selected_roots(document, self.selection)
-        if self.group_button is not None and self.ungroup_button is not None:
-            self.group_button.set_enabled(len(roots) >= 2)
-            self.ungroup_button.set_enabled(any(isinstance(e, GroupElement) for e in roots))
-        if self.align_button is not None:
-            self.align_button.set_enabled(bool(roots))
+        kind = roots[0].type if len(roots) == 1 else "select"
+        for name, button in self.rail_tools.items():
+            button.props["aria-pressed"] = str(
+                name == kind or (name == "shape" and kind == "line")
+            ).lower()
         state = {
             "any": bool(roots),
             "clip": _clip is not None,
             "two": len(roots) >= 2,
+            "three": len(roots) >= 3,
             "group": any(isinstance(e, GroupElement) for e in roots),
         }
         for item, need in self.context_needs:
-            item.props["disable"] = not state[need]
+            item.set_enabled(state[need])
 
     # ------------------------------------------------------------ element commands
 
@@ -783,7 +786,7 @@ class LabelView:
         if self.canvas is not None:
             self.canvas.set_snap(self.snap)
         if self.snap_button is not None:
-            self.snap_button.props["color"] = "primary" if self.snap else "grey-9"
+            self.snap_button.props["aria-pressed"] = str(self.snap).lower()
 
     def align(self, how: str) -> None:
         scene = self.last_scene
@@ -878,6 +881,7 @@ class LabelView:
         data["printable"] = self.printable_area()
         if self.canvas is not None:
             self.canvas.show(data, outlines)
+            self.selection_status.refresh()
         if self.properties is not None:
             self.properties.refresh()
 
@@ -990,22 +994,62 @@ class LabelView:
         if not self.session.document.sources:
             return
         count = self.record_count
-        with ui.row().classes("items-center gap-0").mark("record-selector"):
-            ui.label("Record").classes("text-sm mr-1")
+        with ui.row().classes("items-center gap-0 no-wrap").mark("record-selector"):
+            ui.label("Record").classes("mr-1")
             ui.button(
                 icon="chevron_left", on_click=lambda: self.show_record(self.record - 1)
-            ).props("flat dense round color=white").mark("previous-record")
+            ).props("flat dense round color=inherit").mark("previous-record").props(
+                'aria-label="Previous record"'
+            ).set_enabled(self.record > 0)
             ui.label(f"{self.record + 1} / {count}" if count else "no records").classes(
-                "text-sm"
+                "text-xs"
             ).mark("record-number")
             ui.button(
                 icon="chevron_right", on_click=lambda: self.show_record(self.record + 1)
-            ).props("flat dense round color=white").mark("next-record")
+            ).props("flat dense round color=inherit").mark("next-record").props(
+                'aria-label="Next record"'
+            ).set_enabled(self.record + 1 < count)
 
     @ui.refreshable_method
     def footer_messages(self) -> None:
-        for message in self.problems():
-            ui.label(message).classes("text-orange-9").mark("problem")
+        messages = self.problems()
+        if messages:
+            warning = (
+                "Provisional values"
+                if any("provisional values" in m for m in messages)
+                else "Warnings"
+            )
+            with (
+                ui.button(warning, icon="warning_amber")
+                .props("dense flat no-caps color=brown-9")
+                .classes("ol-warning")
+                .mark("warnings"),
+                ui.menu().classes("p-3 max-w-sm"),
+            ):
+                for message in messages:
+                    ui.label(message).mark("problem")
+
+    @ui.refreshable_method
+    def selection_status(self) -> None:
+        media = self.session.document.media
+        with ui.row().classes("items-center no-wrap gap-2"):
+            ui.icon("straighten", size="16px")
+            ui.label(f"{media.kind.capitalize()}  {media.width:g} \u00d7 {media.height:g} mm").mark(
+                "media-size"
+            )
+            if len(self.selection) > 1:
+                ui.label(f"{len(self.selection)} selected")
+            elif self.selection and self.last_scene:
+                node = self.last_scene.find(self.selection[0])
+                if node:
+                    size = (
+                        f"  {node.width:g} \u00d7 {node.height:g} mm"
+                        if node.width and node.height
+                        else ""
+                    )
+                    ui.label(node.kind.capitalize() + size).classes("ol-selection").mark(
+                        "selection-size"
+                    )
 
     def menu_entry(
         self, text: str, icon: str, action: Callable, marker: str, keys: str = ""
@@ -1019,111 +1063,115 @@ class LabelView:
                 ui.label(keys).classes("text-xs text-grey-6 ml-4")
         return item
 
-    def arrange_entries(self) -> None:
+    def edit_entries(self, prefix: str = "") -> None:
+        """Keep the rail and right-click menus on the same commands and enabled states."""
+        for text, icon, action, marker, keys, need in (
+            ("Cut", "content_cut", self.cut_selection, "cut", "Ctrl+X", "any"),
+            ("Copy", "content_copy", self.copy_selection, "copy", "Ctrl+C", "any"),
+            ("Paste", "content_paste", self.paste, "paste", "Ctrl+V", "clip"),
+            ("Duplicate", "library_add", self.duplicate_selection, "duplicate", "Ctrl+D", "any"),
+            ("Delete", "delete", self.delete_selection, "delete", "Del", "any"),
+            ("Group", "group_work", self.group_selection, "group", "Ctrl+G", "two"),
+            ("Ungroup", "layers_clear", self.ungroup_selection, "ungroup", "Ctrl+Shift+G", "group"),
+        ):
+            item = self.menu_entry(text, icon, action, prefix + marker, keys)
+            self.context_needs.append((item, need))
+        ui.separator()
         for how, icon, text, keys in STACK_ITEMS:
-            self.menu_entry(text, icon, lambda how=how: self.restack(how), f"stack-{how}", keys)
+            item = self.menu_entry(
+                text, icon, lambda how=how: self.restack(how), f"{prefix}stack-{how}", keys
+            )
+            self.context_needs.append((item, "any"))
+
+    def arrange_entries(self) -> None:
+        self.edit_entries()
         ui.separator()
         for how, icon, text in ALIGN_ITEMS:
-            self.menu_entry(text, icon, lambda how=how: self.align(how), f"align-{how}")
+            item = self.menu_entry(text, icon, lambda how=how: self.align(how), f"align-{how}")
+            self.context_needs.append((item, "any"))
         ui.separator()
         for axis, icon, text in DISTRIBUTE_ITEMS:
-            self.menu_entry(text, icon, lambda a=axis: self.distribute(a), f"distribute-{axis}")
+            item = self.menu_entry(
+                text, icon, lambda a=axis: self.distribute(a), f"distribute-{axis}"
+            )
+            self.context_needs.append((item, "three"))
 
     def context_menu(self) -> None:
-        """Right-click menu on the canvas. The click itself selects (label_canvas.js)."""
-        needs = self.context_needs = []
         with ui.context_menu().props("auto-close").mark("context-menu"):
-            for text, icon, action, marker, keys, need in (
-                ("Cut", "content_cut", self.cut_selection, "ctx-cut", "Ctrl+X", "any"),
-                ("Copy", "content_copy", self.copy_selection, "ctx-copy", "Ctrl+C", "any"),
-                ("Paste", "content_paste", self.paste, "ctx-paste", "Ctrl+V", "clip"),
-                (
-                    "Duplicate",
-                    "library_add",
-                    self.duplicate_selection,
-                    "ctx-duplicate",
-                    "Ctrl+D",
-                    "any",
-                ),
-                ("Delete", "delete", self.delete_selection, "ctx-delete", "Del", "any"),
-            ):
-                needs.append((self.menu_entry(text, icon, action, marker, keys), need))
-            ui.separator()
-            for how, icon, text, keys in STACK_ITEMS:
-                item = self.menu_entry(
-                    text, icon, lambda how=how: self.restack(how), f"ctx-stack-{how}", keys
-                )
-                needs.append((item, "any"))
-            ui.separator()
-            needs.append(
-                (
-                    self.menu_entry(
-                        "Group", "group_work", self.group_selection, "ctx-group", "Ctrl+G"
-                    ),
-                    "two",
-                )
-            )
-            needs.append(
-                (
-                    self.menu_entry(
-                        "Ungroup",
-                        "layers_clear",
-                        self.ungroup_selection,
-                        "ctx-ungroup",
-                        "Ctrl+Shift+G",
-                    ),
-                    "group",
-                )
-            )
+            self.edit_entries("ctx-")
         self.update_tools()
 
     def toggle_inspector(self) -> None:
         self.inspector.toggle()
+        self.update_data_tool()
         self.inspector_button.props["aria-expanded"] = str(self.inspector.value).lower()
         if not self.inspector.value:
             self.client.run_javascript(f"getHtmlElement({self.inspector_button.id}).focus()")
 
-    def toolbar(self) -> None:
-        def tool(icon: str, tip: str, action: Callable, marker: str) -> ui.button:
-            button = ui.button(icon=icon, on_click=action).props("flat dense color=grey-9")
-            return button.tooltip(tip).mark(marker)
+    def update_data_tool(self) -> None:
+        active = self.inspector_tabs.value == "Data" and self.inspector.value
+        self.data_tool.props["aria-pressed"] = str(active).lower()
 
-        with ui.row().classes("w-full items-center gap-1 px-2 py-1 bg-white").mark("toolbar"):
-            tool("text_fields", "Add text", self.add_text, "add-text")
-            tool("qr_code_2", "Add QR Code", lambda: self.add_barcode("qr"), "add-qr")
-            tool("grid_on", "Add Data Matrix", lambda: self.add_barcode("datamatrix"), "add-dm")
-            tool("image", "Add image (PNG, JPEG or SVG)", self.add_image, "add-image")
-            with (
-                tool("category", "Add shape", lambda: None, "add-shape"),
-                ui.menu().props("auto-close"),
-            ):
+    def show_data(self) -> None:
+        self.inspector_tabs.set_value("Data")
+        if not self.inspector.value:
+            self.toggle_inspector()
+
+    def rail(self) -> None:
+        def tool(
+            label: str, icon: str, tip: str, marker: str, action: Callable | None = None
+        ) -> ui.button:
+            button = ui.button(label, icon=icon, on_click=action, color=None)
+            button.props(f'stack flat dense no-caps aria-label="{tip}"')
+            return button.mark(marker).tooltip(tip)
+
+        with ui.column().classes("ol-rail no-wrap").mark("tool-rail"):
+            tools = self.rail_tools
+            tools["select"] = tool(
+                "Select",
+                "near_me",
+                "Clear selection",
+                "select-tool",
+                lambda: self.set_selection([]),
+            )
+            ui.separator()
+            tools["text"] = tool("Text", "text_fields", "Add text", "add-text", self.add_text)
+            tools["barcode"] = tool("Code", "qr_code_2", "Add barcode", "add-code")
+            with tools["barcode"], ui.menu().props("auto-close"):
+                self.menu_entry("QR Code", "qr_code_2", lambda: self.add_barcode("qr"), "add-qr")
+                self.menu_entry(
+                    "Data Matrix", "grid_on", lambda: self.add_barcode("datamatrix"), "add-dm"
+                )
+            tools["image"] = tool(
+                "Image", "image", "Add image (PNG, JPEG or SVG)", "add-image", self.add_image
+            )
+            tools["shape"] = tool("Shape", "category", "Add shape", "add-shape")
+            with tools["shape"], ui.menu().props("auto-close"):
                 for kind, icon, text in SHAPE_ITEMS:
                     self.menu_entry(text, icon, lambda k=kind: self.add_shape(k), f"add-{kind}")
-            ui.separator().props("vertical")
-            self.selection_tools = [
-                tool("library_add", "Duplicate (Ctrl+D)", self.duplicate_selection, "duplicate"),
-                tool("content_cut", "Cut (Ctrl+X)", self.cut_selection, "cut"),
-                tool("content_copy", "Copy (Ctrl+C)", self.copy_selection, "copy"),
-            ]
-            self.paste_button = tool("content_paste", "Paste (Ctrl+V)", self.paste, "paste")
-            ui.separator().props("vertical")
-            self.group_button = tool("group_work", "Group (Ctrl+G)", self.group_selection, "group")
-            self.ungroup_button = tool(
-                "layers_clear", "Ungroup (Ctrl+Shift+G)", self.ungroup_selection, "ungroup"
-            )
-            self.selection_tools.append(
-                tool("delete", "Delete (Del)", self.delete_selection, "delete")
-            )
-            ui.separator().props("vertical")
-            self.align_button = tool("layers", "Arrange", lambda: None, "arrange")
-            with self.align_button, ui.menu().props("auto-close"):
+            ui.separator()
+            with (
+                tool("Arrange", "layers", "Edit and arrange", "arrange"),
+                ui.menu().props("auto-close"),
+            ):
                 self.arrange_entries()
-            ui.space()
-            self.snap_button = tool(
-                "border_inner", "Snap (hold Alt to pause)", self.toggle_snap, "snap"
+            self.data_tool = tool("Data", "table_view", "Show data", "show-data", self.show_data)
+            self.inspector_tabs.on_value_change(self.update_data_tool)
+            self.update_data_tool()
+
+    def toolbar(self) -> None:
+        with ui.row().classes("ol-tools no-wrap items-center").mark("toolbar"):
+            self.quick_fields = (
+                ui.row().classes("ol-quick ol-inspector no-wrap items-center").mark("quick-fields")
             )
-            self.snap_button.props["color"] = "primary"
-            self.printable_button = tool(
+            ui.space()
+            self.snap_button = _tool(
+                "border_inner", "Snap (hold Alt to pause)", self.toggle_snap, "snap", "Snap"
+            )
+            self.snap_button.props["aria-pressed"] = "true"
+            self.grid_button = _tool("grid_4x4", "Toggle workspace grid", self.toggle_grid, "grid")
+            self.grid_button.props["aria-pressed"] = "false"
+            self.printable_button = _tool(
                 "margin", "Printable area", self.open_printable_menu, "printable"
             )
             self.printable_button.props["color"] = (
@@ -1132,48 +1180,52 @@ class LabelView:
             with self.printable_button:
                 self.printable_menu = ui.menu().props("auto-close").mark("printable-menu")
             self.fill_printable_menu()
-            ui.separator().props("vertical")
-            tool("zoom_out", "Zoom out (Ctrl+-)", self.zoom_out, "zoom-out")
-            self.zoom_label = ui.label("100 %").classes("text-sm w-12 text-center").mark("zoom")
-            tool("zoom_in", "Zoom in (Ctrl+=)", self.zoom_in, "zoom-in")
-            self.fit_button = tool("fit_screen", "Fit (Ctrl+0)", self.zoom_fit, "zoom-fit")
-            self.fit_button.props["color"] = "primary"
-            ui.button("1:1", on_click=self.zoom_actual).props(
-                "flat dense no-caps color=grey-9"
-            ).tooltip("Actual size, 100 % (Ctrl+1)").mark("zoom-100")
-            self.inspector_button = (
-                ui.button("Inspector", icon="view_sidebar", on_click=self.toggle_inspector)
-                .props("dense flat no-caps color=grey-9 aria-expanded=true")
-                .tooltip("Show or hide Properties and Data (F4)")
-                .mark("toggle-inspector")
+            ui.separator().props("vertical inset")
+            self.inspector_button = _tool(
+                "view_sidebar",
+                "Show or hide Properties and Data (F4)",
+                self.toggle_inspector,
+                "toggle-inspector",
+                "Inspector",
             )
-        self.update_tools()
+            self.inspector_button.props["aria-expanded"] = "true"
+
+    def toggle_grid(self) -> None:
+        visible = self.grid_button.props["aria-pressed"] != "true"
+        self.grid_button.props["aria-pressed"] = str(visible).lower()
+        if self.canvas is not None:
+            self.canvas.classes(toggle="ol-grid")
 
     def build(self) -> None:
         self.client = context.client
-        ui.add_css(theme.COMPACT + theme.CONTROLS)
-        flat = "flat dense color=white"
-        with ui.header().classes("items-center gap-2 py-1"):
-            ui.label(TITLE).classes("text-lg font-medium").mark("app-title")
-            self.title = ui.label().classes("text-sm opacity-80").mark("document-title")
-            ui.space()
-            self.record_selector()
-            ui.button("New", icon="note_add", on_click=self.new).props(flat).tooltip("Ctrl+N").mark(
-                "new"
-            )
-            ui.button("Open", icon="folder_open", on_click=self.open).props(flat).tooltip(
-                "Ctrl+O"
-            ).mark("open")
-            ui.button("Save", icon="save", on_click=self.save).props(flat).tooltip("Ctrl+S").mark(
-                "save"
-            )
-            ui.button(icon="save_as", on_click=lambda: self.save(save_as=True)).props(flat).tooltip(
-                "Save as (Ctrl+Shift+S)"
-            ).mark("save-as")
-            self.undo_button = ui.button(icon="undo", on_click=self.session_undo).props(flat)
-            self.undo_button.tooltip("Undo (Ctrl+Z)").mark("undo")
-            self.redo_button = ui.button(icon="redo", on_click=self.session_redo).props(flat)
-            self.redo_button.tooltip("Redo (Ctrl+Shift+Z)").mark("redo")
+        ui.add_css(theme.COMPACT + theme.CONTROLS + theme.WORKSPACE)
+        with ui.header().classes("ol-header"):
+            bar = ui.row().classes("ol-top no-wrap items-center")
+            with bar:
+                ui.icon("sell", size="19px")
+                ui.label(TITLE).classes("font-bold").mark("app-title")
+                ui.separator().props("vertical inset dark")
+                with (
+                    ui.button("File", color=None)
+                    .props("icon-right=arrow_drop_down")
+                    .props("flat dense no-caps")
+                    .mark("file-menu"),
+                    ui.menu().props("auto-close"),
+                ):
+                    self.menu_entry("New", "note_add", self.new, "new", "Ctrl+N")
+                    self.menu_entry("Open", "folder_open", self.open, "open", "Ctrl+O")
+                    self.menu_entry(
+                        "Save as",
+                        "save_as",
+                        lambda: self.save(save_as=True),
+                        "save-as",
+                        "Ctrl+Shift+S",
+                    )
+                _tool("save", "Save (Ctrl+S)", self.save, "save")
+                ui.separator().props("vertical inset dark")
+                self.undo_button = _tool("undo", "Undo (Ctrl+Z)", self.session_undo, "undo")
+                self.redo_button = _tool("redo", "Redo (Ctrl+Shift+Z)", self.session_redo, "redo")
+                self.title = ui.label().classes("ol-title").mark("document-title")
             self.new_dialog = NewDialog(lambda: self.library, self.create_new)
             self.preview = PreviewDialog(
                 self.scene,
@@ -1182,9 +1234,14 @@ class LabelView:
                 self.fonts,
                 lambda: self.session.path.stem if self.session.path else "label",
             )
-            ui.button("Preview", icon="preview", on_click=self.preview.open).props(flat).tooltip(
-                "Ctrl+Shift+P"
-            ).mark("open-preview")
+            with bar:
+                _tool(
+                    "visibility",
+                    "Preview (Ctrl+Shift+P)",
+                    self.preview.open,
+                    "open-preview",
+                    "Preview / PDF",
+                )
             self.print_dialog = PrintDialog(
                 self.scene,
                 lambda: self.record_count,
@@ -1200,17 +1257,25 @@ class LabelView:
                 lambda: self.session.path is not None,
                 bind_counters=self.bind_counters,
             )
-            ui.button("Print", icon="print", on_click=self.print_dialog.open).props(flat).tooltip(
-                "Ctrl+P"
-            ).mark("open-print")
+            with bar:
+                _tool(
+                    "print", "Print (Ctrl+P)", self.print_dialog.open, "open-print", "Print…"
+                ).classes("ol-print")
+            self.toolbar()
 
         self.sql_dialog = SqlDialog(lambda: self.session, self.files.pick_sqlite)
         # Keep the editor docked when the window crosses Quasar's mobile breakpoint.
         self.inspector = ui.right_drawer(value=True, fixed=True, bordered=True)
-        with self.inspector.props("width=300 behavior=desktop").mark("properties-panel"):
-            with ui.tabs().props("dense no-caps align=left").classes("w-full") as tabs:
-                properties_tab = ui.tab("Properties").mark("tab-properties")
-                ui.tab("Data").mark("tab-data")
+        with (
+            self.inspector.props("width=300 behavior=desktop")
+            .classes("ol-drawer")
+            .mark("properties-panel")
+        ):
+            with ui.row().classes("ol-tabs w-full items-center no-wrap gap-0"):
+                with ui.tabs().props("dense no-caps").classes("flex-1") as tabs:
+                    properties_tab = ui.tab("Properties").mark("tab-properties")
+                    ui.tab("Data").mark("tab-data")
+                _tool("close", "Hide inspector (F4)", self.toggle_inspector, "hide-inspector")
             self.inspector_tabs = tabs
             self.inspector.on(
                 "show",
@@ -1232,7 +1297,7 @@ class LabelView:
                         lambda: self.library,
                         self.area_dpi,
                     )
-                    self.properties.build()
+                    self.properties.build(self.quick_fields)
                 with ui.tab_panel("Data").classes("p-0 pt-2"):
                     self.data_panel = DataPanel(
                         lambda: self.session,
@@ -1244,10 +1309,9 @@ class LabelView:
                     self.data_panel.build()
 
         ui.query(".nicegui-content").classes("p-0")
-        area = ui.column().classes("w-full gap-0 bg-grey-3 no-wrap")
-        with area.style("height: calc(100vh - 66px)").mark("canvas-area"):
-            self.toolbar()
-            with ui.element("div").classes("w-full").style("flex: 1; min-height: 0"):
+        with ui.row().classes("ol-area no-wrap").mark("canvas-area"):
+            self.rail()
+            with ui.element("div").classes("flex-1 min-w-0 h-full"):
                 self.canvas = LabelCanvas(
                     self.canvas_selected,
                     self.canvas_edited,
@@ -1259,9 +1323,19 @@ class LabelView:
                 self.canvas.classes("w-full h-full").mark("label-canvas")
                 self.context_menu()
 
-        with ui.footer().classes("py-0 px-2 bg-grey-2 text-grey-8 text-xs gap-4"):
-            ui.label(f"{TITLE} {display_version()}").mark("app-version")
+        with ui.footer().classes("ol-foot no-wrap items-center"):
+            self.selection_status()
+            ui.space()
             self.footer_messages()
+            self.record_selector()
+            ui.separator().props("vertical inset")
+            _tool("zoom_out", "Zoom out (Ctrl+-)", self.zoom_out, "zoom-out")
+            self.zoom_label = ui.label("100 %").classes("text-center").mark("zoom")
+            _tool("zoom_in", "Zoom in (Ctrl+=)", self.zoom_in, "zoom-in")
+            self.fit_button = _tool("fit_screen", "Fit (Ctrl+0)", self.zoom_fit, "zoom-fit")
+            _tool(None, "Actual size (Ctrl+1)", self.zoom_actual, "zoom-100", "1:1")
+            ui.separator().props("vertical inset")
+            ui.label(f"{TITLE} {display_version()}").mark("app-version")
 
         self.load(self.session, self.open_error)
 

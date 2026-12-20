@@ -114,6 +114,12 @@ export default {
     this.scopeId = null; // ID of the entered group, or null for the top level
     this.zoomMode = "fit"; // "fit", or "fixed" after a zoom or pan
     this.snapOn = true;
+    const style = getComputedStyle(this.$el);
+    const color = role => style.getPropertyValue("--ol-" + role).trim();
+    this.palette = {
+      handle: color("selection"), edge: color("tick"), paper: color("paper"),
+      ruler: color("rail"), extent: color("line"), number: color("muted"),
+    };
     this.altKey = false;
     this.stage = new Konva.Stage({ container: this.$el, width: 1, height: 1 });
     this.layer = new Konva.Layer();
@@ -135,6 +141,10 @@ export default {
     this.overlay.add(this.rulers);
     // The transformer is outside the scaled root, so its anchors keep their screen size.
     this.tr = new Konva.Transformer({
+      anchorSize: 8, anchorStrokeWidth: 1.5, borderStrokeWidth: 1.5,
+      anchorFill: this.palette.paper, anchorStroke: this.palette.handle,
+      borderStroke: this.palette.handle, rotateAnchorOffset: 24,
+      anchorStyleFunc: a => a.cornerRadius(a.hasName("rotater") ? 4 : 0),
       keepRatio: false,
       flipEnabled: false,
       ignoreStroke: true,
@@ -302,7 +312,16 @@ export default {
       node.setAttr("kind", n.type);
       node.dragBoundFunc((pos) => this.snapDrag(node, pos));
       node.on("dragstart", (ev) => {
-        if (ev.target === node) this.collectTargets();
+        if (ev.target !== node) return;
+        this.collectTargets();
+        // Konva moves the selected nodes in sequence. Measure the whole box
+        // once, before any of its nodes move, so they snap by the same delta.
+        if (this.selected.length > 1 && !this.dragOrigin) {
+          this.dragOrigin = {
+            leader: node, box: this.selectionRect(),
+            positions: new Map(this.selected.map(id => [id, this.nodes[id].absolutePosition()])),
+          };
+        }
       });
       node.on("dragend", (ev) => {
         if (ev.target !== node) return;
@@ -352,7 +371,9 @@ export default {
       const s = this.scene;
       if (!s) return;
       this.root = new Konva.Group();
-      this.paper = new Konva.Rect({ width: s.w, height: s.h, cornerRadius: s.r || 0, fill: "white", stroke: "#9e9e9e",
+      this.paper = new Konva.Rect({ width: s.w, height: s.h, cornerRadius: s.r || 0, fill: "white",
+        stroke: this.palette.edge, shadowColor: this.palette.number, shadowOpacity: 0.18,
+        shadowOffsetY: 0.28, shadowBlur: 0.6,
         strokeWidth: 1, strokeScaleEnabled: false });
       this.root.add(this.paper);
       for (const n of s.nodes) this.root.add(this.build(n));
@@ -472,16 +493,16 @@ export default {
       const { zoom, x: ox, y: oy } = this.view;
       const { major, minor } = this.rulerStep();
       c.save();
-      c.fillStyle = "#fafafa";
+      c.fillStyle = this.palette.ruler;
       c.fillRect(0, 0, w, RULER);
       c.fillRect(0, 0, RULER, h);
-      c.fillStyle = "#e0e0e0";
+      c.fillStyle = this.palette.extent;
       if (this.scene) {
         c.fillRect(ox, RULER - 3, this.scene.w * zoom, 3); // the label's extent
         c.fillRect(RULER - 3, oy, 3, this.scene.h * zoom);
       }
-      c.strokeStyle = "#9e9e9e";
-      c.fillStyle = "#616161";
+      c.strokeStyle = this.palette.edge;
+      c.fillStyle = this.palette.number;
       c.font = "10px sans-serif";
       c.lineWidth = 1;
       c.beginPath();
@@ -514,8 +535,11 @@ export default {
       c.moveTo(RULER + 0.5, 0);
       c.lineTo(RULER + 0.5, h);
       c.stroke();
-      c.fillStyle = "#fafafa";
+      c.fillStyle = this.palette.ruler;
       c.fillRect(0, 0, RULER, RULER);
+      c.fillStyle = this.palette.number;
+      c.font = "9px sans-serif";
+      c.fillText("mm", 2, 13);
       c.restore();
     },
 
@@ -656,12 +680,21 @@ export default {
       return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
     },
     snapDrag(node, pos) {
+      // Konva starts a follower on the first dragmove. Its pointer offset
+      // can already include a snap. Mirror the leading node instead.
+      const drag = this.dragOrigin;
+      if (drag && node !== drag.leader && drag.positions.has(node.id())) {
+        const start = drag.positions.get(node.id());
+        const origin = drag.positions.get(drag.leader.id());
+        const current = drag.leader.absolutePosition();
+        return { x: start.x + current.x - origin.x, y: start.y + current.y - origin.y };
+      }
       if (!this.snapping()) {
         this.showSnapLines(null, null);
         return pos;
       }
-      const now = node.absolutePosition();
-      const box = this.selected.includes(node.id()) ? this.selectionRect() : node.getClientRect();
+      const now = this.dragOrigin?.positions.get(node.id()) || node.absolutePosition();
+      const box = this.dragOrigin?.box || node.getClientRect({ skipShadow: true, skipStroke: true });
       if (!box) return pos;
       const dx = pos.x - now.x, dy = pos.y - now.y;
       const left = box.x + dx, top = box.y + dy;
@@ -695,6 +728,7 @@ export default {
     clearSnapLines() {
       this.snapGroup.find(".snap").forEach((l) => l.destroy());
       this.targets = null;
+      this.dragOrigin = null;
       this.layer.batchDraw();
     },
 
@@ -825,11 +859,11 @@ export default {
       this.linePreview = null;
       if (!node) return;
       this.lineNode = node;
-      this.linePreview = new Konva.Line({ stroke: "#1e88e5", strokeWidth: 1, dash: [4, 3],
+      this.linePreview = new Konva.Line({ stroke: this.palette.handle, strokeWidth: 1, dash: [4, 3],
         listening: false, visible: false });
       this.lineHandles = [0, 1].map((index) => {
         const handle = new Konva.Circle({ name: "line-handle", radius: HANDLE, fill: "white",
-          stroke: "#1e88e5", strokeWidth: 1.5, draggable: true });
+          stroke: this.palette.handle, strokeWidth: 1.5, draggable: true });
         handle.setAttr("index", index);
         handle.dragBoundFunc((pos) => this.snapLineEnd(index, pos));
         handle.on("dragstart", () => this.collectTargets());

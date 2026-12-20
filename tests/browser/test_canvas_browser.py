@@ -87,7 +87,9 @@ def test_select_move_resize_rotate_and_undo(serve, example, run_steps):
                 await canvas.pointerDrag(t, t, 1, true);
                 const selected = [...canvas.selectedIds()].sort();
                 const before = canvas.scene.nodes.find((n) => n.id === NODE).y;
-                await canvas.pointerDrag(t, {x: t.x, y: t.y + 2 * z});
+                // Hold Alt for the exact move. At fit the lower edge may be within
+                // six pixels of the label edge, depending on window width.
+                await canvas.pointerDrag(t, {x: t.x, y: t.y + 2 * z}, 8, false, true);
                 const n = await until((n) => Math.abs(n.y - before) > 0.01);
                 const text = canvas.scene.nodes.find((n) => n.id === "part-number-text");
                 return {selected, qr_dy: n.y - before, text_y: text.y};
@@ -204,7 +206,7 @@ def test_added_element_is_selected_on_the_canvas(serve, example, run_steps):
         [
             """
             const button = [...document.querySelectorAll("button")]
-              .find((b) => b.innerText.trim() === "text_fields");
+              .find((b) => b.getAttribute("aria-label") === "Add text");
             button.click();
             for (let i = 0; i < 80 && canvas.scene.nodes.length < 4; i++) {
               await new Promise((r) => setTimeout(r, 50));
@@ -511,7 +513,7 @@ def test_add_text_ready_to_type_from_hidden_data_tab(serve, example, run_steps):
             press("F4");
             await pause(500);
             const click = icon => [...document.querySelectorAll("button")]
-                .find(b => b.innerText.trim() === icon).click();
+                .find(b => b.querySelector("i")?.innerText.trim() === icon).click();
             click("text_fields");
             await pause(700);
             const field = document.activeElement;
@@ -626,3 +628,72 @@ def test_shared_inspector_theme(serve, example, run_steps):
     assert set(media + qr + data) == {30}
     assert color == "rgb(24, 35, 46)"
     assert sources and fits
+
+
+def test_multi_selection_snaps_as_one(serve, example, run_steps):
+    (delta,) = run_steps(
+        serve(example),
+        [
+            step(
+                "part-number-qr",
+                """
+        canvas.select([NODE, "part-number-text"]);
+        const z = canvas.labelBox().zoom;
+        const p = canvas.stagePoint("part-number-text", 4, 2);
+        const before = canvas.scene.nodes.find(n => n.id === NODE).y;
+        await canvas.pointerDrag(p, {x:p.x, y:p.y + 1.8*z});
+        const qr = await until(n => Math.abs(n.y - before) > 0.01);
+        const text = canvas.scene.nodes.find(n => n.id === "part-number-text");
+        return [qr.y + qr.h, qr.y - before, text.y - 1];
+    """,
+            )
+        ],
+    )
+    assert abs(delta[0] - 12) < 0.01
+    assert abs(delta[1] - delta[2]) < 0.001
+
+
+def test_tool_rail_workspace(serve, example, run_steps):
+    url = serve(example)
+    for width in (960, 1366):
+        (result,) = run_steps(
+            url,
+            [
+                KEYS
+                + """
+            const find = selector => document.querySelector(selector);
+            const click = name => find('button[aria-label="' + name + '"]').click();
+            const overflow = () => ['.ol-top','.ol-tools','.ol-foot','.ol-rail']
+                .some(s => find(s).scrollWidth > find(s).clientWidth);
+            canvas.select(["part-number-text"]);
+            await pause();
+            const rail = find('.ol-rail');
+            const size = [rail.offsetWidth,canvas.stage.width(),innerHeight-canvas.stage.height()];
+            const text = [overflow(),find('[aria-label="Add text"]').getAttribute('aria-pressed')];
+            click('Toggle workspace grid');
+            await pause();
+            const grid = canvas.$el.classList.contains('ol-grid');
+            click("Show data");
+            await pause();
+            const data = find('aside .q-tab[aria-selected=true]').innerText.trim();
+            canvas.select(["part-number-qr"]);
+            await pause();
+            const qr = [overflow(),find('[aria-label="Add barcode"]').getAttribute('aria-pressed')];
+            click('Next record');
+            await pause();
+            return [size,text,grid,data,qr,find('.ol-foot').innerText.includes("2 / 4"),
+                    canvas.selectedIds(),getComputedStyle(find('.ol-top')).backgroundColor];
+        """
+            ],
+            width=width,
+        )
+        assert result == [
+            [54, width - 354, 109],
+            [False, "true"],
+            True,
+            "Data",
+            [False, "true"],
+            True,
+            ["part-number-qr"],
+            "rgb(34, 57, 83)",
+        ]

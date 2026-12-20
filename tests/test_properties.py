@@ -234,3 +234,27 @@ async def test_rename():
         assert document().find("part-number-qr").name == "Part QR"
         name.value = None  # cleared
         assert document().find("part-number-qr").name is None
+
+
+async def test_contextual_controls_share_history_with_properties():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        select(user, "part-number-text")
+        widget(user, "quick-size").value = 17
+        assert widget(user, "prop-font-size").value == 17
+        widget(user, "prop-bold").value = True
+        assert widget(user, "quick-bold").value
+        user.find(marker="undo").click()
+        assert not widget(user, "quick-bold").value
+        select(user, "part-number-qr")
+        await user.should_not_see(marker="quick-bold")
+        widget(user, "quick-module").value = 0.6
+        assert widget(user, "prop-module_size").value == 0.6
+        widget(user, "quick-code").value = "datamatrix"
+        assert widget(user, "prop-symbology").value == "datamatrix"
+        await user.should_not_see(marker="quick-level")
+        user.find(marker="undo").click()
+        assert widget(user, "quick-code").value == "qr"
+        select(user, "part-number-text", "part-number-qr")
+        await user.should_not_see(marker="quick-code")
+        await user.should_see("2 selected")
