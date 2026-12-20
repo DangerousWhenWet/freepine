@@ -160,3 +160,134 @@ def test_a_server_query_needs_its_password(folder, monkeypatch):
     with_user = DataSet(label(**server, user="labels"), folder, trust=lambda s: True)
     read_ = with_user.read_driving({"wo": "W1"})
     assert (read_.status, read_.problem) == ("failed", NO_PASSWORD)
+
+
+@pytest.mark.parametrize("operator", [False, True])
+async def test_prompt_changes_print_records_only(folder, printing, operator):
+    from nicegui.testing import user_simulation
+
+    from freepine import app
+    from freepine.document import container
+
+    path = folder / "query.fpine"
+    document = label()
+    container.save(container.DocumentPackage(document), path)
+    app.set_document(path)
+    session = app._current_session()
+    session.allow_query("items", always=False)
+    printing.states = type(printing)(printers=["Office"]).states
+    try:
+        async with user_simulation(root=app.operator_root if operator else app.root) as user:
+
+            def widget(marker):
+                (item,) = user.find(marker=marker).elements
+                return item
+
+            await user.open("/")
+            if not operator:
+                user.find(marker="label-canvas").trigger("shortcut", {"action": "print"})
+            await user.should_see(marker="live-1-input")
+            field = widget("live-1-input")
+            field.value = ""
+            await user.should_see('Enter "Work order"')
+            assert not widget("print-send").enabled
+            field.value = "W1"
+            await user.should_see("Reading records")
+            assert not widget("print-test").enabled
+            await user.should_see("2 records returned", retries=40)
+            widget("print-view").value = "records"
+            assert [r["v0"] for r in widget("records-table").rows] == ["PN-1", "PN-2"]
+            widget("record-mode").value = "all"
+            widget("print-view").value = "job"
+            field.value = "W9"
+            user.find(marker="live-1-input").trigger("keydown.enter", {})
+            await user.should_see("No records:", retries=40)
+            assert not widget("print-send").enabled
+            assert not printing.jobs
+            widget("print-view").value = "records"
+            assert widget("records-table").rows == []
+            assert widget("record-mode").value == "current"
+            widget("print-view").value = "job"
+            field.value = "W1"
+            await user.should_see("2 records returned", retries=40)
+            assert session.data.records() == 1
+            assert session.data.values(0)["pn"].text == "PN-3"
+            user.find(marker="print-send").click()
+            await user.should_see("Sent 1 label to Office")
+            assert printing.jobs[-1]["scenes"][0].find(document.elements[0].id).text.text == "PN-1"
+    finally:
+        app.set_document(None)
+
+
+async def test_late_query_cannot_replace_the_current_records(folder, printing, monkeypatch):
+    import asyncio
+    import threading
+
+    from nicegui.testing import user_simulation
+
+    from freepine import app
+    from freepine.document import container
+
+    path = folder / "slow.fpine"
+    container.save(container.DocumentPackage(label()), path)
+    app.set_document(path)
+    session = app._current_session()
+    session.allow_query("items", always=False)
+    printing.states = type(printing)(printers=["Office"]).states
+    started, release, finished = threading.Event(), threading.Event(), threading.Event()
+    read = session.data.read_driving
+
+    def delayed(inputs):
+        if inputs["wo"].text == "W1":
+            started.set()
+            release.wait(5)
+            result = read(inputs)
+            finished.set()
+            return result
+        return read(inputs)
+
+    monkeypatch.setattr(session.data, "read_driving", delayed)
+    try:
+        async with user_simulation(root=app.operator_root) as user:
+            await user.open("/")
+            await user.should_see(marker="live-1-input")
+            (field,) = user.find(marker="live-1-input").elements
+            field.value = "W1"
+            assert await asyncio.to_thread(started.wait, 3)
+            field.value = "W2"
+            await user.should_see("1 record returned", retries=40)
+            release.set()
+            assert await asyncio.to_thread(finished.wait, 3)
+            await asyncio.sleep(0.1)
+            await user.should_see("1 record returned")
+            session.run_once.clear()
+            field.value = "W3"
+            await user.should_see("The records cannot be read", retries=40)
+            (send,) = user.find(marker="print-send").elements
+            assert not send.enabled
+            assert not printing.jobs
+    finally:
+        release.set()
+        app.set_document(None)
+
+
+async def test_query_needs_a_job_prompt(folder, printing):
+    from nicegui.testing import user_simulation
+
+    from freepine import app
+    from freepine.document import container
+
+    document = label()
+    document.variables[0].prompt.per_label = True
+    path = folder / "per-label.fpine"
+    container.save(container.DocumentPackage(document), path)
+    app.set_document(path)
+    try:
+        app._current_session().allow_query("items", always=False)
+        async with user_simulation(root=app.operator_root) as user:
+            await user.open("/")
+            await user.should_see('Ask "Work order" once per job')
+            (send,) = user.find(marker="print-send").elements
+            assert not send.enabled
+    finally:
+        app.set_document(None)

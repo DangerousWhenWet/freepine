@@ -131,15 +131,21 @@ class RecordReview:
             update={"quantity_field": self.quantity.value or None, "filter": list(self.filters)}
         )
 
-    def reset(self, doc: LabelDocument, save):
+    def new_records(self):
+        """A new query starts at the first record. Keep filters and quantity settings."""
         self.syncing = True
         self.checked = {}
-        self.source_rows = None
-        self.filters = list(doc.print.filter if doc.print else [])
+        self.snapshot = self.source_rows = None
         self.mode.value = "current"
-        self.ranges.value = ""
-        self.search.value = ""
+        self.ranges.value = self.search.value = ""
         self.table.selected = []
+        self.note.text = "Tick rows to switch to Checked. Search only changes which rows you see."
+        self.syncing = False
+
+    def reset(self, doc: LabelDocument, save):
+        self.new_records()
+        self.syncing = True
+        self.filters = list(doc.print.filter if doc.print else [])
         self.names = {v.id: v.name for v in doc.variables if not (v.prompt and v.prompt.per_label)}
         self.save = save
         self.original = doc.print or PrintSettings()
@@ -149,7 +155,6 @@ class RecordReview:
         self.defaults.set_visibility(save is not None)
         self.add.set_enabled(bool(self.names))
         self._filters()
-        self.note.text = "Tick rows to switch to Checked. Search only changes which rows you see."
         self.syncing = False
 
     def add_filter(self):
@@ -233,7 +238,9 @@ class RecordReview:
                     column(f"v{i}", v.name) for i, v in enumerate(fields)
                 ]
                 rows = []
-                for r in range(self.snapshot.size):
+                for r in range(
+                    self.snapshot.count if job.document.driving_inputs() else self.snapshot.size
+                ):
                     values = self.snapshot.values(r)
                     rows.append(
                         {

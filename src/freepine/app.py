@@ -1282,6 +1282,7 @@ class LabelView:
             counters_changed=self.counters_changed,
             save_defaults=self.save_print_defaults,
             reload_data=self.reload_print_data,
+            data=lambda: self.session.data,
         )
 
     def build(self) -> None:

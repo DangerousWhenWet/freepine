@@ -56,6 +56,11 @@ or choose a quantity field. Use **Preflight** to see the check and result
 for each selected record. A zero quantity prints no label. **Print anyway**
 accepts warnings and skips invalid records.
 
+If the SQL query that supplies the records uses a prompted field, ask for it
+once per job. Changing the input reads the records again and resets the
+selection to the first row. Check **Records** before printing. The editor
+preview keeps its own data.
+
 Choose **File → Operator** for the print-only view. You can also start it
 directly with `freepine run FILE.fpine`. Operator mode simplifies the
 interface. It does not restrict access to the editor. The History tab shows

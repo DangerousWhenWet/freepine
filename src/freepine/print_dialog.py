@@ -14,7 +14,7 @@ import skia
 from nicegui import background_tasks, run, ui
 
 from freepine.calibration_dialog import CalibrationDialog
-from freepine.data.dataset import Value
+from freepine.data.dataset import DataSet, DrivingRead, Value
 from freepine.dialogs import Frame
 from freepine.document.model import LabelDocument, Media
 from freepine.form_view import FormView
@@ -166,7 +166,10 @@ class PrintDialog:
         counters_changed: Callable[[LabelState], None] = lambda _state: None,
         save_defaults: Callable | None = None,
         reload_data: Callable = lambda: None,
+        data: Callable[[], DataSet] | None = None,
     ) -> None:
+        self.data = data
+        self.reload_data = reload_data
         self.scene_for = scene_for
         self.values_for = values_for
         # The open label's counters and print history (ADR-0036). A job keeps the state of
@@ -217,7 +220,7 @@ class PrintDialog:
                 .mark("print-view")
             )
             self.page.on_value_change(self._page)
-            self.review = RecordReview(self._selection_changed, reload_data)
+            self.review = RecordReview(self._selection_changed, self._reload_records)
             self.history_box = ui.column().classes("w-full")
             with ui.element("div").classes("ol-job-grid") as self.layout:
                 self.form_box = ui.column().classes("ol-inspector ol-live-form")
@@ -365,6 +368,9 @@ class PrintDialog:
         self._focus()
 
     def _new_form(self):
+        self.driving: DrivingRead | None = None
+        self.query = None
+        self.request = None
         definition = form(self.document())
         self.key = self.document().document_id
         saved = self.memory.load(self.key) if self.key else {}
@@ -511,20 +517,75 @@ class PrintDialog:
         self.position = 0
         self._changed()
 
+    def _reload_records(self):
+        if self.document().driving_inputs():
+            self.query = None
+            self.refresh()
+        else:
+            self.reload_data()
+
     def data_changed(self):
         if not self.dialog.value or self.busy or self.started:
             return
+        if self.driving and self.driving.status == "failed":
+            self.query = None
         self.review.rematch(self.snapshot())
         self.position = 0
         self.refresh()
 
+    def _reset_selection(self):
+        self.review.new_records()
+        self.syncing = True
+        self.records.value = False
+        self.syncing = False
+
+    def _update_query(self):
+        wanted = self.document().driving_inputs()
+        if not wanted or self.started:
+            return
+        inputs = self.state.values("job")
+        key = tuple((f, inputs[f].text.strip() if f in inputs else "") for f in wanted)
+        if key == self.query:
+            return
+        self.query = key
+        self.request = object()
+        self.position = 0
+        self._reset_selection()
+        missing = tuple(f for f, value in key if not value)
+        self.driving = DrivingRead("needs-input", key, missing) if missing else None
+        if not missing and self.data:
+            background_tasks.create(self._read_records(self.request, self.data(), inputs))
+
+    async def _read_records(self, request, data, inputs):
+        # Debounce typing. A new request also invalidates an older read of the same key.
+        await asyncio.sleep(0.2)
+        if request is not self.request or not self.dialog.value:
+            return
+        read = await run.io_bound(data.read_driving, inputs)
+        if (
+            not read
+            or request is not self.request
+            or not self.dialog.value
+            or not read.matches(self.state.values("job"))
+        ):
+            return
+        with self.dialog.client:
+            self.driving = read
+            self._reset_selection()
+            self.refresh()
+
+    def _current(self):
+        return 0 if self.query else self.current_record()
+
     def snapshot(self):
+        data = self.data().with_driving(self.driving) if self.data and self.driving else None
         return Snapshot(
             self.document().model_copy(update={"print": self.review.settings()}),
-            self.record_count(),
-            self.values_for,
+            data.records() if data else 0 if self.query else self.record_count(),
+            data.values if data else self.values_for,
             inputs=self.state.values(),
-            lookup=self.lookups,
+            lookup=data.lookups if data else self.lookups,
+            driving=self.driving,
         )
 
     def _navigate(self, delta):
@@ -549,7 +610,7 @@ class PrintDialog:
         self.first = {k: v for k, v in self.first.items() if k in ids}
         self.chosen &= set(ids)
         self.counter_row.set_visibility(bool(counters))
-        self.numbers.set_visibility(bool(counters) and self.record_count() == 0)
+        self.numbers.set_visibility(bool(counters) and not self.query and self.record_count() == 0)
         unsaved = state.file is None
         self.counter_note.text = "Save the label to keep the counter." if unsaved else ""
         self.new_history.set_visibility(
@@ -636,11 +697,16 @@ class PrintDialog:
             return
         self.waiting_enter = None
         self.generation += 1
+        self._update_query()
         snapshot = self.snapshot()
         self._counter_fields()
         self.invalid = None
         try:
-            records = selected(self.review.selection(self.current_record()), snapshot)
+            records = (
+                []
+                if self.query and not snapshot.count
+                else selected(self.review.selection(self._current()), snapshot)
+            )
         except (RangeError, ValueError) as error:
             self.invalid = str(error)
             records = []
@@ -737,11 +803,7 @@ class PrintDialog:
         record_ids = list(job.choices.records)
         self.position = max(0, min(self.position, len(record_ids) - 1))
         record = (
-            step.record
-            if step
-            else record_ids[self.position]
-            if record_ids
-            else self.current_record()
+            step.record if step else record_ids[self.position] if record_ids else self._current()
         )
         position = (
             step.position
@@ -755,7 +817,7 @@ class PrintDialog:
 
         media = document.media
         self.media.text = describe(media)
-        count = self.record_count()
+        count = job.snapshot.count
         self.records.set_visibility(count > 1)
         self.records.options = {False: "This record", True: f"All {count} records"}
         self.records.update()
@@ -779,6 +841,18 @@ class PrintDialog:
         if media.kind == "sheet":
             self.start.max = len(slot_origins(media))
             self.start.update()
+        if self.query and not count:
+            self.blocked = job.blocked() if self.driving else "Reading records…"
+            for field in self.state.form.label_fields:
+                if field.id in document.driving_inputs():
+                    self.blocked = f'Ask "{field.caption}" once per job. The records depend on it.'
+                    break
+            self.cue.text = self.blocked
+            self.summary.text = "0 records" if self.driving else "Reading records…"
+            self._show_problems()
+            return
+        if self.query and not missing:
+            self.cue.text = "1 record returned" if count == 1 else f"{count:,} records returned"
         labels = self.total_labels
         used: list[list[int]] = [[]]
         try:
@@ -791,7 +865,7 @@ class PrintDialog:
                     current.record,
                     dpi,
                     {
-                        **self.lookups(
+                        **job.snapshot.lookup(
                             {**job.snapshot.values(current.record), **self.state.values()}
                         ),
                         **job.counter_values(current.position),
@@ -805,7 +879,8 @@ class PrintDialog:
                 job.snapshot.count,
                 job.snapshot.values,
                 inputs=self.state.values(),
-                lookup=self.lookups,
+                lookup=job.snapshot.lookup,
+                driving=job.snapshot.driving,
             )
             first = {
                 v.id: job.choices.first[v.id] + step.position * v.counter.step
@@ -979,7 +1054,7 @@ class PrintDialog:
             return False
         if self.steps:
             return bool(self.proof)
-        current = self.current_record()
+        current = self._current()
         if current not in self.job.choices.records:
             return not planner.barcode_failures(
                 self.document(), self.job.snapshot.values, [current]
@@ -1296,7 +1371,7 @@ class PrintDialog:
         scene = (
             self.proof.scene
             if self.proof
-            else self._scene(self.current_record(), dpi, job.counter_values(0))
+            else self._scene(self._current(), dpi, job.counter_values(0))
         )
         state = self.label_state()
         await self._send([scene], job, f"{self.title()} (test)", "", state, test=True)
