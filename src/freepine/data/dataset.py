@@ -422,6 +422,8 @@ class DataSet:
                 continue
             if variable.expression is not None:  # calculated by lookups()
                 continue
+            if variable.prompt is not None and variable.prompt.has_default:
+                continue  # its default, calculated by lookups() (#346)
             shown = variable.format  # applied to live, fixed and stand-in values
             if variable.source is None:
                 result[variable.id] = formatted(shown, variable.provisional)

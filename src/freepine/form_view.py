@@ -17,6 +17,28 @@ class FormView:
         self.rows = {}
         self.inputs = {}
         self.messages = {}
+        self._showing = False  # show() sets a widget: not the operator's input
+
+    def show(self, keys) -> None:
+        """Show values that changed without the operator, such as defaults calculated
+        again after a lookup (#346)."""
+        self._showing = True
+        try:
+            for key in keys:
+                widget = self.inputs.get(key)
+                if widget is None:
+                    continue
+                prompt = self.state.form.field(key).prompt
+                value = self.state.value(key)
+                if prompt.input == "checkbox":
+                    widget.value = value == prompt.checked_value
+                elif prompt.input == "choice":
+                    options = {c.value for c in prompt.choices}
+                    widget.value = value if value in options else None
+                else:
+                    widget.value = value
+        finally:
+            self._showing = False
 
     def section(self, level: Level, title: str) -> None:
         fields = self.state.fields(level)
@@ -84,6 +106,8 @@ class FormView:
                 widget.props["aria-invalid"] = str(bool(error)).lower()
 
             def change(event):
+                if self._showing:
+                    return
                 text = event.value or ""
                 if p.input == "checkbox":
                     text = p.checked_value if event.value else p.unchecked_value

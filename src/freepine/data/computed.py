@@ -9,11 +9,12 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from functools import lru_cache
 
 from freepine.data.formats import apply
 from freepine.data.value import Value
-from freepine.document.model import Expression, GroupElement, LabelDocument, Variable
+from freepine.document.model import Expression, GroupElement, LabelDocument, Prompt, Variable
 from freepine.expressions import (
     Compiled,
     EvaluationError,
@@ -80,6 +81,8 @@ class Expressions:
         self.known = frozenset(self.ids)
         self.fields = {v.id: v for v in document.variables}
         self.computed = [v for v in document.variables if v.expression is not None]
+        # prompted fields with a default (ADR-0041, #346)
+        self.defaulted = [v for v in document.variables if v.prompt and v.prompt.has_default]
         self.conditional = any(e.visible_when is not None for e in document.walk())
 
     def compile(self, expression: Expression) -> Compiled | ExpressionError:
@@ -116,14 +119,22 @@ class Expressions:
         `needed`, only those computed fields and the ones they use. An error makes the
         field empty, with the message as its problem."""
         result = dict(values)
-        if not self.computed:
+        if not self.computed and not self.defaulted:
             return result
         done: dict[str, Value] = {}
 
         def value_of(field_id: str) -> Value | None:
             variable = self.fields.get(field_id)
-            if variable is None or variable.expression is None:
+            if variable is None:
                 return result.get(field_id)
+            if variable.expression is None:
+                given = values.get(field_id)
+                if not _from_default(variable, given):
+                    return result.get(field_id)
+                if field_id not in done:
+                    done[field_id] = Value("", defaulted=True)  # a default that uses itself
+                    done[field_id] = result[field_id] = self._default(variable, value_of, given)
+                return done[field_id]
             if field_id in done:
                 return done[field_id]
             done[field_id] = Value("", problem="The field uses itself.", failed=True)
@@ -142,10 +153,39 @@ class Expressions:
             done[field_id] = result[field_id] = value
             return value
 
-        wanted = list(needed) if needed is not None else [v.id for v in self.computed]
+        wanted = (
+            list(needed)
+            if needed is not None
+            else [v.id for v in self.defaulted] + [v.id for v in self.computed]
+        )
         for field_id in wanted:
             value_of(field_id)
         return result
+
+    def default_text(self, variable: Variable, value_of) -> str:
+        """A prompt's default as the form shows it (#346). `value_of` gives the values
+        of the fields that it uses; an error gives "". A checkbox without a default is
+        unchecked."""
+        prompt = variable.prompt
+        assert prompt is not None
+        text = ""
+        if prompt.default is not None:
+            compiled = self.compile(prompt.default)
+            if not isinstance(compiled, ExpressionError):
+                inputs, _ = self._inputs(compiled, value_of)
+                try:
+                    text = _as_input(prompt, evaluate(compiled, inputs))
+                except EvaluationError:
+                    text = ""
+        if prompt.input == "checkbox" and not text.strip():
+            return prompt.unchecked_value
+        return text
+
+    def _default(self, variable: Variable, value_of, given: Value | None) -> Value:
+        text = self.default_text(variable, value_of)
+        if given is None and not text.strip():  # the editor: no form, nothing to show
+            return Value(apply(variable.format, variable.provisional), defaulted=True)
+        return Value(text, defaulted=True)
 
     def condition(self, expression: Expression, values: Mapping[str, Value]) -> tuple[bool, str]:
         """Whether an element prints for these values (computed fields included), and
@@ -181,6 +221,24 @@ class Expressions:
 
         visit(self.document.elements, False)
         return found
+
+
+def _from_default(variable: Variable, given: Value | None) -> bool:
+    """The field's value comes from its prompt's default: nobody typed or remembered one,
+    or there is no form (the editor)."""
+    if variable.prompt is None or not variable.prompt.has_default:
+        return False
+    return given is None or given.defaulted
+
+
+def _as_input(prompt: Prompt, value: Val) -> str:
+    """A calculated default as the input holds it: a checkbox's checked or unchecked
+    value, a date without its time."""
+    if prompt.input == "checkbox" and isinstance(value, bool):
+        return prompt.checked_value if value else prompt.unchecked_value
+    if prompt.input == "date" and isinstance(value, datetime):
+        return value.date().isoformat()
+    return to_text(value)
 
 
 def resolve(document: LabelDocument, values: Mapping[str, Value]) -> dict[str, Value]:

@@ -769,6 +769,9 @@ class PrintDialog:
         self.generation += 1
         self._update_query()
         snapshot = self.snapshot()
+        if self._update_defaults(snapshot):  # a job default can change the query
+            self._update_query()
+            snapshot = self.snapshot()
         self._counter_fields()
         self.invalid = None
         try:
@@ -794,6 +797,22 @@ class PrintDialog:
             background_tasks.create(self._calculate(snapshot, choices, self.generation))
         else:
             self._present(self._plan(snapshot, choices))
+
+    def _update_defaults(self, snapshot) -> bool:
+        """Defaults that use fields change with the inputs, lookups and the record:
+        calculate them again and show them where nobody typed (#346)."""
+        if not any(f.prompt.default is not None for f in self.state.form.fields):
+            return False
+        step = self.steps.current() if self.started and self.steps else None
+        record = step.record if step is not None else self._current()
+        try:
+            values = snapshot.values(record)
+        except (IndexError, KeyError, ValueError):
+            return False
+        changed = self.state.update_defaults(values)
+        if changed and getattr(self, "form_view", None) is not None:
+            self.form_view.show(changed)
+        return bool(changed)
 
     async def _calculate(self, snapshot, choices, generation):
         await asyncio.sleep(0.15)

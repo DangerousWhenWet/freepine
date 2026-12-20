@@ -284,6 +284,11 @@ class Prompt(Model):
     per_label: bool = False  # asked before each label, not once for the job
 
     @property
+    def has_default(self) -> bool:
+        """A default shows in the form: the expression, or a checkbox's unchecked value."""
+        return self.default is not None or self.input == "checkbox"
+
+    @property
     def length_limit(self) -> int:
         return self.max_length if self.max_length is not None else 200
 
