@@ -20,13 +20,17 @@ from PySide6.QtWidgets import QApplication
 
 MARK = "__open_label_step__"
 READY = "__open_label_ready__"
-READY_TIMEOUT_MS = 60000
+READY_TIMEOUT_MS = 30000
+READY_ATTEMPTS = 2
 STEP_TIMEOUT_MS = 20000
+LOAD_ATTEMPTS = 4
 
 url, steps = sys.argv[1], json.loads(sys.argv[2])
 results: list = []
 index = 0
 started = False
+ready_failures: list[str] = []
+failed_loads: list[str] = []
 watchdog: QTimer | None = None
 
 
@@ -42,10 +46,16 @@ class Page(QWebEnginePage):
             QTimer.singleShot(0, run_next)
         elif message.startswith(READY):
             error = message[len(READY) :]
-            if error:
-                finish([{"error": error}])
-            else:
+            if not error:
                 QTimer.singleShot(0, run_next)
+                return
+            ready_failures.append(error)
+            if len(ready_failures) >= READY_ATTEMPTS:
+                finish([{"error": "; ".join(ready_failures)}])
+            else:  # load the page again, and wait again
+                global started
+                started = False
+                view.reload()
         else:
             print(f"console: {message[:500]}", file=sys.stderr, flush=True)
 
@@ -76,17 +86,23 @@ def loaded(ok: bool) -> None:
     global started
     if started:  # loadFinished can fire more than once
         return
-    started = True
     if not ok:
-        finish([{"error": "page did not load"}])
+        # On a busy machine the first load can fail or be cut off. Load again.
+        if len(failed_loads) >= LOAD_ATTEMPTS:
+            finish([{"error": f"page did not load: {'; '.join(failed_loads)}"}])
+        else:
+            QTimer.singleShot(1000, view.reload)
         return
+    started = True
     # Start when NiceGUI is connected and the canvas is mounted. A fixed wait is too
     # short on a busy machine: a step's events are lost before the socket connects.
     view.page().runJavaScript(
         "(async () => { const start = Date.now();"
         " while (!(window.socket && window.socket.connected"
         " && document.querySelector('.konvajs-content'))) {"
-        f"  if (Date.now() - start > {READY_TIMEOUT_MS}) throw new Error('page not ready');"
+        f"  if (Date.now() - start > {READY_TIMEOUT_MS}) throw new Error('page not ready:"
+        " socket ' + !!(window.socket && window.socket.connected)"
+        " + ', canvas ' + !!document.querySelector('.konvajs-content'));"
         "  await new Promise(r => setTimeout(r, 100)); }"
         " await new Promise(r => setTimeout(r, 300)); })().then("
         f" () => console.log('{READY}'), e => console.log('{READY}' + String(e)));"
@@ -99,5 +115,12 @@ view.setPage(Page(view))
 view.resize(QSize(int(sys.argv[3]) if len(sys.argv) > 3 else 1280, 800))
 view.show()
 view.loadFinished.connect(loaded)
+view.page().loadingChanged.connect(
+    lambda info: (
+        failed_loads.append(f"{info.errorDomain().name} {info.errorCode()} {info.errorString()}")
+        if info.status() == info.LoadStatus.LoadFailedStatus
+        else None
+    )
+)
 view.page().setUrl(QUrl(url))
 app.exec()
