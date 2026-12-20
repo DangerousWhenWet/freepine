@@ -11,6 +11,16 @@ Keep the PNG files beside the Compact study.
 
 The studies include alternatives. See the [ADRs](../adr/README.md) for accepted decisions.
 
+## Interaction and production studies (#280 and #281)
+
+Read the [illustrated interaction audit](interaction-audit.md) for the
+keyboard, canvas and scaling findings. Keep the `interaction` folder beside it.
+
+Open the [production printing comparison](production.html) locally.
+Use [the review guide](production-review.md) for sample inputs and the
+layout trade-offs. The study runs without a printer. Copy your review
+before closing the page. No production layout has been selected yet.
+
 ## Dialog study (#225)
 
 Read the [dialog audit](dialog-audit.md) and open the

@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenLabel · Production printing</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#20344d;--navy:#223953;--muted:#526980;--line:#c2cfdd;--blue:#155da5;--wash:#e4effb;--paper:#fff;--work:#e8edf3;--warn:#824511}
+body{margin:0;background:#f2f5f9;color:var(--ink);font:14px/1.45 system-ui,sans-serif}
+main{max-width:1430px;margin:auto;padding:0 24px 40px}
+header,nav,.row,.title,.actions,.pills{display:flex;align-items:center;gap:8px}
+header{padding:18px 0;border-bottom:1px solid var(--line)}
+header b{font-size:17px}header small,h3{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted)}
+h1{font-size:25px;letter-spacing:-.5px;margin:20px 0 6px}
+h2{font-size:18px;margin:0}h3{margin:0 0 8px}p{margin:5px 0 12px}
+nav{margin:12px 0;flex-wrap:wrap}
+a{color:var(--blue)}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:4px;padding:0 9px;height:30px;min-width:0;background:white}
+button{cursor:pointer;white-space:nowrap;font-weight:550}
+button:hover{background:#eef5fe;border-color:#6a96bf}
+button[aria-pressed=true]{background:var(--wash);color:#104d89;border-color:#6396c8}
+button:disabled{opacity:.5;cursor:default}
+button.primary,nav#tasks button[aria-pressed=true]{background:var(--blue);color:white;border-color:var(--blue)}
+button.primary:hover{background:#124982}
+button.danger{background:#a52d32;color:white}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid #d8871e;outline-offset:2px}
+.fill{flex:1;min-width:0}.muted,small{color:var(--muted)}small{font-size:12px}
+
+.notice,.good,.box{padding:10px 12px;border-radius:4px;background:#eff4fa;overflow-wrap:anywhere}
+.notice{background:#fff1da;color:#824511;border-left:3px solid #b26314}
+.good{background:#e3f4eb;color:#205e43;border-left:3px solid #359563}
+header a{font-size:12px}nav{margin:10px 0}
+#tasks button{border-color:transparent;background:transparent}
+#tasks button[aria-pressed=true]{background:var(--navy)}
+#bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
+#stage{background:#ced9e6;border:1px solid #b6c6d8;border-radius:6px;padding:18px;display:grid;place-items:center}
+#surface{background:white;width:100%;max-width:1020px;color:var(--ink);font-size:13px;border-radius:6px;box-shadow:0 6px 24px #142b4930;overflow:hidden;display:flex;flex-direction:column}
+#surface.operator{max-width:1320px;min-height:min(540px,69vh)}
+.title{padding:10px 16px;background:var(--navy);color:white;font-size:14px}
+.title small{color:#deeaf7}.title button{background:#36516e;color:white;border-color:#657e98}
+.actions{padding:10px 16px;background:#f5f8fb;border-top:1px solid var(--line);flex-wrap:wrap}
+.content{display:grid;grid-template-columns:minmax(245px,0.85fr) minmax(310px,1.25fr);overflow:auto;max-height:clamp(335px,65vh,685px);flex:1}
+.content.single{display:block}
+section{display:flex;flex-direction:column;gap:10px;padding:16px;min-width:0}
+section+section{border-left:1px solid var(--line)}
+section h3{margin:0}section h2{font-size:16px}
+label{display:grid;gap:4px;min-width:0;font-weight:550}label input,label select{width:100%;font-weight:400}
+label.check{display:flex;align-items:center;gap:7px;font-weight:400}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--blue);margin:0}
+input[aria-invalid=true]{border-color:#ae3030}
+.error{color:#a21f30;font-size:12px}
+.scan{font-size:17px;font-variant-numeric:tabular-nums;height:38px}
+.scan:focus{outline:3px solid var(--blue);outline-offset:2px;background:#f5fbff}
+.proof{background:#e8eef5;border:1px solid #c6d3e1;border-radius:4px;min-height:138px;display:grid;place-items:center;padding:14px}
+.paper{background:white;box-shadow:0 2px 6px #253a5226;padding:12px 16px;color:#141b22;width:min(100%,370px);font:13px/1.4 system-ui;overflow:hidden}
+.paper strong{font-size:21px}.paper span{display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.code{height:19px;margin:8px 0 3px;background:repeating-linear-gradient(90deg,#111 0 2px,white 2px 4px,#111 4px 5px,white 5px 7px,#111 7px 11px,white 11px 13px,#111 13px 14px,white 14px 18px)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.row{flex-wrap:wrap} .row select{max-width:100%}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+td,th{border-bottom:1px solid #d9e2ed;padding:6px;text-align:left}th{background:#f1f5fa;color:var(--muted);font-size:12px;position:sticky;top:0}
+tr.active{background:#e9f3ff}
+tr button{height:24px}
+.scroll{max-height:184px;overflow:auto;border:1px solid #cfdae5;border-radius:4px}
+#guide{max-width:1020px;margin:16px auto}
+details{border-top:1px solid var(--line);padding:10px 0}
+summary{cursor:pointer;font-weight:600}
+dialog{padding:20px;border:0;border-radius:7px;width:min(440px,93vw);color:var(--ink)}
+dialog::backdrop{background:#182d4790}
+.review{font-size:13px;background:white;padding:12px 16px;border-radius:6px}
+#feedback:empty{display:none}#feedback{padding:9px 16px}
+#surface .operatorGrid{grid-template-columns:1fr 1.13fr 1fr}
+@media(max-width:1120px){#surface .operatorGrid{grid-template-columns:1fr 1.3fr}.operatorGrid section:last-child{grid-column:1/-1;border:0;border-top:1px solid var(--line)}}
+@media(max-width:850px){main{padding:0 10px 16px}#stage{padding:5px}section{padding:12px}.title,.actions{padding:8px 10px}.actions{gap:6px}h1{font-size:20px}header{padding:10px 0}.content{max-height:56vh}}
+@media(max-width:655px){.content,#surface .operatorGrid{display:block}section+section{border-left:0;border-top:1px solid var(--line)}.title{flex-wrap:wrap}.pair{grid-template-columns:1fr}.actions .fill{flex-basis:100%}}
+header{padding:10px 0}h1{font-size:21px;margin:10px 0 4px}
+#surface{max-height:calc(100dvh - 210px)}
+#surface.operator{min-height:min(460px,calc(100dvh - 210px))}
+#surface.operator .content{flex:1 1 auto}
+.title,.actions,#feedback{flex-shrink:0}
+.content{flex:1 1 auto;min-height:0;max-height:none}
+.content section{align-self:start;width:100%}
+#surface .scanBig{font-size:28px;font-weight:600;height:56px;font-variant-numeric:tabular-nums}
+#surface .quickWeigh{background:#f7fafc;border-right:1px solid var(--line)}
+#surface .quickWeigh h2{font-size:23px}
+#surface .quickWeigh progress{height:14px}
+#surface .quickWeigh + section .paper{max-width:285px}
+.box label+label{margin-top:7px}
+.box .row{margin-top:8px}
+input.scan+small{font-size:11px}
+#surface .paper small{overflow-wrap:anywhere}
+@media(max-height:730px){
+ header{padding:7px 0}h1{display:none}
+ #stage{padding:8px}#bar,nav{margin:8px 0}
+ #surface{max-height:calc(100dvh - 156px)}
+ #surface.operator{min-height:min(405px,calc(100dvh - 156px))}
+ section{gap:8px;padding:12px}
+}
+@media(max-width:1120px) and (min-width:656px){
+ #surface .operatorGrid{grid-template-columns:1fr 1.1fr}
+ #surface .operatorGrid section:first-child{grid-row:1/3}
+ #surface .operatorGrid section:last-child{grid-column:2;border-left:1px solid var(--line);padding-top:5px}
+ #surface .operatorGrid section:last-child .box{display:none}
+ #surface .operatorGrid section:last-child h3{display:none}
+ #surface .operatorGrid .proof{min-height:110px;padding:10px}
+}
+@media(max-width:850px){
+ header small:last-child{display:none}
+ #bar small{display:none}
+ #tasks{gap:3px}#tasks button{padding-inline:6px}
+ #surface .operatorGrid section:last-child{padding-top:8px}
+}
+@media(max-height:510px),(max-width:655px){#surface{max-height:none}#surface .content{max-height:60vh}}
+#votes{max-width:1020px;margin:auto auto 12px}
+#votes label{margin:12px 0}
+#summary{width:100%;height:156px;padding:8px}
+#votes details{padding-bottom:0}
+#feedback{max-height:70px;overflow:auto}
+#surface .error:empty{display:none}
+#surface .paper strong{font-variant-numeric:tabular-nums}
+#surface .paper span{max-width:100%}
+#surface .proof{grid-template-columns:minmax(0,1fr)}
+#surface .paper{min-width:0}
+#surface .paper b{font-size:12px}
+#surface .paper small{display:block}
+</style>
+<main>
+<header><b>OpenLabel</b><small>Design study · 05</small><span class=fill></span><a href="dialogs.html">Dialog study</a> <small>Offline simulation</small></header>
+<h1>From work order to printed label</h1>
+<nav id=tasks aria-label="Task"></nav>
+<div id=bar></div>
+<div id=stage><div id=surface></div></div>
+<div id=guide></div>
+<div class=review id=votes>
+ <div class=row><b id=question>Preference</b><button data-vote="A">A</button><button data-vote="B">B</button><button data-vote="Undecided">Undecided</button><span class=fill></span><small>For this session only</small></div>
+ <label>Notes for this task<input id=notes placeholder="Optional"></label>
+ <details><summary>Your review · Select the text to copy</summary>
+ <textarea id=summary readonly aria-label="All preferences" rows=7></textarea></details>
+</div>
+<details><summary>What this study simulates</summary>
+<p>Compare A and B on the same job. Use Tab to reach the form. The sample bar pattern has no encoded value. A blue outline marks the active scanner field. All data stays in this page until you reload. The label and bars illustrate layout only. No printer, saved history, file, lookup service or database is connected.</p>
+<p>The sample uses one work order lookup, one status filter and five records. Every task has its own sample state. Reset restarts that task. The simulation omits device settings, counters, large-job confirmation, concurrent sends and physical output. A production implementation must still enforce those checks. History contains one fixed example. The study does not measure speed or safety.</p>
+<p>Behavior references · ADR-0025, ADR-0036, ADR-0039 and ADR-0041. Issues #237, #239 and #251. The arrangements are proposals. Record preferences separately for each task.</p></details>
+</main>
+<dialog id=confirmBox aria-labelledby=confirmTitle><h2 id=confirmTitle></h2><p id=reason></p><div class=row><span class=fill></span><button id=back autofocus>Cancel</button><button class=primary id=approve>Print anyway</button></div></dialog>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const tasks=['Print','Records','Operator','Per label','Preflight','Data panel']
+const choices=[['Open job','Job summary'],['Table first','Proof first'],['Three panes','Scan station'],['Full context','Weight first'],['Issue list','By record'],['Inline setup','Field detail']]
+const tips=[
+ ['Enter 4021, then LOT-7. Press Enter after each. Try 9999 for a missing order and 40 for malformed input.','Do you need the job controls in view after every scan?'],
+ ['Try ranges 1-3,5 or checked rows. Search for nut, select Open only, then change the quantity source.','Is it easier to catch a skipped row while looking at the list or at a proof?'],
+ ['Scan 4021 and LOT-7. Open History halfway through, then return. Compare the focus cue and the cost of reaching job settings.','Which window would you leave open for a shift?'],
+ ['Confirm the work order and lot. Enter 2.35 for box one and 2.60 for box two. Try Stop before the third.','How much context do you need at the scale?'],
+ ['Inspect the affected records. Compare a quantity error, a missing barcode and a long description. Review the exact send count, then cancel.','Can you tell what will be skipped and what will still print?'],
+ ['Select Lot, change its caption and help, then move it earlier. Check the sample form.','Should editing stay inside the field list or use a separate detail view?']
+]
+const rows=[
+ {id:1,part:'PN-0041',name:'Hex nut M6',qty:2,open:true},
+ {id:2,part:'PN-0042',name:'Washer M6',qty:0,open:false},
+ {id:3,part:'PN-0043',name:'Bolt M8',qty:1,open:true},
+ {id:4,part:'PN-0044',name:'Lock nut M8',qty:null,open:true},
+ {id:5,part:'PN-0045',name:'Stainless steel socket head cap screw M10 × 120',qty:3,open:true}]
+const btn=(label,action,style='',extra='')=>'<button type="button" data-do="'+action+'" class="'+style+'" '+extra+'>'+esc(label)+'</button>'
+const pressed=on=>'aria-pressed="'+on+'"'
+const check=(id,label,on)=>'<label class="check"><input type=checkbox id="'+id+'" '+(on?'checked':'')+'>'+esc(label)+'</label>'
+const select=(id,label,items,value)=>'<label>'+label+'<select id="'+id+'">'+items.map(t=>'<option '+(t===value?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select></label>'
+const gap='<span class=fill></span>'
+let task=0, mode=0, s
+const votes=tasks.map(()=>({choice:'Undecided',notes:''}))
+function ballot(){
+ $('question').textContent=tasks[task]+' preference'
+ $('notes').value=votes[task].notes
+ document.querySelectorAll('[data-vote]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.vote===votes[task].choice))
+ $('summary').value=tasks.map((t,i)=>t+' — '+votes[i].choice+(votes[i].notes?' · '+votes[i].notes:'')).join('\n')
+}
+$('votes').onclick=e=>{if(e.target.dataset.vote){votes[task].choice=e.target.dataset.vote;ballot()}}
+$('summary').onfocus=e=>e.target.select()
+$('notes').oninput=e=>{votes[task].notes=e.target.value;ballot()}
+function start(n){
+ task=n
+ s={order:'',lot:'',weight:'',auto:false,record:0,series:0,sent:0,done:false,history:false,details:false,
+ scope:n===1||n===4?'All':'This record',filter:false,range:'1-3,5',checked:[1,3],query:'',copies:1,byField:[1,4].includes(n),
+ printer:'Studio 300',selected:0,fields:[{name:'Work order',help:'Four digits',remember:false},{name:'Lot',help:'Example LOT-7',remember:true},{name:'Weight',help:'Kilograms',remember:false}],note:''}
+ render()
+}
+function rangeIds(){
+ let ids=new Set()
+ for(let part of s.range.split(',')){
+  const m=part.trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/)
+  if(!m)return null
+  const lo=+m[1],hi=+(m[2]||lo)
+  if(lo<1||hi>rows.length||hi<lo)return null
+  for(let i=lo;i<=hi;i++)ids.add(i)
+ }
+ return [...ids]
+}
+function job(){
+ const ids={'This record':[1],All:[1,2,3,4,5],Ranges:rangeIds(),Checked:s.checked}[s.scope]
+ const picked=rows.filter(r=>ids?.includes(r.id)&&(!s.filter||r.open))
+ let labels=0,issues=[],skip=[],zero=[]
+ for(const r of picked){
+  let n=s.byField?r.qty:s.copies
+  if(n===0){zero.push(r.id);continue}
+  if(n===null||task===4&&r.id===3){skip.push(r.id);issues.push([r.id,n===null?'Quantity is blank':'Barcode cannot encode the value','Skip record']);continue}
+  if(r.id===5)issues.push([5,'Description exceeds the text box','Print clipped'])
+  labels+=n
+ }
+ let error=!ids?'Use record numbers from 1 to 5.':!Number.isInteger(labels)||!s.byField&&!(Number.isInteger(s.copies)&&s.copies>=1&&s.copies<=10000)?'Use 1 to 10,000 copies.':!labels?'No printable labels.':''
+ return {picked,labels,issues,skip,zero,error}
+}
+function proof(r){
+ const name=task===3?'Packing slip':r.name
+ return `<div class="proof"><div class="paper"><strong>${task===3?'Box '+(s.series||1)+' / 3':r.part}</strong>
+ <span>${esc(name)} · ${task===3?esc(s.weight||'—')+' kg':s.byField?(r.qty===null?'Qty missing':r.qty+' pcs'):esc(prompts()?s.lot||'—':'LOT-7')}</span>
+ <div class=code aria-hidden=true></div><small>${esc(prompts()?s.order||'—':'4021')} · ${prompts()?(s.order==='4021'?'Atlas Hardware':'—'):esc(s.lot||'LOT-7')} · #${r.id}</small></div></div>`
+}
+function proofPane(){
+ const list=job().picked
+ if(s.record>=list.length)s.record=0
+ const r=list[s.record]
+ if(!r)return '<div class=box>No selected record</div>'
+ return proof(r)+(list.length>1?`<div class=row>${btn('‹ Previous','prev','',s.record?'':'disabled')}${gap}Record ${r.id} of 5${gap}${btn('Next ›','next','',s.record+1<list.length?'':'disabled')}</div>`:'')
+}
+function problem(id){
+ if(id==='order')return /^\d{4}$/.test(s.order)?'':'Enter four digits.'
+ if(id==='lot')return /^LOT-\d+$/.test(s.lot)?'':'Use LOT- and a number.'
+ return /^\d+(\.\d{1,2})?$/.test(s.weight)&&+s.weight>0&&+s.weight<=50?'':'Use 0.01 to 50 kg, up to two decimals.'
+}
+const prompts=()=>[0,2,3].includes(task)
+const inputs=()=>!prompts()?[]:s.series?['weight']:['order','lot']
+const noMatch=()=>prompts()&&!problem('order')&&s.order!=='4021'
+function field(id,caption,hint){
+ return `<label>${caption}<input class=scan id="${id}" value="${esc(s[id])}" placeholder="${hint}" aria-describedby="${id}Error" autocomplete=off maxlength=24 required></label><div class=error id="${id}Error" aria-live=polite></div>`
+}
+function form(){
+ if(s.series)return `<section class="${mode?'quickWeigh':''}"><h3>Per label · ${s.series} of 3</h3><h2>Weigh box ${s.series}</h2><progress value="${s.sent}" max=3 style="width:100%"></progress>
+ ${field('weight','Weight (kg)','Enter weight').replace('class=scan',mode?'class="scan scanBig"':'class=scan')}<div class=box id=cue></div>
+ <small>Order ${esc(s.order)} · ${esc(s.lot)} · ${s.sent} sent</small></section>`
+ return `<section><h3>${task===2?'Scan station':'Job inputs'} · Required</h3>
+ ${field('order','Work order','4021')}${field('lot','Lot','LOT-7')}
+ <div id=cue class=box aria-live=polite></div>
+ <div><small>Customer · read only</small><br><b id=customer>—</b></div>
+ ${task===2?check('auto','Print on final Enter',s.auto):''}</section>`
+}
+function printer(){
+ return select('printer','Printer',['Studio 300','Line 2 · offline'],s.printer)
+}
+function setup(){
+ return `<div class=pair>${printer()}${task===3?'<div class=box>3 boxes · 1 label each</div>':'<label>Copies<input type=number id=copies min=1 max=10000 value="'+s.copies+'"></label>'}</div>`
+}
+function settings(){
+ if(s.series)return mode?
+ '<h3>Box check</h3><div id=liveProof>'+proof(rows[0])+'</div><small>One label per Enter and confirmation · '+s.printer+'</small>':
+ '<h3>Job locked · '+s.printer+'</h3><div class=box>Order '+esc(s.order)+' · '+esc(s.lot)+'<br>'+(noMatch()?'Customer missing':'Atlas Hardware')+' · 3 boxes</div><div id=liveProof>'+proof(rows[0])+'</div><small>Confirm each weight before sending the label.</small>'
+ const folded=mode&&!s.details&&!s.series
+ const heading=s.printer+' · Record 1'+(task===3?' · 3 boxes':' · '+s.copies+(s.copies===1?' copy':' copies'))
+ return `<div class=row><b>${heading}</b>${gap}${mode&&!s.series?btn(folded?'Job settings':'Hide settings','settings'):''}</div>
+ ${!folded&&!s.series?setup():''}
+ <div id=liveProof>${proof(rows[0])}</div>`
+}
+function selection(){
+ return `<section><h3>Record selection</h3>
+ ${select('scope','Include',['This record','All','Ranges','Checked'],s.scope)}
+ ${s.scope==='Ranges'?'<label>Record numbers<input id=range value="'+esc(s.range)+'"></label>':''}
+ ${check('filter','Status equals Open',s.filter)}
+ ${s.scope==='Checked'?'<label>Find records<input id=query value="'+esc(s.query)+'"></label>':''}
+ <div id=recordTable></div></section>`
+}
+function table(){
+ const list=job().picked
+ const visible=rows.filter(r=>(!s.filter||r.open)&&(s.scope!=='Checked'||(r.name+' '+r.part).toLowerCase().includes(s.query.toLowerCase())))
+ return `<div class=scroll><table><thead><tr><th>#</th><th>Part</th><th>Status</th><th>Qty</th></tr></thead><tbody>
+ ${visible.map(r=>`<tr class="${list.includes(r)?'active':''}"><td>${s.scope==='Checked'?check('pick'+r.id,r.id,s.checked.includes(r.id)):r.id}</td><td>${r.part}<br><small>${r.name.slice(0,15)}</small></td><td>${r.open?'Open':'Held'}</td><td>${r.qty??'Blank'}</td></tr>`).join('')}
+ </tbody></table></div>`
+}
+function issueList(j){
+ let list=j.issues
+ if(!list.length)return '<div class=good>✓ No warnings</div>'
+ if(task===4&&mode)return `<div class=scroll><table><thead><tr><th>Row</th><th>Check</th><th>Result</th></tr></thead><tbody>${j.picked.map(r=>{
+ const issue=list.find(i=>i[0]===r.id)
+ return '<tr><td>'+btn('#'+r.id,'inspect'+r.id)+'</td><td>'+(issue?.[1]||'OK')+'</td><td>'+(issue?.[2]||(j.zero.includes(r.id)?'Zero':'Print'))+'</td></tr>'
+ }).join('')}</tbody></table></div>`
+ return list.map(([id,text,outcome])=>`<div class="notice row">${btn('#'+id,'inspect'+id)}<span class=fill>${text}<br><b>${outcome}</b></span></div>`).join('')
+}
+function dataPanel(){
+ let f=s.fields[s.selected]
+ let edit=`<div class=box><label>Caption<input id=caption maxlength=30 value="${esc(f.name)}"></label><label>Help<input id=help maxlength=50 value="${esc(f.help)}"></label>${check('remember','Remember last entry',f.remember)}
+ <div class=row>${btn('↑ Earlier','earlier','',s.selected?'':'disabled')}${btn('↓ Later','later','',s.selected<1?'':'disabled')}</div></div>`
+ return `<section><h3>Data · Prompted fields</h3>${s.fields.map((v,i)=>(i===2?'<h3>Each label</h3>':i===0?'<h3>Once per job</h3>':'')+btn(v.name||'Untitled','field'+i,'',pressed(i===s.selected))+(!mode&&i===s.selected?edit:'')).join('')}</section>
+ <section>${mode?'<h3>Field details</h3>'+edit:''}<h3>Form preview</h3><div id=sample class=box></div></section>`
+}
+function sample(){
+ $('sample').innerHTML=s.fields.map((f,i)=>`<label>${i===2?'Per label · ':''}${esc(f.name||'Untitled')}${f.remember?' · remembered':''}<input disabled placeholder="${esc(f.help)}"></label>`).join('')
+}
+function body(){
+ if(s.done)return `<section><h2>${esc(s.note)}</h2><p>No job left this page.</p>${btn('Start again','reset','primary')}</section>`
+ if(s.history)return `<section><h3>History · Sample job</h3><h2>Order 4018 · LOT-4</h2><p>09:18 · Studio 300 · 2 labels · Serial 0031</p><div class=notice>The label changed since this job. Reprint uses the current design and the stored values and serial number.</div>
+ <div class=row>${btn('Return to form','history')}${btn('Reprint…','reprint','',s.printer!=='Studio 300'?'disabled':'')}</div></section>`
+ if(task===5)return dataPanel()
+ if(task===4)return '<section><h3>Preflight · 5 records</h3>'+issueList(job())+'<small>Record 2 has quantity zero. No label is due.</small></section><section><h3>Selected record</h3>'+proofPane()+'<div id=outcome></div></section>'
+ if(task===1){
+ const right=`<section>${check('byField','Use quantity field · Qty',s.byField)}${s.byField?'':'<label>Copies per record<input id=copies type=number min=1 max=10000 value="'+s.copies+'"></label>'}<div id=recordProof></div><div id=issueBox></div></section>`
+ return mode?right+selection():selection()+right
+ }
+ if(task===2&&!mode)return form()+'<section><h3>Label preview</h3><div id=liveProof>'+proof(rows[0])+'</div></section><section><h3>Job</h3>'+setup()+'<div class=box>Record 1 · PN-0041<br>Hex nut M6</div>'+btn('History','history')+'</section>'
+ return form()+'<section>'+settings()+'</section>'
+}
+function render(focusId){
+ ballot()
+ $('tasks').innerHTML=tasks.map((t,i)=>btn(t,'task'+i,'',pressed(task===i))).join('')
+ $('bar').innerHTML=choices[task].map((t,i)=>btn('AB'[i]+' · '+t,'mode'+i,'',pressed(mode===i))).join('')+gap+'<small>Sample data · No output</small>'+btn('Reset','reset')
+ const single=s.done||s.history
+ const op=task===2
+ $('surface').className=op?'operator':''
+ $('surface').innerHTML=`<div class=title><b>${s.history?'Print history':tasks[task]}</b><small>parts.olabel</small>${gap}${op&&!s.done&&mode?btn(s.history?'Back':'History','history'):''}<small>Studio · Simulation</small></div>
+ <div class="content ${single?'single':op&&!mode?'operatorGrid':''}">${body()}</div>
+ <div id=feedback role=status></div>
+ ${single||task===5?'':`<div class=actions><b id=total class=fill></b>${btn(s.series?'Stop':'Cancel','cancel')}${btn('Test print','test','', 'id=test')}${btn('Print','send','primary','id=send')}</div>`}`
+ $('guide').innerHTML='<div class=review><b>Try it</b> · '+tips[task][0]+'<br><b>Compare</b> · '+tips[task][1]+'</div>'
+ if(task===5)sample()
+ if(!single&&task!==5)update()
+ if(focusId)$(focusId)?.focus({preventScroll:true})
+}
+function message(text,style='notice'){
+ $('feedback').textContent=text
+ $('feedback').className=style
+}
+function update(){
+ const j=job()
+ if($('recordTable')){
+ $('recordTable').innerHTML=table()
+ $('recordProof').innerHTML=proofPane()
+ $('issueBox').innerHTML=issueList(j)+(j.zero.length?'<small>Zero quantity · #'+j.zero.join(', #')+'</small>':'')
+ }
+ if($('liveProof'))$('liveProof').innerHTML=proof(rows[0])
+ let invalid=inputs().find(id=>problem(id))
+ let error=s.printer!=='Studio 300'?'Printer offline. Choose Studio 300.':task===3?'':j.error
+ if($('customer'))$('customer').textContent=problem('order')?'—':noMatch()?'No match':'Atlas Hardware'
+ for(const id of inputs()){
+ const bad=s[id]&&problem(id)
+ $(id).setAttribute('aria-invalid',String(!!bad))
+ $(id+'Error').textContent=bad||(id==='order'&&noMatch()?'No match. Customer will be blank.':'')
+ }
+ const warning=j.issues.length||noMatch()
+ const startSeries=task===3&&!s.series
+ $('send').textContent=startSeries?'Start series':warning?'Print anyway…':s.series?'Print label':'Print'
+ $('send').disabled=$('test').disabled=!!(error||invalid)
+ if(startSeries)$('test').disabled=true
+ if($('cue'))$('cue').textContent=invalid?'Next input · '+({order:'Work order',lot:'Lot',weight:'Weight'})[invalid]:error?'Check printer':warning?'Review before printing':startSeries?'Ready for box 1':'Ready to print'
+ $('total').textContent=task===3?s.sent+' of 3 sent':j.picked.length+' selected · '+(j.error?'—':j.labels)+(j.labels===1?' label':' labels')
+ if($('outcome'))$('outcome').innerHTML='<b>5 labels from 2 records</b><br>Skip #3 and #4. No copies for #2. Check the clipped text on #5.'
+ message(error||s.note||'',error?'notice':'good')
+}
+function ask(title,reason,verb,action){
+ $('confirmTitle').textContent=title
+ $('reason').textContent=reason
+ $('approve').textContent=verb
+ $('approve').onclick=()=>{$('confirmBox').close();action()}
+ $('back').onclick=()=>$('confirmBox').close()
+ $('confirmBox').showModal()
+}
+function finish(text){s.done=true;s.note=text;render()}
+function send(test=false){
+ if(s.done||s.history||task===5||$(test?'test':'send').disabled)return
+ const j=job()
+ if(task===3&&!s.series){s.series=1;render('weight');return}
+ function commit(){
+ if(test){message('Simulated test · One label. Job progress unchanged.','good');return}
+ if(s.series&&++s.sent<3){s.series++;s.weight='';render('weight');return}
+ finish('Simulated send · '+(task===3?3:j.labels)+(task!==3&&j.labels===1?' label':' labels')+(j.skip.length?' · Skipped #'+j.skip.join(', #'):''))
+ }
+ if(test&&(j.skip.includes(j.picked[s.record]?.id)||j.zero.includes(j.picked[s.record]?.id))){message('Select a printable record for the sample test.');return}
+ if(noMatch()||j.issues.some(i=>!test||i[0]===j.picked[s.record]?.id)){
+ const reasons=j.issues.filter(i=>!test||i[0]===j.picked[s.record]?.id).map(i=>'#'+i[0]+' · '+i[1]+' — '+i[2]+'.').join(' ')
+ ask(test?'Send one test?':'Send '+(s.series?1:j.labels)+((s.series||j.labels===1)?' label?':' labels?'),noMatch()?'No match. Customer will print blank.':reasons,test?'Test print':'Print anyway',commit)
+ }else commit()
+}
+document.addEventListener('click',e=>{
+ const el=e.target.closest('[data-do]')
+ if(!el)return
+ const a=el.dataset.do
+ if(a.startsWith('task')){mode=0;start(+a.slice(4));$('order')?.focus({preventScroll:true});return}
+ if(a.startsWith('mode')){mode=+a.slice(-1);render(prompts()&&!s.done&&!s.history?inputs().find(i=>problem(i))||'send':null);return}
+ if(a==='reset'){start(task);$('order')?.focus({preventScroll:true});return}
+ if(a==='test'||a==='send'){send(a==='test');return}
+ if(a==='cancel'){
+ if(s.series)ask('Stop the series?',s.sent+' already sent. Unstarted boxes use no numbers.','Stop',()=>finish('Stopped · '+s.sent+' of 3 sent'))
+ else finish('Cancelled · Nothing sent')
+ return
+ }
+ if(a==='reprint'){ask('Reprint 2 labels?','The label changed since this job. Use the current design with serial 0031.','Reprint',()=>message('Simulated reprint · Serial 0031 reused.','good'));return}
+ if(a==='history'){s.history=!s.history;render(!s.history?inputs().find(id=>problem(id))||'send':null);return}
+ if(a==='settings')s.details=!s.details
+ if(a==='prev')s.record--
+ if(a==='next')s.record++
+ if(a.startsWith('inspect'))s.record=job().picked.findIndex(r=>r.id===+a.slice(7))
+ if(a.startsWith('field'))s.selected=+a.slice(5)
+ if(a==='earlier'||a==='later'){[s.fields[0],s.fields[1]]=[s.fields[1],s.fields[0]];s.selected=1-s.selected}
+ render()
+})
+document.addEventListener('input',e=>{
+ const {id,value,checked,type}=e.target
+ if(id==='notes'||id==='summary'||!id||type==='select-one'||type==='checkbox')return
+ if(task===5){s.fields[s.selected][id==='caption'?'name':'help']=value;sample();return}
+ s[id]=id==='copies'?Number(value):value
+ if(id==='range')s.record=0
+ update()
+})
+document.addEventListener('change',e=>{
+ const {id,value,checked,type}=e.target
+ if(type!=='select-one'&&type!=='checkbox')return
+ if(id==='remember'){s.fields[s.selected].remember=checked;sample();return}
+ if(id.startsWith('pick')){
+ const n=+id.slice(4)
+ s.checked=checked?[...s.checked,n]:s.checked.filter(x=>x!==n)
+ }else s[id]=type==='checkbox'?checked:value
+ s.record=0
+ render(id)
+})
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!$('confirmBox').open&&s.history){s.history=false;render('order');return}
+ if(e.key!=='Enter'||e.isComposing||$('confirmBox').open)return
+ const id=e.target.id
+ if(e.repeat){e.preventDefault();return}
+ if(!inputs().includes(id))return
+ e.preventDefault()
+ if(problem(id)){$(id+'Error').textContent=problem(id);$(id).setAttribute('aria-invalid','true');return}
+ if(id==='order'){$('lot').focus();return}
+ const bad=inputs().find(k=>problem(k))
+ if(bad){$(bad).focus();return}
+ if(task===3&&!s.series){send();return}
+ if(task===2&&s.auto&&!noMatch()&&!$('send').disabled)send()
+ else $('send').focus()
+})
+start(0)
+</script>
+</html>
