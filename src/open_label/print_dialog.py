@@ -36,6 +36,7 @@ from open_label.printing.form import FormState, LabelSteps, Remembered, StalePro
 from open_label.printing.history import (
     Reprint,
     ReprintError,
+    history,
     job_details,
     label_entries,
     reprint,
@@ -200,7 +201,6 @@ class PrintDialog:
 
         self.save_defaults = save_defaults
         self.memory = Remembered(data_dir() / "form-values.json")
-        self.history = {}
         self.syncing = False
         self.generation = 0
         self.waiting_enter = None
@@ -489,14 +489,10 @@ class PrintDialog:
         self.review.controls.set_visibility(page == "records")
         self.review.results.set_visibility(page == "preflight")
         self.history_box.set_visibility(page == "history")
+        for control in (self.summary, self.problem_list, self.test):
+            control.set_visibility(page != "history")
         if page == "history":
-            self.history_box.clear()
-            with self.history_box:
-                ui.label("Sent during this session").classes("font-medium")
-                for entry in reversed(self.history.get(self.key, [])):
-                    ui.label(entry)
-                if not self.history.get(self.key):
-                    ui.label("No labels sent in this session.")
+            self._history()
         if self.job:
             self.review.display(self.job, page)
             self._show_problems()
@@ -955,7 +951,7 @@ class PrintDialog:
         if self.page.value == "history" or (
             self.page.value != "job" and not self.state.form.empty()
         ):
-            self.send.text = "Review job"
+            self.send.text = "Return to job" if self.page.value == "history" else "Review job"
             self.send.set_enabled(not self.busy)
             self.test.disable()
             return
@@ -1064,6 +1060,128 @@ class PrintDialog:
             scenes = job.scenes(self._scene, dpi)
         await self._send(scenes, job, self.title(), skipped, state, job_id)
 
+    def _history(self):
+        state = self.label_state()
+        jobs = state.jobs()
+        self.history_box.clear()
+        with self.history_box:
+            if not jobs:
+                problem = state.problem()
+                if state.file is None:
+                    ui.label("Save the label to keep a print history.")
+                else:
+                    ui.label(problem[1] if problem else "No saved jobs for this label.")
+                return
+            entries = history(jobs)
+            ready = (
+                self.queue is not None and self.profile is not None and not self.backend.unavailable
+            )
+            with ui.row().classes("w-full items-center"):
+                ui.label(
+                    f"Reprint to {self.queue}"
+                    if ready
+                    else "Choose a printer on the Job tab to reprint."
+                ).classes("flex-1 font-medium")
+                if len(entries) > 8:
+                    ui.pagination(
+                        1, (len(entries) + 7) // 8, on_change=lambda e: display(e.value)
+                    ).props("dense max-pages=5")
+            rows = ui.column().classes("w-full gap-0")
+
+            def display(page):
+                rows.clear()
+                with rows:
+                    for index in range((page - 1) * 8, min(page * 8, len(entries))):
+                        entry = entries[index]
+                        source = jobs[-1 - index]
+                        with ui.row().classes("w-full items-center py-1"):
+                            with ui.column().classes("flex-1 min-w-0 gap-0"):
+                                ui.label(
+                                    " · ".join(
+                                        filter(
+                                            None,
+                                            (
+                                                entry.time.replace("T", " "),
+                                                entry.printer,
+                                                _label_count(entry.label_count)
+                                                if entry.label_count
+                                                else "",
+                                                "Reprint" if entry.reprint_of else "",
+                                            ),
+                                        )
+                                    )
+                                ).classes("font-medium")
+                                info = [entry.user, entry.computer]
+                                if entry.records:
+                                    info.append(record_list([n - 1 for n in entry.records]))
+                                numbers = _numbers(entry, source)
+                                if numbers:
+                                    info.append("Numbers " + numbers)
+                                ui.label(" · ".join(filter(None, info))).classes(
+                                    "text-xs break-all"
+                                )
+                                if entry.error:
+                                    ui.label(entry.error).classes("text-negative text-xs")
+                            ui.label(entry.outcome_text).classes(
+                                "text-positive" if entry.can_reprint else "font-medium"
+                            )
+                            if entry.can_reprint:
+                                ui.button(
+                                    "Reprint…",
+                                    on_click=partial(self._confirm_reprint, source, numbers),
+                                ).props("outline dense no-caps").mark(
+                                    "history-reprint"
+                                ).set_enabled(ready)
+                            elif entry.outcome == "submitted":
+                                ui.label("No stored labels").classes("text-xs")
+                        ui.separator()
+
+            display(1)
+
+    async def _confirm_reprint(self, source, numbers):
+        if self.busy or self.page.value != "history":
+            return
+        generation = self.generation
+        queue = self.queue
+        again = reprint(self.document(), source)
+        details = source.details or {}
+        with ui.dialog() as confirm:
+            frame = Frame("Confirm reprint", 460, "reprint-dialog")
+            with frame.body:
+                ui.label(f"Send {_label_count(len(again.labels))} to {queue}?").classes(
+                    "font-medium"
+                )
+                ui.label(
+                    f"Original job · {details.get('time', '').replace('T', ' ')}"
+                    f" · {details.get('printer', '')}"
+                )
+                if again.warning:
+                    ui.label(again.warning).classes("text-negative font-medium")
+                ui.label(
+                    "The current design will use the saved values. No new numbers will be assigned."
+                )
+                if numbers:
+                    ui.label(f"Reuse numbers {numbers}").classes("break-all")
+            with frame.actions:
+                ui.button("Cancel", on_click=lambda: confirm.submit(False)).props(
+                    "flat autofocus"
+                ).mark("cancel-reprint")
+                ui.button("Reprint", icon="print", on_click=lambda: confirm.submit(True)).mark(
+                    "confirm-reprint"
+                )
+        approved = await confirm
+        confirm.delete()
+        if (
+            approved
+            and generation == self.generation
+            and queue == self.queue
+            and self.dialog.value
+            and self.page.value == "history"
+        ):
+            await self.reprint(source.job_id)
+            if self.dialog.value and self.page.value == "history":
+                self._page()
+
     async def reprint(self, job_id: str) -> None:
         """Send a job of the label's history again: the same values and serial numbers,
         no new numbers (ADR-0036). The current design draws it; the History view shows
@@ -1078,7 +1196,15 @@ class PrintDialog:
         document = self.document()
         try:
             again = reprint(document, source)
-            new_id = await run.io_bound(state.reserve_reprint, job_id)
+            self.busy = True
+            self.dialog.props("persistent")
+            self.frame.card.props("inert")
+            try:
+                new_id = await run.io_bound(state.reserve_reprint, job_id)
+            finally:
+                self.busy = False
+                self.dialog.props(remove="persistent")
+                self.frame.card.props(remove="inert")
         except (ReprintError, StateError) as error:
             ui.notify(f"Nothing was printed. {error}", type="negative", multi_line=True)
             return
@@ -1132,10 +1258,7 @@ class PrintDialog:
         self.counters_changed(state)
         self.refresh()
 
-    def _accepted(self, queue, count, job_id, saved_state):
-        self.history.setdefault(self.key, []).append(
-            f"{self.title()} · {count} · {queue} · {job_id}"
-        )
+    def _accepted(self, saved_state):
         try:
             if self.key:
                 self.memory.save(self.key, self.state.form, saved_state)
@@ -1257,6 +1380,25 @@ class PrintDialog:
             self.refresh()
             return
         if not test:
-            self._accepted(queue, count, result.job_id, saved_state)
+            self._accepted(saved_state)
         elif not self.operator and not self.steps:
             self.dialog.close()
+
+
+def _label_count(count):
+    return f"{count:,} label" if count == 1 else f"{count:,} labels"
+
+
+def _numbers(entry, source):
+    if entry.numbers:
+        return ", ".join(
+            str(r.first) if r.first == r.last else f"{r.first} to {r.last}" for r in entry.numbers
+        )
+    labels = (source.details or {}).get("labels", [])
+    if not labels:
+        return ""
+    first = labels[0].get("serials", {})
+    last = labels[-1].get("serials", {})
+    return ", ".join(
+        f"{v} to {last[k]}" if k in last and last[k] != v else str(v) for k, v in first.items()
+    )
