@@ -364,6 +364,10 @@ async def test_a_failed_job_keeps_its_numbers_used(printing, saved):
         widget(user, "print-numbers").value = 3
         user.find(marker="print-send").click()
         await user.should_see("The printer is offline.")
+        for _ in range(200):  # the result is written after the dialog works again
+            if history(saved)[-1]["type"] == "result":
+                break
+            await asyncio.sleep(0.01)
     result = history(saved)[-1]
     assert (result["type"], result["outcome"]) == ("result", "voided")
     assert result["error"] == "The printer is offline."

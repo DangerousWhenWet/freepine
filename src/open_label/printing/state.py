@@ -28,6 +28,7 @@ FORMAT_VERSION = 1  # follows the label format rules (ADR-0015, ADR-0016)
 LOCK_WAIT = 10.0  # seconds a writer retries a held lock
 LOCK_STALE = 60.0  # seconds after which a lock is removed
 SUFFIX = "-state"
+DURABLE = True  # flush each write to the disk; tests turn it off: they need no durability
 
 
 def state_path(label: str | os.PathLike) -> Path:
@@ -349,7 +350,8 @@ class StateFile:
                         text = "\n" + text
             file.write(text.encode("utf-8"))
             file.flush()
-            os.fsync(file.fileno())
+            if DURABLE:
+                os.fsync(file.fileno())
 
     # ------------------------------------------------------------ events
 
@@ -396,6 +398,9 @@ class StateFile:
         return job_id, list(made)
 
     def result(self, job_id: str, submitted: bool, error: str = "") -> None:
+        self.append(self.result_event(job_id, submitted, error))
+
+    def result_event(self, job_id: str, submitted: bool, error: str = "") -> dict[str, Any]:
         event: dict[str, Any] = {
             "type": "result",
             "job": job_id,
@@ -404,7 +409,7 @@ class StateFile:
         }
         if not submitted:
             event["error"] = error
-        self.append(event)
+        return event
 
     def job(self, job_id: str, details: Mapping[str, Any]) -> None:
         """The details of an accepted job: printer, profile, media, document hash, records,
@@ -586,9 +591,10 @@ class LabelState:
         """The print system answered. Raises StateError: the numbers stay used anyway."""
         if self.file is None or job_id is None:
             return
-        self.file.result(job_id, submitted, error)
+        events = [self.file.result_event(job_id, submitted, error)]
         if submitted and details is not None:
-            self.file.job(job_id, details)
+            events.append({"type": "job", "job": job_id, **details})
+        self.file.transact(lambda state: events)  # one lock and one write
 
     def test(self, printer: str) -> None:
         """A test print is noted only in a state file that exists and can be used: it
