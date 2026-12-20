@@ -33,6 +33,7 @@ from freepine.editing.commands import (
     MakeDriving,
     RemoveVariables,
     SetVariable,
+    checked,
     set_lookup,
     variable_uses,
 )
@@ -199,7 +200,7 @@ class DataPanel(BoundFields):
                         drive = (
                             ui.button(
                                 icon="vertical_align_top",
-                                on_click=lambda i=source_id: self._run(MakeDriving(i)),
+                                on_click=lambda i=source_id: self._make_driving(i),
                             )
                             .props("flat dense round size=sm")
                             .tooltip("Make driving source: one record for each row")
@@ -615,6 +616,14 @@ class DataPanel(BoundFields):
             if not confirmed:
                 return
         self._run(RemoveVariables([v.id for v in fields], source_id, f'Remove "{source.name}"'))
+
+    def _make_driving(self, source_id: str) -> None:
+        try:
+            command = checked(self.document(), MakeDriving(source_id))
+        except EditError as error:
+            ui.notify(str(error), type="negative")
+            return
+        self._run(command)
 
     def _run(self, command: Command) -> None:
         self._end_merge()

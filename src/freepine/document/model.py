@@ -815,6 +815,12 @@ class LabelDocument(Model):
                         f"the parameter :{parameter.name} of the driving source cannot use "
                         f"{used.name!r}: it changes with the records"
                     )
+                if source.lookup is None and used.prompt is not None and used.prompt.per_label:
+                    raise ValueError(  # the records are read once for the job (#335)
+                        f"the parameter :{parameter.name} of the driving source cannot use "
+                        f"{used.name!r}: it is asked for each label, and the records are read "
+                        "once for the job"
+                    )
                 if used.source == source.id:
                     raise ValueError(
                         f"the parameter :{parameter.name} cannot use a field of its own source"
