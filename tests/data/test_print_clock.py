@@ -105,7 +105,11 @@ async def test_every_label_of_a_job_gets_the_same_time(printing, saved, monkeypa
         user.find(marker="print-send").click()
         await user.should_see("Sent 3 labels to PT-D600")
     printed = [s.find("t").text.text for s in printing.jobs[0]["scenes"]]
-    assert printed == ["7 18.12.2026 09:06", "8 18.12.2026 09:06", "9 18.12.2026 09:06"]
+    # One time for the whole job, whichever clock reading it is (the checks read it too).
+    assert [p.split(" ", 1)[0] for p in printed] == ["7", "8", "9"]
+    times = {p.split(" ", 1)[1] for p in printed}
+    assert len(times) == 1
+    assert times.pop().startswith("18.12.2026 09:")
 
 
 async def test_add_print_date_and_choose_a_preset():

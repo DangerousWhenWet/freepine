@@ -17,7 +17,7 @@ from open_label.dialogs import Frame
 from open_label.document.model import LabelDocument, Media
 from open_label.media.library import describe
 from open_label.printing import planner
-from open_label.printing.check import Problem, record_list, used_counters
+from open_label.printing.check import Problem, TextFitCache, record_list, used_counters
 from open_label.printing.compose import (
     IDENTITY,
     ComposeError,
@@ -169,6 +169,7 @@ class PrintDialog:
         self.problems: list[Problem] = []
         self.skipped: list[int] = []  # records with a barcode that cannot be encoded
         self.job: Job | None = None  # the job that the dialog shows
+        self.fits: TextFitCache = {}  # text measurements, kept between refreshes (#239)
         self.blocked: str | None = None
         self.busy = False
         self.states: dict[str, Any] = {}
@@ -348,7 +349,14 @@ class PrintDialog:
         )
 
     def plan(self) -> Job:
-        return planner.plan(self.document(), self.values_for, self.record_count(), self.choices())
+        return planner.plan(
+            self.document(),
+            self.values_for,
+            self.record_count(),
+            self.choices(),
+            self.fonts,
+            self.fits,
+        )
 
     def _profile(self) -> Profile | None:
         try:
