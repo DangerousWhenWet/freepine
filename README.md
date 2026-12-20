@@ -45,6 +45,22 @@ Set up a development environment as described in
 .venv/bin/python -m open_label examples/part-label.olabel
 ```
 
+## Print with a form
+
+In **Data → Print form**, add an input. Use its field in a text element or
+barcode. Choose **Once per job** or **Each label**. **Preview** lets you try
+the form without printing.
+
+Choose **Print** to enter values. In **Records**, select rows, set filters
+or choose a quantity field. Use **Preflight** to see the check and result
+for each selected record. A zero quantity prints no label. **Print anyway**
+accepts warnings and skips invalid records.
+
+Choose **File → Operator** for the print-only view. You can also start it
+directly with `open-label run FILE.olabel`. Operator mode simplifies the
+interface. It does not restrict access to the editor. The History tab shows
+jobs sent in this session. **Test print** sends a real label to the printer.
+
 ## Documentation
 
 - [Development setup](docs/development.md)

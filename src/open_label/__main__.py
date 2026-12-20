@@ -31,9 +31,14 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:1] == ["dump"]:
         return _dump(argv[1:])
 
+    operator = argv[:1] == ["run"]
+    if operator:
+        argv = argv[1:]
     parser = argparse.ArgumentParser(
-        prog="open-label",
-        description="Label designer.",
+        prog="open-label run" if operator else "open-label",
+        description="Print in Operator mode."
+        if operator
+        else "Label designer. Use open-label run FILE for Operator mode.",
         epilog="Other command: open-label dump FILE prints a document as text (for git diff).",
     )
     parser.add_argument("file", nargs="?", help="a .olabel document to open")
@@ -72,9 +77,17 @@ def main(argv: list[str] | None = None) -> int:
         with (out_dir / "self-test.txt").open("w", encoding="utf-8") as report:
             return self_test(report, out_dir)
 
+    if operator and not args.file:
+        parser.error("Operator mode needs a label file.")
     from open_label.app import run  # import late: NiceGUI startup is slow
 
-    run(native=not args.browser, port=args.port, file=args.file, show=not args.no_show)
+    run(
+        native=not args.browser,
+        port=args.port,
+        file=args.file,
+        show=not args.no_show,
+        **({"operator": True} if operator else {}),
+    )
     return 0
 
 

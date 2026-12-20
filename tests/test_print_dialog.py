@@ -275,3 +275,207 @@ async def test_test_print_needs_a_printer(printing):
     async with user_simulation(root=app.root) as user:
         await open_dialog(user)
         assert not widget(user, "print-test").enabled
+
+
+def prompt_example(printing, *, per_label=False):
+    from open_label.document.model import Prompt
+
+    printing.states = type(printing)(printers=["Office"]).states
+    doc = app._current_session().document
+    field = next(v for v in doc.variables if v.id == "part-number")
+    field.source = field.column = None
+    field.prompt = Prompt(input="text", per_label=per_label, caption="Reference", remember=True)
+    return doc
+
+
+async def test_print_typed_values_and_remember_only_after_submission(printing):
+    prompt_example(printing)
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        assert not widget(user, "print-send").enabled
+        widget(user, "live-1-input").value = "QA-42"
+        user.find(marker="print-test").click()
+        await user.should_see("Sent a test label")
+        user.find(marker="open-print").click()
+        assert widget(user, "live-1-input").value == ""
+        widget(user, "live-1-input").value = "QA-43"
+        user.find(marker="print-send").click()
+        await user.should_see("Sent 1 label to Office")
+        user.find(marker="open-print").click()
+        assert widget(user, "live-1-input").value == "QA-43"
+    assert "QA-42" in printing.jobs[0]["scenes"][0].find("part-number-text").text.text
+    assert "QA-43" in printing.jobs[1]["scenes"][0].find("part-number-text").text.text
+
+
+async def test_operator_steps_and_stop(printing):
+    prompt_example(printing, per_label=True)
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        user.find(marker="file-menu").click()
+        user.find(marker="open-operator").click()
+        widget(user, "print-copies").value = 3
+        assert widget(user, "step-title").text.startswith("Label 1 of 3")
+        widget(user, "live-1-input").value = "Alpha"
+        widget(user, "print-view").value = "history"
+        widget(user, "print-view").value = "job"
+        assert widget(user, "live-1-input").value == "Alpha"
+        user.find(marker="print-send").click()
+        await user.should_see("Label 2 of 3")
+        widget(user, "live-1-input").value = "Beta"
+        user.find(marker="print-send").click()
+        await user.should_see("Label 3 of 3")
+        user.find(marker="print-stop").click()
+    assert [j["scenes"][0].find("part-number-text").text.text for j in printing.jobs] == [
+        "Part Number: Alpha",
+        "Part Number: Beta",
+    ]
+
+
+async def test_record_review_and_preflight(printing):
+    printing.states = type(printing)(printers=["Office"]).states
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        widget(user, "print-view").value = "records"
+        widget(user, "record-mode").value = "ranges"
+        widget(user, "record-ranges").value = "9"
+        assert not widget(user, "print-send").enabled
+        widget(user, "record-ranges").value = "2,4"
+        assert widget(user, "record-count").text == "2 selected"
+        user.find(marker="add-filter").click()
+        widget(user, "filter-0-value").value = "0042"
+        widget(user, "print-view").value = "preflight"
+        rows = widget(user, "preflight-table").rows
+        assert [(r["row"], r["result"]) for r in rows] == [(4, "Print")]
+        user.find(marker="print-send").click()
+        await user.should_see("Sent 1 label to Office")
+    assert "PN-0042" in printing.jobs[0]["scenes"][0].find("part-number-text").text.text
+
+
+async def test_standalone_operator_has_no_editor(printing):
+    prompt_example(printing)
+    async with user_simulation(root=app.operator_root) as user:
+        await user.open("/")
+        await user.should_see(marker="live-1-input")
+        await user.should_not_see(marker="label-canvas")
+        await user.should_not_see(marker="save")
+        widget(user, "live-1-input").value = "Ready"
+        user.find(marker="print-send").click()
+        await user.should_see("Sent 1 label to Office")
+        widget(user, "print-view").value = "history"
+        await user.should_see("part-label · 1 label")
+
+
+async def test_two_prompt_levels_and_checked_rows(printing):
+    from open_label.document.model import Prompt, Variable
+
+    doc = prompt_example(printing, per_label=True)
+    doc.variables.append(Variable(name="Title", prompt=Prompt(input="text")))
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        widget(user, "live-1-input").value = "Welcome"
+        widget(user, "print-view").value = "records"
+        table = widget(user, "records-table")
+        user.find(marker="records-table").trigger(
+            "selection", {"added": True, "rows": [table.rows[1], table.rows[3]], "keys": [2, 4]}
+        )
+        assert widget(user, "record-mode").value == "checked"
+        widget(user, "print-view").value = "job"
+        user.find(marker="print-send").click()
+        await user.should_see("Label 1 of 2")
+        assert "Record 2" in widget(user, "step-title").text
+        user.find(marker="job-inputs").click()
+        assert widget(user, "live-1-input").value == "Welcome"
+        user.find(marker="print-send").click()
+        await user.should_see("Label 1 of 2")
+        widget(user, "live-1-input").value = "X"
+        user.find(marker="print-send").click()
+        await user.should_see("Label 2 of 2")
+        assert "Record 4" in widget(user, "step-title").text
+        user.find(marker="print-stop").click()
+    assert len(printing.jobs) == 1
+
+
+async def test_quantity_zero_skip_and_label_defaults(printing):
+    from open_label.document.model import Prompt, Variable
+
+    printing.states = type(printing)(printers=["Office"]).states
+    doc = app._current_session().document
+    qty = Variable(name="Count", prompt=Prompt(input="text"))
+    doc.variables.append(qty)
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        widget(user, "live-1-input").value = "0"
+        widget(user, "print-view").value = "records"
+        widget(user, "quantity-field").value = qty.id
+        user.find(marker="save-print-defaults").click()
+        assert doc.print.quantity_field == qty.id
+        widget(user, "print-view").value = "preflight"
+        assert widget(user, "preflight-table").rows[0]["result"] == "Zero quantity"
+        widget(user, "print-view").value = "job"
+        widget(user, "live-1-input").value = "bad"
+        assert not widget(user, "print-send").enabled
+        widget(user, "print-view").value = "preflight"
+        row = widget(user, "preflight-table").rows[0]
+        assert (row["check"], row["result"]) == ("Problem", "Skip")
+        widget(user, "print-view").value = "job"
+        widget(user, "live-1-input").value = "3"
+        user.find(marker="print-send").click()
+        await user.should_see("Sent 3 labels")
+    assert printing.jobs[0]["labels"] == 3
+
+
+async def test_enter_stops_for_approval(printing):
+    from open_label.document.model import PrintSettings
+
+    doc = prompt_example(printing)
+    doc.print = PrintSettings(print_when_complete=True)
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        widget(user, "live-1-input").value = "Test"
+        assert widget(user, "print-send").text == "Print anyway"
+        user.find(marker="live-1-input").trigger("keydown.enter", {})
+        await user.should_see("Print anyway")
+        assert not printing.jobs
+
+
+async def test_background_preflight_and_large_job_cancel(printing, tmp_path):
+    import shutil
+
+    from open_label.document.model import Variable
+
+    shutil.copy(EXAMPLE, tmp_path / EXAMPLE.name)
+    rows = ["PartNumber,Description,Bin"] + [f"P{i},Item,200" for i in range(51)]
+    (tmp_path / "parts.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    app.set_document(tmp_path / EXAMPLE.name)
+    doc = app._current_session().document
+    field = Variable(name="Quantity", source=doc.sources[0].id, column="Bin")
+    doc.variables.append(field)
+    printing.states = type(printing)(printers=["Office"]).states
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        widget(user, "print-view").value = "records"
+        widget(user, "quantity-field").value = field.id
+        widget(user, "record-mode").value = "all"
+        await user.should_see("10200 labels", retries=40)
+        assert not printing.jobs
+        user.find(marker="print-send").click()
+        await user.should_see(marker="confirm-large")
+        user.find(marker="cancel-large").click()
+        await user.should_not_see(marker="confirm-large")
+        assert not printing.jobs
+
+
+async def test_enter_on_valid_last_input_prints_only_if_configured(printing):
+    from open_label.document.model import PrintSettings
+
+    doc = prompt_example(printing)
+    printing._profile = dict(margin_left=0, margin_right=0, margin_top=0, margin_bottom=0)
+    doc.print = PrintSettings(print_when_complete=True)
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        widget(user, "live-1-input").value = "A"
+        assert not printing.jobs
+        assert widget(user, "print-send").text == "Print"
+        user.find(marker="live-1-input").trigger("keydown.enter", {})
+        await user.should_see("Sent 1 label to Office")
+        assert len(printing.jobs) == 1

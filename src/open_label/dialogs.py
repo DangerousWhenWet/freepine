@@ -9,7 +9,7 @@ class Frame:
     """Create inside a dialog. Only the body scrolls."""
 
     def __init__(self, title: str, width: int, marker: str, close: Callable | None = None):
-        with ui.card().classes("ol-dialog").style(f"width:{width}px").mark(marker):
+        with ui.card().classes("ol-dialog").style(f"width:{width}px").mark(marker) as self.card:
             with ui.row().classes("ol-title"):
                 self.heading = ui.label(title).classes("flex-1 min-w-0 truncate")
                 if close:
