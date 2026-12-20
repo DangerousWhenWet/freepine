@@ -46,6 +46,7 @@ from freepine.editing.commands import (
     SetMedia,
     SetProperties,
 )
+from freepine.expression_input import expression_input
 from freepine.media.library import LibraryError, MediaLibrary, describe, use_entry
 from freepine.media_dialog import ask_media_name, entry_options
 from freepine.render import images
@@ -437,8 +438,23 @@ class PropertiesPanel(BoundFields):
         else:
             theme.section("Position and size")
         self._geometry_fields(element)
+        self._condition_field()
         self._name_field()
         ui.label(f"ID {element.id}").classes("ol-note").mark("prop-id")
+
+    def _condition_field(self) -> None:
+        """The element prints only when its condition is true (ADR-0040)."""
+        theme.section("Condition")
+        expression_input(
+            self,
+            self.document,
+            lambda: getattr(self.element(), "visible_when", None),
+            lambda value: self._set("Change condition", visible_when=value),
+            "prop-condition",
+            "Print when",
+            "market == 'EU'",
+        )
+        ui.label("Empty: always. The names are in the Data panel.").classes("ol-note")
 
     def _name_field(self) -> None:
         name = (

@@ -98,6 +98,9 @@ CONTROLS = """
     padding-top: var(--ol-gap);
 }
 .ol-inspector .ol-note { font-size: var(--ol-small); color: var(--ol-muted); }
+.ol-inspector .ol-expression input { font-family: ui-monospace, monospace; }
+.ol-inspector .ol-expression-error { color: var(--q-negative); }
+.ol-inspector .ol-expression-error:empty, .ol-inspector .ol-note:empty { display: none; }
 .ol-inspector > .q-field { width: 100%; }
 .ol-inspector .ol-field-card .q-field__control { background: var(--ol-paper); }
 .ol-inspector .q-field, .ol-inspector .q-checkbox { font-size: var(--ol-font); }

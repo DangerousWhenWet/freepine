@@ -309,6 +309,7 @@ export default {
         });
       }
       node.setAttr("kind", n.type);
+      if (n.hidden) this.markHidden(node); // its condition is false (ADR-0040)
       node.dragBoundFunc((pos) => this.snapDrag(node, pos));
       node.on("dragstart", (ev) => {
         if (ev.target !== node) return;
@@ -329,6 +330,26 @@ export default {
       });
       this.nodes[n.id] = node;
       return node;
+    },
+    markHidden(node) {
+      // Faded, with a dashed outline: it does not print for this record, but it can
+      // still be selected.
+      node.opacity(0.35);
+      node.setAttr("hiddenByCondition", true);
+      const draw = node.sceneFunc();
+      if (typeof draw !== "function" || node instanceof Konva.Group) return;
+      node.sceneFunc(function (ctx, shape) {
+        draw.call(this, ctx, shape);
+        const c = ctx._context;
+        const r = this.getSelfRect();
+        const px = 1 / Math.abs(this.getAbsoluteScale().x); // one screen pixel
+        c.save();
+        c.strokeStyle = "#455a64";
+        c.lineWidth = px;
+        c.setLineDash([4 * px, 3 * px]);
+        c.strokeRect(r.x, r.y, r.width, r.height);
+        c.restore();
+      });
     },
     barcode(n, common) {
       if (n.error) {

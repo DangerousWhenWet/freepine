@@ -19,6 +19,7 @@ from freepine.document.model import (
     BarcodeElement,
     CsvSource,
     ElementBase,
+    Expression,
     GroupElement,
     Guides,
     LabelDocument,
@@ -429,6 +430,83 @@ def variable_uses(document: LabelDocument, variable_ids: set[str]) -> list[Eleme
         if refs & variable_ids:
             found.append(element)
     return found
+
+
+def element_label(element: ElementBase) -> str:
+    """An element in a sentence: its name, or "a text", "a barcode", "an element"."""
+    if element.name:
+        return f'"{element.name}"'
+    return {"text": "a text", "barcode": "a barcode"}.get(element.type, "an element")
+
+
+def expression_uses(document: LabelDocument, variable_ids: set[str]) -> list[str]:
+    """Where expressions use any of these fields (ADR-0040): 'the field "Total"', "the
+    condition of a text", 'the default of "Qty"'. Such a field cannot be removed."""
+    found = []
+    for variable in document.variables:
+        if (
+            variable.expression is not None
+            and set(variable.expression.refs.values()) & variable_ids
+        ):
+            found.append(f'the field "{variable.name}"')
+        default = variable.prompt.default if variable.prompt is not None else None
+        if default is not None and set(default.refs.values()) & variable_ids:
+            found.append(f'the default of "{variable.name}"')
+    for element in document.walk():
+        condition = element.visible_when
+        if condition is not None and set(condition.refs.values()) & variable_ids:
+            found.append(f"the condition of {element_label(element)}")
+    return found
+
+
+@dataclass
+class Rebind(Command):
+    """Write every expression with the current names of its fields (ADR-0040), for
+    example after a rename. Put it after the rename in a Compound."""
+
+    label: str = "Rename field"
+    _old: dict[tuple[str, str], Any] = field(default_factory=dict)  # (kind, ID): Expression
+
+    def _places(self, document: LabelDocument):
+        for variable in document.variables:
+            yield ("field", variable.id), variable, "expression"
+            if variable.prompt is not None:
+                yield ("default", variable.id), variable.prompt, "default"
+        for element in document.walk():
+            yield ("element", element.id), element, "visible_when"
+
+    def apply(self, document: LabelDocument) -> None:
+        from freepine.data.computed import bound_text, refs_for
+
+        names = document.expression_names()
+        self._old = {}
+        for key, owner, attribute in self._places(document):
+            expression = getattr(owner, attribute)
+            if expression is None:
+                continue
+            text = bound_text(expression, names)
+            refs = refs_for(text, names)
+            if text != expression.text or refs != expression.refs:
+                self._old[key] = _copy(expression)
+                setattr(owner, attribute, Expression(text=text, refs=refs))
+
+    def revert(self, document: LabelDocument) -> None:
+        for key, owner, attribute in self._places(document):
+            if key in self._old:
+                setattr(owner, attribute, _copy(self._old[key]))
+
+    def merge(self, other: Command) -> Command | None:
+        if isinstance(other, Rebind):  # undo goes back to the first names
+            merged = Rebind(self.label)
+            merged._old = {**other._old, **self._old}
+            return merged
+        return None
+
+
+def rename_field(document: LabelDocument, variable_id: str, name: str) -> Command:
+    """Rename a field, and write the expressions with the new names. Raise EditError."""
+    rename = SetVariable.build(document, variable_id, "Rename field", name=name)
+    return Compound([rename, Rebind()], "Rename field")
 
 
 @dataclass

@@ -42,6 +42,7 @@ from freepine.preview import PreviewDialog
 from freepine.print_dialog import PrintDialog
 from freepine.printing import jobs
 from freepine.printing.compose import safe_area
+from freepine.printing.planner import expression_problems
 from freepine.printing.profiles import Profile, ProfileError, ProfileStore, media_key
 from freepine.printing.settings import PrintSettings
 from freepine.printing.state import LabelState
@@ -239,6 +240,7 @@ class LabelView:
         self.fit_button: ui.button | None = None
         self.zoom_label: ui.label | None = None
         self.snap = True
+        self.show_hidden = True  # elements whose condition is false, faded (ADR-0040)
         self.rail_tools: dict[str, ui.button] = {}
         self._last_nudge = 0.0
         self.last_scene: Scene | None = None
@@ -251,13 +253,23 @@ class LabelView:
         return self.session.data.records()
 
     def scene(
-        self, record: int, dpi: float | None = None, overrides: Mapping[str, Value] | None = None
+        self,
+        record: int,
+        dpi: float | None = None,
+        overrides: Mapping[str, Value] | None = None,
+        keep_hidden: bool = False,
     ) -> Scene:
         """The scene of one record. With `dpi`, barcode modules snap to printer dots.
-        `overrides` replaces values, for example the counter numbers of a print job."""
+        `overrides` replaces values, for example the counter numbers of a print job. With
+        `keep_hidden`, elements whose condition is false stay, marked (ADR-0040)."""
         values = {**self.session.data.values(record), **(overrides or {})}
         return build_scene(
-            self.session.document, values, self.fonts, dpi, self.session.package.assets
+            self.session.document,
+            values,
+            self.fonts,
+            dpi,
+            self.session.package.assets,
+            keep_hidden=keep_hidden,
         )
 
     def problems(self) -> list[str]:
@@ -269,6 +281,7 @@ class LabelView:
             elif state is not None:
                 messages.extend(f"{source.name}: {w}" for w in state.warnings)
         messages += self.session.document.incomplete_lookups()
+        messages += expression_problems(self.session.document)  # ADR-0040
         messages += self.session.data.duplicate_warnings()
         missing = missing_fonts(self.session.document, default_library())
         if missing:
@@ -882,7 +895,7 @@ class LabelView:
 
     def redraw(self) -> None:
         # Barcodes at the dots of the editor's printer: as they will print (#275).
-        self.last_scene = self.scene(self.record, self.area_dpi())
+        self.last_scene = self.scene(self.record, self.area_dpi(), keep_hidden=self.show_hidden)
         data, outlines = canvas_data(self.last_scene, self.fonts)
         data["guides"] = self.session.document.guides.model_dump()
         data["printable"] = self.printable_area()
@@ -1033,6 +1046,8 @@ class LabelView:
         for variable in self.session.document.variables:
             value = values[variable.id]
             source = sources.get(variable.source)
+            if variable.expression is not None:
+                continue  # its inputs are reported (ADR-0040)
             if value.provisional and not (source and source.problem):
                 messages.append(f"{variable.name}: {value.problem} Showing a provisional value.")
         overflow = []
@@ -1224,6 +1239,13 @@ class LabelView:
             self.snap_button.props["aria-pressed"] = "true"
             self.grid_button = _tool("grid_4x4", "Toggle workspace grid", self.toggle_grid, "grid")
             self.grid_button.props["aria-pressed"] = "false"
+            self.hidden_button = _tool(
+                "visibility",
+                "Show hidden elements: elements whose condition is false for this record",
+                self.toggle_hidden,
+                "show-hidden",
+            )
+            self.hidden_button.props["aria-pressed"] = str(self.show_hidden).lower()
             self.printable_button = _tool(
                 "margin", "Printable area", self.open_printable_menu, "printable"
             )
@@ -1242,6 +1264,13 @@ class LabelView:
                 "Inspector",
             )
             self.inspector_button.props["aria-expanded"] = "true"
+
+    def toggle_hidden(self) -> None:
+        """Show elements whose condition is false faded, or leave them out (ADR-0040)."""
+        self.show_hidden = not self.show_hidden
+        self.hidden_button.props["aria-pressed"] = str(self.show_hidden).lower()
+        self.hidden_button.props["icon"] = "visibility" if self.show_hidden else "visibility_off"
+        self.redraw()
 
     def toggle_grid(self) -> None:
         visible = self.grid_button.props["aria-pressed"] != "true"

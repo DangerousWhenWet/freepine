@@ -16,6 +16,7 @@ from freepine.document.model import (
     Counter,
     DateFormat,
     ElementBase,
+    Expression,
     LabelDocument,
     Lookup,
     NumberFormat,
@@ -34,9 +35,13 @@ from freepine.editing.commands import (
     RemoveVariables,
     SetVariable,
     checked,
+    element_label,
+    expression_uses,
+    rename_field,
     set_lookup,
     variable_uses,
 )
+from freepine.expression_input import expression_input
 from freepine.form_editor import FormEditor
 from freepine.printing.state import StateError
 from freepine.properties import BoundFields
@@ -71,10 +76,7 @@ def free_name(document: LabelDocument, wanted: str) -> str:
     return next(n for n in candidates if n not in names)
 
 
-def element_name(element: ElementBase) -> str:
-    if element.name:
-        return f'"{element.name}"'
-    return {"text": "a text", "barcode": "a barcode"}.get(element.type, "an element")
+element_name = element_label
 
 
 def uses_text(elements: list[ElementBase]) -> str:
@@ -152,6 +154,7 @@ class DataPanel(BoundFields):
                 v.counter is not None,
                 v.format.kind if v.format else None,
                 v.clock,
+                v.expression is not None,
                 tuple(e.id for e in variable_uses(document, {v.id})),
             )
             for v in document.variables
@@ -317,6 +320,9 @@ class DataPanel(BoundFields):
                     ui.menu_item(text, on_click=lambda c=clock: self.add_clock(c)).mark(
                         f"add-field-{clock}"
                     )
+                ui.menu_item("Computed field", on_click=self.add_computed).mark(
+                    "add-field-computed"
+                )
                 if columns:
                     ui.separator()
                 for source, column in columns:
@@ -340,9 +346,7 @@ class DataPanel(BoundFields):
                     self._field(
                         name.mark(f"field-{index}-name"),
                         lambda i=variable.id: self._variable(i).name,
-                        lambda v, i=variable.id: SetVariable.build(
-                            self.document(), i, "Rename field", name=v
-                        ),
+                        lambda v, i=variable.id: rename_field(self.document(), i, v),
                     )
                     remove = (
                         ui.button(
@@ -352,16 +356,16 @@ class DataPanel(BoundFields):
                         .mark(f"field-{index}-remove")
                     )
 
-                    def name_remove(button=remove, field_id=variable.id):
+                    def name_remove(button=remove, field_id=variable.id, used=bool(uses)):
                         button.props["aria-label"] = f"Remove field {self._variable(field_id).name}"
+                        blocked = used or bool(expression_uses(self.document(), {field_id}))
+                        button.set_enabled(not blocked)
 
                     self._watchers.append(name_remove)
-                    if uses:
-                        remove.disable()
-                        remove.tooltip("Remove it from the label first")
-                    else:
-                        remove.tooltip("Remove the field")
-                if variable.clock is not None:
+                    remove.tooltip("Remove it from the label first" if uses else "Remove the field")
+                if variable.expression is not None:
+                    kind = "Computed from other fields"
+                elif variable.clock is not None:
                     kind = f"{CLOCK_NAMES[variable.clock]}: the time the job is made"
                 elif variable.counter is not None:
                     kind = "Counter"
@@ -377,9 +381,35 @@ class DataPanel(BoundFields):
                     ).props("flat dense no-caps size=sm")
                 else:
                     ui.label(kind).classes("ol-note")
-                if uses:
-                    ui.label(f"Used by {uses_text(uses)}").classes("ol-note").mark(
-                        f"field-{index}-uses"
+                used_by = ui.label().classes("ol-note").mark(f"field-{index}-uses")
+                self._fields.append(
+                    (_Text(used_by), lambda i=variable.id, e=uses: self._uses_text(i, e))
+                )
+                in_expressions = (
+                    ui.label().classes("ol-note").mark(f"field-{index}-expression-name")
+                )
+                self._fields.append(
+                    (
+                        _Text(in_expressions),
+                        lambda i=variable.id: (
+                            f"In expressions: {self.document().expression_names()[i]}"
+                        ),
+                    )
+                )
+                if variable.expression is not None:
+                    expression_input(
+                        self,
+                        self.document,
+                        lambda i=variable.id: self._variable(i).expression,
+                        lambda value, i=variable.id: SetVariable.build(
+                            self.document(),
+                            i,
+                            "Change expression",
+                            expression=value or {"text": ""},
+                        ),
+                        f"field-{index}-expression",
+                        "=",
+                        "f'{lot}-{line}'",
                     )
                 if variable.clock == "date":
                     self._clock_date_field(index, variable.id)
@@ -544,6 +574,20 @@ class DataPanel(BoundFields):
         name = free_name(self.document(), CLOCK_NAMES[clock])
         self._run(AddVariable(Variable(name=name, clock=clock), f'Add field "{name}"'))
 
+    def add_computed(self) -> None:
+        name = free_name(self.document(), "Computed")
+        variable = Variable(name=name, expression=Expression(text="''"))
+        self._run(AddVariable(variable, f'Add field "{name}"'))
+
+    def _uses_text(self, variable_id: str, elements: list[ElementBase]) -> str:
+        """ "Used by a text and the field "Code"", or "" when nothing uses it."""
+        parts = [uses_text(elements)] if len(elements) > 3 else [element_name(e) for e in elements]
+        parts += expression_uses(self.document(), {variable_id})
+        if not parts:
+            return ""
+        listed = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+        return f"Used by {listed}"
+
     def add_counter(self) -> None:
         name = free_name(self.document(), "Counter")
         self._run(AddVariable(Variable(name=name, counter=Counter()), "Add counter"))
@@ -552,9 +596,10 @@ class DataPanel(BoundFields):
         document = self.document()
         variable = self._variable(variable_id)
         uses = variable_uses(document, {variable_id})
-        if uses:  # the button is disabled; the document may have changed since
+        used = ([uses_text(uses)] if uses else []) + expression_uses(document, {variable_id})
+        if used:  # the button is disabled; the document may have changed since
             ui.notify(
-                f'"{variable.name}" is used by {uses_text(uses)}. Remove it there first.',
+                f'"{variable.name}" is used by {" and ".join(used)}. Remove it there first.',
                 type="warning",
             )
             return
@@ -631,3 +676,18 @@ class DataPanel(BoundFields):
             self.history().execute(command)
         except EditError as error:
             ui.notify(str(error), type="negative")
+
+
+class _Text:
+    """Lets `_sync` set the text of a label like a value."""
+
+    def __init__(self, label: ui.label) -> None:
+        self.label = label
+
+    @property
+    def value(self) -> str:
+        return self.label.text
+
+    @value.setter
+    def value(self, text: str) -> None:
+        self.label.text = text
