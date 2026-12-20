@@ -67,10 +67,12 @@ async def test_add_a_field_from_a_column_rename_and_remove_it(part_label):
 
         widget(user, "field-2-name").value = "Shelf"
         assert session.document.variables[2].name == "Shelf"
+        assert widget(user, "field-2-remove").props["aria-label"] == "Remove field Shelf"
         user.find(marker="undo").click()
         await user.should_see(marker="field-2-name")
         assert session.document.variables[2].name == "Bin"
         assert widget(user, "field-2-name").value == "Bin"
+        assert widget(user, "field-2-remove").props["aria-label"] == "Remove field Bin"
 
         user.find(marker="field-2-remove").click()
         await user.should_not_see(marker="field-2")

@@ -193,6 +193,8 @@ async def test_start_offers_leftovers(recovering, app_data, tmp_path):
         await user.open("/")
         await user.should_see("OpenLabel did not close normally")
         await user.should_see("part-label.olabel")
+        (later,) = user.find(marker="recovery-later").elements
+        assert later.props["autofocus"]
         assert len(user.find(marker="recovery-restore").elements) == 2
         names = [leftover.name for leftover in recovery.leftovers()]  # the dialog's order
         user.find(marker=f"recovery-discard-{names.index('Untitled')}").click()
