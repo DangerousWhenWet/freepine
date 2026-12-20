@@ -118,7 +118,7 @@ def run_steps():
         assert lines, f"driver failed: {result.stderr[-1500:]}"
         results = json.loads(lines[-1])
         errors = [r for r in results if "error" in r]
-        assert not errors, errors
+        assert not errors, f"{errors}\n{result.stderr[-3000:]}"
         return [r["ok"] for r in results]
 
     return run
