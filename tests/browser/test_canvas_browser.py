@@ -773,20 +773,10 @@ def test_control_focus_canvas_nudges_and_fit(serve, example, run_steps):
         const panned = await settled(() => fit() === 'false');
         canvas.fitView();
         const restored = await settled(() => fit() === 'true');
-        if (!fits) return ['.ol-top','.ol-tools','.ol-foot','.ol-rail'].map(s => {
-            const el = document.querySelector(s);
-            return s + ' ' + el.scrollWidth + '/' + el.clientWidth + ' ' + [...el.children]
-                .map(c => (c.getAttribute('aria-label') || c.className.split(' ')[0]) + ':'
-                    + Math.round(c.getBoundingClientRect().width)).join(',');
-        }).concat([...document.querySelectorAll('.ol-tools button')]
-            .filter(b => b.clientHeight < b.scrollHeight)
-            .map(b => (b.getAttribute('aria-label') || b.innerText) + ' '
-                + b.scrollHeight + '/' + b.clientHeight),
-            [getComputedStyle(document.body).fontFamily, innerWidth, devicePixelRatio]);
         return [names, fits, claimed, nudged, moved, active, panned, restored,
-                zoom === canvas.viewState().percent];
+                zoom === canvas.viewState().percent, !overflow()];
         """
         ],
         width=640,
     )
-    assert result == [True, True, False, True, True, True, True, True, True]
+    assert result == [True, True, False, True, True, True, True, True, True, True]
