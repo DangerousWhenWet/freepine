@@ -22,11 +22,13 @@ MARK = "__open_label_step__"
 READY = "__open_label_ready__"
 READY_TIMEOUT_MS = 60000
 STEP_TIMEOUT_MS = 20000
+LOAD_ATTEMPTS = 4
 
 url, steps = sys.argv[1], json.loads(sys.argv[2])
 results: list = []
 index = 0
 started = False
+failed_loads: list[str] = []
 watchdog: QTimer | None = None
 
 
@@ -76,10 +78,14 @@ def loaded(ok: bool) -> None:
     global started
     if started:  # loadFinished can fire more than once
         return
-    started = True
     if not ok:
-        finish([{"error": "page did not load"}])
+        # On a busy machine the first load can fail or be cut off. Load again.
+        if len(failed_loads) >= LOAD_ATTEMPTS:
+            finish([{"error": f"page did not load: {'; '.join(failed_loads)}"}])
+        else:
+            QTimer.singleShot(1000, view.reload)
         return
+    started = True
     # Start when NiceGUI is connected and the canvas is mounted. A fixed wait is too
     # short on a busy machine: a step's events are lost before the socket connects.
     view.page().runJavaScript(
@@ -99,5 +105,12 @@ view.setPage(Page(view))
 view.resize(QSize(int(sys.argv[3]) if len(sys.argv) > 3 else 1280, 800))
 view.show()
 view.loadFinished.connect(loaded)
+view.page().loadingChanged.connect(
+    lambda info: (
+        failed_loads.append(f"{info.errorDomain().name} {info.errorCode()} {info.errorString()}")
+        if info.status() == info.LoadStatus.LoadFailedStatus
+        else None
+    )
+)
 view.page().setUrl(QUrl(url))
 app.exec()
