@@ -877,7 +877,8 @@ class LabelView:
         return Compound(commands, label)
 
     def redraw(self) -> None:
-        self.last_scene = self.scene(self.record)
+        # Barcodes at the dots of the editor's printer: as they will print (#275).
+        self.last_scene = self.scene(self.record, self.area_dpi())
         data, outlines = canvas_data(self.last_scene, self.fonts)
         data["guides"] = self.session.document.guides.model_dump()
         data["printable"] = self.printable_area()
@@ -1280,6 +1281,7 @@ class LabelView:
                 lambda: self.record,
                 self.fonts,
                 lambda: self.session.path.stem if self.session.path else "label",
+                self.area_dpi,
             )
             with bar:
                 _tool(
