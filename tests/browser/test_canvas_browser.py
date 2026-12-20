@@ -592,3 +592,37 @@ def test_compact_mixed_text_controls(serve, example, run_steps):
     assert len(heights) == 11
     assert max(heights) <= 32
     assert grew and bound
+
+
+def test_shared_inspector_theme(serve, example, run_steps):
+    (result,) = run_steps(
+        serve(example),
+        [
+            KEYS
+            + """
+            const panel = () => [...document.querySelectorAll("aside .ol-inspector")]
+                .find(node => node.offsetWidth);
+            const sizes = () => [...panel().querySelectorAll(".q-field__control")]
+                .map(c => c.offsetHeight);
+            const media = sizes();
+            canvas.select(["part-number-qr"]);
+            for (let i = 0; i < 80 && !panel().querySelector(".bound-field"); i++) await pause(50);
+            const binding = panel().querySelector(".bound-field .q-field__control");
+            const qr = sizes();
+            panel().style.setProperty("--ol-binding", "rgb(24, 35, 46)");
+            const color = getComputedStyle(binding).backgroundColor;
+            document.querySelectorAll("aside .q-tab")[1].click();
+            for (let i = 0; i < 80 && !panel()?.innerText.includes("Sources"); i++) {
+                await pause(50);
+            }
+            return [media, qr, sizes(), color, panel().innerText.includes("Sources"),
+                    panel().scrollWidth <= panel().clientWidth];
+            """
+        ],
+        width=960,
+    )
+    media, qr, data, color, sources, fits = result
+    assert media and qr and data
+    assert set(media + qr + data) == {30}
+    assert color == "rgb(24, 35, 46)"
+    assert sources and fits
