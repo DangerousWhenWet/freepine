@@ -96,7 +96,8 @@ async def test_add_and_set_a_counter_in_the_data_panel():
         widget(user, "field-0-digits").value = 6
         widget(user, "field-0-name").value = "Serial"
         assert document.variables[0].name == "Serial"
-        assert document.variables[0].counter == Counter(start=1000, digits=6, next=1000)
+        assert document.variables[0].counter == Counter(start=1000, digits=6)
+        assert widget(user, "field-0-next").value == 1000
 
         # the text uses it: the canvas shows the number
         document.elements[0].runs.append(VariableRun(variable=variable.id))
@@ -104,6 +105,16 @@ async def test_add_and_set_a_counter_in_the_data_panel():
         canvas = widget(user, "label-canvas")
         node = next(n for n in canvas.scene["nodes"] if n["id"] == "t")
         assert len(node["glyphs"]) == len("SN001000")
+
+        # The next number goes to the label's state file, not into the label (ADR-0036).
+        next_field = user.find(marker="field-0-next")
+        widget(user, "field-0-next").value = 1200
+        next_field.trigger("blur")
+        session = app._current_session()
+        assert session.state.next_values() == {variable.id: 1200}
+        assert session.document.variables[0].counter.next is None
+        assert session.state.read().events[-1]["value"] == 1200
+        assert app._current_session().data.values(0)[variable.id].text == "001200"
 
         user.find(marker="add-counter").click()
         await user.should_see(marker="field-1-start")

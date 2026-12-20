@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from functools import partial
 from typing import Any
 
@@ -38,6 +39,7 @@ from open_label.printing.profiles import (
     media_key,
 )
 from open_label.printing.settings import PrintSettings
+from open_label.printing.state import LabelState, StateError
 from open_label.render.dots import dots_image, page_dots
 from open_label.render.scene import Scene
 from open_label.render.skia_output import draw
@@ -129,6 +131,18 @@ def count_text(labels: int, pages: int, media: Media) -> str:
     return text
 
 
+def job_details(job: Job, queue: str, profile: Profile, print_job: str) -> dict[str, Any]:
+    """What the state file keeps of an accepted job (ADR-0036)."""
+    return {
+        "time": datetime.now().isoformat(timespec="seconds"),
+        "printer": queue,
+        "print_job": print_job,
+        "media": profile.media,
+        "records": [record + 1 for record in job.printed_records()],
+        "labels": len(job.plan()),
+    }
+
+
 class PrintDialog:
     """The app gives `scene_for(record, dpi, counter values)`, `record_count()`, `current_record()`,
     `document()` and `title()`. The backend talks to the printing system."""
@@ -145,18 +159,20 @@ class PrintDialog:
         settings: PrintSettings | None = None,
         profile_changed: Callable[[], None] = lambda: None,
         values_for: Callable[[int], Mapping[str, Value]] = lambda _record: {},
-        counters_printed: Callable[[dict[str, int]], None] = lambda _next: None,
-        has_file: Callable[[], bool] = lambda: True,
-        bind_counters: Callable[[], Callable[[dict[str, int]], None]] | None = None,
+        label_state: Callable[[], LabelState] | None = None,
+        counters_changed: Callable[[LabelState], None] = lambda _state: None,
     ) -> None:
         self.scene_for = scene_for
         self.values_for = values_for
-        self.counters_printed = counters_printed
-        # At submission: where the counter advances of the job go when it is accepted.
-        self.bind_counters = bind_counters or (lambda: self.counters_printed)
-        self.has_file = has_file
+        # The open label's counters and print history (ADR-0036). A job keeps the state of
+        # the label that submitted it, also if another label is open when it ends (#189).
+        self.label_state = label_state or (lambda: LabelState(self.document()))
+        self.counters_changed = counters_changed
         self.first: dict[str, int] = {}  # the first number of each counter in this job
+        self.chosen: set[str] = set()  # counters whose first number the user typed
+        self.state_problem: tuple[str, str] | None = None
         self._counter_ids: tuple[str, ...] = ()
+        self.first_inputs: dict[str, Any] = {}
         self.record_count = record_count
         self.current_record = current_record
         self.document = document
@@ -239,6 +255,12 @@ class PrintDialog:
                         self.counter_note = (
                             ui.label().classes("text-xs text-grey-8").mark("print-counter-note")
                         )
+                    self.new_history = (
+                        ui.button("Start new history", on_click=self._start_new_history)
+                        .props("flat dense no-caps")
+                        .mark("print-new-history")
+                    )
+                    self.new_history.set_visibility(False)
                 with ui.column():
                     with ui.element("div").classes("ol-proof"):
                         self.image = (
@@ -269,7 +291,7 @@ class PrintDialog:
     # ------------------------------------------------------------ state
 
     def open(self) -> None:
-        self.first = {}  # start from each counter's next value
+        self.first, self.chosen = {}, set()  # start from each counter's next value
         self._counter_ids = ()
         self.reload()
         self.dialog.open()
@@ -280,16 +302,30 @@ class PrintDialog:
         """One "first number" field per counter that the label uses."""
         counters = used_counters(self.document())
         ids = tuple(v.id for v in counters)
+        state = self.label_state()
+        self.state_problem = state.problem()
+        next_values = state.next_values() if counters else {}
         for variable in counters:
-            self.first.setdefault(variable.id, variable.counter.next)
+            if variable.id not in self.chosen:
+                self.first[variable.id] = next_values[variable.id]
         self.first = {k: v for k, v in self.first.items() if k in ids}
+        self.chosen &= set(ids)
         self.counter_row.set_visibility(bool(counters))
         self.numbers.set_visibility(bool(counters) and self.record_count() == 0)
-        self.counter_note.text = "" if self.has_file() else "Save the label to keep the counter."
+        unsaved = state.file is None
+        self.counter_note.text = "Save the label to keep the counter." if unsaved else ""
+        self.new_history.set_visibility(
+            self.state_problem is not None and self.state_problem[0] == "foreign"
+        )
         if ids == self._counter_ids:
+            for variable in counters:  # the next values can change between refreshes
+                field = self.first_inputs.get(variable.id)
+                if field is not None and field.value != self.first[variable.id]:
+                    field.value = self.first[variable.id]
             return
         self._counter_ids = ids
         self.first_fields.clear()
+        self.first_inputs = {}
         with self.first_fields:
             for variable in counters:
                 label = "First number" if len(counters) == 1 else f"First {variable.name}"
@@ -300,10 +336,12 @@ class PrintDialog:
                     .mark(f"print-first-{variable.id}")
                 )
                 field.on_value_change(lambda e, i=variable.id: self._set_first(i, e.value))
+                self.first_inputs[variable.id] = field
 
     def _set_first(self, variable_id: str, value: float | None) -> None:
-        if value is not None and value >= 0:
+        if value is not None and value >= 0 and self.first.get(variable_id) != int(value):
             self.first[variable_id] = int(value)
+            self.chosen.add(variable_id)
             self._changed()
 
     def reload(self) -> None:
@@ -345,10 +383,10 @@ class PrintDialog:
             copies=clamp(self.copies.value),
             numbers=clamp(self.numbers.value),
             start=int(self.start.value or 1),
-            first=dict(self.first),
+            first={k: v for k, v in self.first.items() if k in self.chosen},
         )
 
-    def plan(self) -> Job:
+    def plan(self, state: LabelState | None = None) -> Job:
         return planner.plan(
             self.document(),
             self.values_for,
@@ -356,6 +394,7 @@ class PrintDialog:
             self.choices(),
             self.fonts,
             self.fits,
+            state or self.label_state(),
         )
 
     def _profile(self) -> Profile | None:
@@ -405,6 +444,12 @@ class PrintDialog:
         checked = sorted({n for page in used for n in page}) if imposed(media) else None
         self.problems += job.problems(self.values_for, scene, self.profile, dpi, checked)
         self.blocked = self.blocked or job.blocked()
+        if self.state_problem is not None:
+            kind, message = self.state_problem
+            if kind == "missing":
+                self.problems.insert(0, Problem(message))
+            else:
+                self.blocked = self.blocked or message
         if imposed(media):
             self._preview_page(job, labels, used[0], dpi)
         else:
@@ -498,6 +543,38 @@ class PrintDialog:
         self.send.set_enabled(self.blocked is None and not self.busy)
         self.test.set_enabled(self._can_test() and not self.busy)
 
+    async def _record(
+        self,
+        state: LabelState,
+        job_id: str | None,
+        submitted: bool,
+        error: str = "",
+        details: Mapping[str, Any] | None = None,
+        test_printer: str | None = None,
+    ) -> None:
+        """Write the result of a job to the state file. A problem here does not undo the
+        job: the numbers are reserved already."""
+        try:
+            if test_printer is not None:
+                await run.io_bound(state.test, test_printer)
+            else:
+                await run.io_bound(state.finish, job_id, submitted, error, details)
+        except StateError as error_:
+            ui.notify(f"The print history cannot be written: {error_}", type="warning")
+        self.counters_changed(state)
+
+    def _start_new_history(self) -> None:
+        """The state file belongs to another label: keep it as ….old and start again."""
+        state = self.label_state()
+        try:
+            old = state.start_new_history()
+        except OSError as error:
+            ui.notify(f"The print history cannot be moved: {error.strerror}.", type="negative")
+            return
+        ui.notify(f"The old print history is now {old.name}.", type="info")
+        self.counters_changed(state)
+        self.refresh()
+
     def _can_test(self) -> bool:
         """A test print needs a printer, and a current record that is not skipped."""
         if self.backend.unavailable or self.queue is None or self.profile is None:
@@ -510,15 +587,19 @@ class PrintDialog:
         if self.blocked or self.queue is None or self.profile is None or self.busy:
             return
         dpi = self.backend.resolution(self.queue)
-        job = self.plan()
+        state = self.label_state()  # the dialog can change while the printer works (#189)
+        job = self.plan(state)
         skipped = f" Skipped {record_list(job.skipped)}." if job.skipped else ""
-        # The numbers of the submitted labels, and the document they belong to. The
-        # dialog can change while the printer works on the job (#189).
-        advanced = job.counter_advances()
-        apply = self.bind_counters() if advanced else None
-        await self._send(
-            job.scenes(self.scene_for, dpi), job, self.title(), skipped, advanced, apply
-        )
+        counts = {k: n for k, n in job.counter_counts().items() if n > 0}
+        job_id = None
+        if counts or state.file is not None:  # reserved before the job is sent (ADR-0036)
+            try:
+                job_id, made = await run.io_bound(state.reserve, counts, job.choices.first)
+            except StateError as error:
+                ui.notify(f"Nothing was printed. {error}", type="negative", multi_line=True)
+                return
+            job = job.with_first({r.variable: r.first for r in made})
+        await self._send(job.scenes(self.scene_for, dpi), job, self.title(), skipped, state, job_id)
 
     async def test_print(self) -> None:
         """One label of the current record, without a mark (ADR-0025). It does not count
@@ -527,9 +608,10 @@ class PrintDialog:
             return
         assert self.queue is not None
         dpi = self.backend.resolution(self.queue)
-        job = self.plan()
+        state = self.label_state()
+        job = self.plan(state)
         scene = self.scene_for(self.current_record(), dpi, job.counter_values(0))
-        await self._send([scene], job, f"{self.title()} (test)", "", test=True)
+        await self._send([scene], job, f"{self.title()} (test)", "", state, test=True)
 
     async def _send(
         self,
@@ -537,12 +619,13 @@ class PrintDialog:
         job: Job,
         title: str,
         note: str,
-        advanced: dict[str, int] | None = None,
-        apply: Callable[[dict[str, int]], None] | None = None,
+        state: LabelState,
+        job_id: str | None = None,
         test: bool = False,
     ) -> None:
-        """Submit the job. When the printer accepts it, apply the counter advances that
-        were captured with the scenes. A test print or a failed job uses no numbers."""
+        """Submit the job, then write the print system's answer to the state file. The
+        reserved numbers stay used also when the job fails (ADR-0036). A test print
+        uses no numbers."""
         assert self.queue is not None and self.profile is not None
         queue, profile, media = self.queue, self.profile, job.document.media
         self.busy = True
@@ -555,14 +638,18 @@ class PrintDialog:
             result = await run.io_bound(send)
         except (PrintError, ComposeError) as error:
             ui.notify(str(error), type="negative", multi_line=True)
+            await self._record(state, job_id, False, str(error))
             return
         finally:
             self.busy = False
             self.send.set_enabled(self.blocked is None)
             self.test.set_enabled(self._can_test())
-        if advanced and apply is not None and not test:
-            apply(advanced)
-            self.first = {}
+        if test:
+            await self._record(state, None, True, test_printer=queue)
+        else:
+            details = job_details(job, queue, profile, result.job_id) if job_id else None
+            await self._record(state, job_id, True, details=details)
+            self.first, self.chosen = {}, set()
         try:  # a preference: it must not stop the counters or the report (#188)
             changed = self.settings.last_printer.get(media_key(media)) != queue
             self.settings.remember(media_key(media), queue)

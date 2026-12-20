@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import io
+import json
 import os
 import re
 import tempfile
@@ -40,6 +41,9 @@ class DocumentPackage:
 
     document: LabelDocument
     assets: dict[str, bytes] = field(default_factory=dict)
+    # False: the file on disk has no document ID yet; the one in `document` is new and is
+    # written at the next save (ADR-0036)
+    id_saved: bool = True
 
     def add_asset(self, data: bytes, media_type: str, name: str) -> Asset:
         """Store an asset once and list it in the document. Return its entry."""
@@ -201,12 +205,13 @@ def read(stream: BinaryIO) -> DocumentPackage:
     """Read and validate a package from a binary stream."""
     text, data = read_entries(stream)
     document = from_json(text)
+    id_saved = "document_id" in json.loads(text)  # valid JSON: from_json read it
     assets: dict[str, bytes] = {}
     for asset in document.assets:
         if asset.entry_name not in data:
             raise DocumentError(f"The asset {asset.name!r} is missing from the file.")
         assets[asset.sha256] = data[asset.entry_name]
-    return DocumentPackage(document, assets)
+    return DocumentPackage(document, assets, id_saved)
 
 
 def from_bytes(data: bytes) -> DocumentPackage:

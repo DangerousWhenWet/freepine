@@ -282,28 +282,45 @@ def used_counters(document: LabelDocument) -> list:
     return [v for v in document.variables if v.counter is not None and v.id in used]
 
 
+Used = Callable[[str], Sequence[tuple[int, int, int]]]  # variable: (first, last, step)
+
+
 def reprinted_problems(
-    document: LabelDocument, first: Mapping[str, int], count: int
+    document: LabelDocument, first: Mapping[str, int], count: int, used: Used
 ) -> list[Problem]:
-    """Numbers of the job below a counter's next value: they were printed before
-    (ADR-0026). `count` is the number of distinct numbers in the job."""
+    """Numbers of the job that were printed or reserved before (ADR-0026, ADR-0036).
+    `count` is the number of distinct numbers in the job; `first` has each counter's
+    first number."""
     problems = []
     for variable in used_counters(document):
         counter = variable.counter
-        start = first.get(variable.id, counter.next)
-        if count < 1 or start >= counter.next:
+        if count < 1 or variable.id not in first:
             continue
-        last = min(start + (count - 1) * counter.step, counter.next - 1)
-        last -= (last - start) % counter.step  # a number of the job
-        if last == start:
-            text = f'Number {counter.text(start)} of "{variable.name}" was printed before.'
+        start = first[variable.id]
+        numbers = range(start, start + count * counter.step, counter.step)
+        again = sorted(
+            {n for low, high, step in used(variable.id) for n in _overlap(numbers, low, high, step)}
+        )
+        if not again:
+            continue
+        low, high = counter.text(again[0]), counter.text(again[-1])
+        name = variable.name
+        if len(again) == 1:
+            text = f'Number {low} of "{name}" was printed before.'
+        elif again == list(range(again[0], again[-1] + 1, counter.step)):
+            text = f'Numbers {low} to {high} of "{name}" were printed before.'
         else:
-            text = (
-                f'Numbers {counter.text(start)} to {counter.text(last)} of "{variable.name}" '
-                "were printed before."
-            )
+            text = f'{len(again)} numbers from {low} to {high} of "{name}" were printed before.'
         problems.append(Problem(text))
     return problems
+
+
+def _overlap(numbers: range, low: int, high: int, step: int) -> list[int]:
+    """The numbers of a job that a reservation (low to high in steps) used."""
+    a, b = max(numbers.start, low), min(numbers[-1], high)
+    if a > b:
+        return []
+    return [n for n in range(a, b + 1) if n in numbers and (n - low) % step == 0]
 
 
 @dataclass

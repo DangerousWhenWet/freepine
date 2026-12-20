@@ -1,6 +1,5 @@
 """Issue #110, ADR-0025: provisional and empty values are listed before printing."""
 
-import shutil
 from pathlib import Path
 
 import pytest
@@ -8,7 +7,7 @@ from nicegui.testing import User, user_simulation
 
 from open_label import app
 from open_label.data.dataset import Value
-from open_label.document import load
+from open_label.document import load, save
 from open_label.printing.check import data_problems, record_list
 
 EXAMPLES = Path(__file__).parent.parent.parent / "examples"
@@ -50,7 +49,8 @@ def test_provisional_and_empty_values_are_problems():
 
 @pytest.fixture
 def folder(tmp_path):
-    shutil.copy(EXAMPLES / "part-label.olabel", tmp_path)
+    # Saved once: the example has no document ID yet, and printing needs one (ADR-0036)
+    save(load(EXAMPLES / "part-label.olabel"), tmp_path / "part-label.olabel")
     yield tmp_path
     app.set_document(None)
 

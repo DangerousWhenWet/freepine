@@ -106,12 +106,11 @@ def test_counter_values_start_at_the_first_number_and_advance_past_the_job():
         "1005",
         "1010",
     ]
-    assert job.counter_advances() == {"serial": 1015}
-    # Numbers printed before: listed, and the counter never goes down.
+    assert job.counter_counts() == {"serial": 3}  # the numbers the job reserves
+    # Numbers printed before: listed.
     again = planner.plan(
         document, no_values, 0, Choices(records=[0], numbers=2, first={"serial": 990})
     )
-    assert again.counter_advances() == {"serial": 1000}
     problems = again.problems(no_values, None, None, None)
     assert [p.message for p in problems] == [
         'Numbers 0990 to 0995 of "Serial" were printed before.'
@@ -220,11 +219,11 @@ text = TextElement(id="t", x=1, y=1, width=20, height=5, runs=[VariableRun(varia
 doc = LabelDocument(media=Media(kind="tape", width=30, height=9), variables=[serial],
                     elements=[text])
 job = planner.plan(doc, lambda r: {}, 0, planner.Choices(records=[0], numbers=2))
-print([job.counter_values(p)["s"].text for _, p in job.plan()], job.counter_advances())
+print([job.counter_values(p)["s"].text for _, p in job.plan()], job.counter_counts())
 assert "nicegui" not in sys.modules
 """
     result = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, timeout=120
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "['3', '4'] {'s': 5}"
+    assert result.stdout.strip() == "['3', '4'] {'s': 2}"

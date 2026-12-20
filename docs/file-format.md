@@ -57,7 +57,7 @@ Units: millimetres for lengths, degrees for angles, points for font sizes.
 | `document_id` | A random UUID made when the label is created (ADR-0036). It never changes, also not on Save. A file without one gets one when it is opened and keeps it from the next save. The state file names it |
 | `media` | The label stock (ADR-0017). See [Media](#media) |
 | `sources` | Data sources. `"type": "csv"`: `path` (relative to the document), `absolute_path`, `encoding`, `delimiter`, `has_header`. `"type": "sql"` (ADR-0028): `driver` (`sqlite`, `postgresql`, `mysql`, `odbc`), `path` and `absolute_path` for SQLite only, `host`, `port`, `database`, `user`, for ODBC `odbc_driver` and `options` (more `key=value;` pairs; without a host, `database` is a DSN), `query`, `parameters` (`name` and `value`; `:name` in the query) and `row_limit` (100, 1000, 10000 or 100000). The password is never stored |
-| `variables` | `id`, `name`, `provisional` value, and optionally `source` and `column` (set together), or a `counter` (ADR-0026): `start`, `step`, `digits` (zero padding) and `next` (the number of the next label). A counter has no source. A variable that is not a counter can have a `format` (ADR-0027): `{"kind": "text", "case": "as_is" | "upper" | "lower"}`, `{"kind": "number", "decimals": 0-6, "thousands": "" | "," | "." | " "}` or `{"kind": "date", "pattern": "yyyy-mm-dd" | "dd.mm.yyyy" | "mm/dd/yyyy"}`. A variable with `clock` (`"date"` or `"time"`) has the time the print job is made as its value. It has no source and is not a counter. Only a print date can have a format, and only a date format. A variable with a `prompt` (ADR-0041) gets its value when the label prints: see [Prompts](#prompts). It has no source, counter or clock |
+| `variables` | `id`, `name`, `provisional` value, and optionally `source` and `column` (set together), or a `counter` (ADR-0026): `start`, `step` and `digits` (zero padding). The next number is in the [state file](#state-file). A file from before ADR-0036 can have `next`: it becomes the first `next` event of the state file, and the next save leaves it out. A counter has no source. A variable that is not a counter can have a `format` (ADR-0027): `{"kind": "text", "case": "as_is" | "upper" | "lower"}`, `{"kind": "number", "decimals": 0-6, "thousands": "" | "," | "." | " "}` or `{"kind": "date", "pattern": "yyyy-mm-dd" | "dd.mm.yyyy" | "mm/dd/yyyy"}`. A variable with `clock` (`"date"` or `"time"`) has the time the print job is made as its value. It has no source and is not a counter. Only a print date can have a format, and only a date format. A variable with a `prompt` (ADR-0041) gets its value when the label prints: see [Prompts](#prompts). It has no source, counter or clock |
 | `elements` | Elements in stacking order, back to front |
 | `assets` | `sha256`, `media_type` and original file `name` of each asset |
 | `guides` | Editor guide lines in mm from the label's top-left corner: `vertical` (x positions) and `horizontal` (y positions). Not printed |
@@ -167,6 +167,9 @@ first print of a saved label.
   `test` (`time`, `printer`), `next` (`variable`, `value`: set in the Data panel) and `note`.
 - A counter's next value is the largest of its start, its last `next` event and its highest
   reserved number plus the step. Reserved numbers count also when their job has no result.
+- Every job of a saved label is reserved before it is sent, also without counters. A
+  label without a document ID must be saved before it prints. A test print writes a
+  `test` event only to a state file that exists.
 - A writer holds `part-label.olabel-state.lock`, made with exclusive create, while it reads
   the new lines and appends. A lock older than 60 seconds is removed, with a `note`.
 

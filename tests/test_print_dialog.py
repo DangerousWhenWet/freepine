@@ -1,19 +1,25 @@
 """Issue #84: the Print dialog, with a fake printing system (tests/conftest.py)."""
 
+import shutil
 from pathlib import Path
 
 import pytest
 from nicegui.testing import User, user_simulation
 
 from open_label import app
+from open_label.document import container
 from open_label.printing.settings import PrintSettings
 
 EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.olabel"  # 12 mm tape, 4 records
 
 
 @pytest.fixture(autouse=True)
-def example():
-    app.set_document(EXAMPLE)
+def example(tmp_path):
+    """A saved copy of the example: printing writes a state file next to the label, and
+    needs a document ID, which the example does not have yet (ADR-0036)."""
+    shutil.copy(EXAMPLE.with_name("parts.csv"), tmp_path)
+    container.save(container.load(EXAMPLE), tmp_path / EXAMPLE.name)
+    app.set_document(tmp_path / EXAMPLE.name)
     yield
     app.set_document(None)
 
