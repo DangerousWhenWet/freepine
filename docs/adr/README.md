@@ -50,3 +50,5 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0037](0037-driving-and-lookup-sources.md) | One driving source and lookup sources | Accepted |
 | [0038](0038-table-element.md) | Table element | Accepted |
 | [0039](0039-print-job-model.md) | Print jobs: record selection, quantity per record and operator mode | Accepted |
+| [0040](0040-expressions.md) | Expressions, computed fields and conditional elements | Proposed |
+| [0041](0041-prompted-fields-and-forms.md) | Prompted fields and operator input forms | Proposed |
