@@ -755,8 +755,9 @@ def test_control_focus_canvas_nudges_and_fit(serve, example, run_steps):
                 const el = document.querySelector(s);
                 return el.scrollWidth > el.clientWidth;
             });
-        const fits = !overflow() && [...document.querySelectorAll('.ol-tools button')]
-            .every(b => b.clientHeight >= b.scrollHeight);
+        const fits = await settled(() => !overflow()
+            && [...document.querySelectorAll('.ol-tools button')]
+                .every(b => b.clientHeight >= b.scrollHeight));
         const before = x();
         const preview = tool("Preview (");
         preview.focus();
