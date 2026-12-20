@@ -52,7 +52,7 @@ def _guide() -> str:
         y = 30 + i * 6
         top = max(56, y)
         x = 24 + i * 22
-        color = "#155da5" if i == 5 else "#33495e"
+        color = "var(--ol-accent)" if i == 5 else "var(--ol-muted)"
         blocks.append(
             f'<rect x="{x}" y="{top}" width="15" height="{y + 29 - top}" fill="{color}"/>'
         )
@@ -60,15 +60,17 @@ def _guide() -> str:
             blocks.append(f'<text x="{x + 7}" y="130" text-anchor="middle">{i // 4}</text>')
     return f"""<svg id="guide" viewBox="0 0 310 169" role="img"
  aria-label="Five clipped blocks. The first whole block is at 1.25 mm with a 1.50 mm gap.">
- <g font-family="system-ui" font-size="12" fill="#23415d">
- <text x="12" y="16">Tape edge</text><path d="M10 24H300V144H10Z" fill="white" stroke="#93a7bb"/>
+ <g font-family="system-ui" font-size="12" fill="var(--ol-ink)">
+ <text x="12" y="16">Tape edge</text>
+ <path d="M10 24H300V144H10Z" fill="white" stroke="var(--ol-line)"/>
  {"".join(blocks)}
  <path d="M14 56H129" stroke="#ab5b12" stroke-width="1.5" stroke-dasharray="4 2"/>
  <text x="24" y="47" fill="#914a0a">Clipped</text>
- <path d="M142 60V24m-4 4 4-4 4 4m-8 28 4 4 4-4" stroke="#155da5" fill="none" stroke-width="1.5"/>
- <text x="151" y="42" fill="#155da5">Gap 1.50 mm</text>
- <path d="M142 92v12H119" fill="none" stroke="#155da5"/>
- <text x="18" y="108" fill="#155da5">First whole block</text>
+ <path d="M142 60V24m-4 4 4-4 4 4m-8 28 4 4 4-4" stroke="var(--ol-accent)"
+       fill="none" stroke-width="1.5"/>
+ <text x="151" y="42" fill="var(--ol-accent)">Gap 1.50 mm</text>
+ <path d="M142 92v12H119" fill="none" stroke="var(--ol-accent)"/>
+ <text x="18" y="108" fill="var(--ol-accent)">First whole block</text>
  <text x="12" y="161">Scale steps · 0.25 mm</text></g></svg>"""
 
 

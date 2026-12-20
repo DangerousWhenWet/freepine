@@ -719,7 +719,9 @@ def test_tool_rail_workspace(serve, example, run_steps):
             click('Next record');
             await settled(() => find('.ol-foot').innerText.includes("2 / 4"));
             return [size,text,grid,data,qr,find('.ol-foot').innerText.includes("2 / 4"),
-                    canvas.selectedIds(),getComputedStyle(find('.ol-top')).backgroundColor];
+                    canvas.selectedIds(),getComputedStyle(find('.ol-top')).backgroundColor,
+                    getComputedStyle(document.body).getPropertyValue('--q-primary').trim(),
+                    find('.ol-brand img').naturalWidth,find('.ol-brand').offsetWidth];
         """
     )
     widths = (960, 1366)  # one browser, a new page for each width (#277)
@@ -733,7 +735,10 @@ def test_tool_rail_workspace(serve, example, run_steps):
             [False, "true"],
             True,
             ["part-number-qr"],
-            "rgb(34, 57, 83)",
+            "rgb(32, 62, 50)",
+            "#306547",
+            64,
+            20,
         ]
 
 

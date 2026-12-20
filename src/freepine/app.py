@@ -59,6 +59,7 @@ from freepine.update_dialog import UpdateDialog
 from freepine.window_guard import UNSAVED_MARK, guard_window
 
 TITLE = "Freepine"
+ASSETS = Path(__file__).parent / "assets"
 WINDOW_SIZE = (1280, 800)
 NEW_MEDIA = next(e.media for e in builtin_entries() if e.id == NEW_MEDIA_ID)  # 62 x 29 mm roll
 NUDGE_MERGE_SECONDS = 1.5  # arrow-key moves closer together than this are one undo step
@@ -1384,12 +1385,15 @@ class LabelView:
 
     def build(self) -> None:
         self.client = context.client
+        ui.colors(primary="var(--ol-accent)")
         ui.add_css(theme.COMPACT + theme.CONTROLS + theme.WORKSPACE + theme.DIALOGS)
         self.updates = UpdateDialog(self.keep_changes_safe, self._quit)
         with ui.header().classes("ol-header"):
             bar = ui.row().classes("ol-top no-wrap items-center")
             with bar:
-                ui.icon("sell", size="19px")
+                ui.image(ASSETS / "freepine-small.svg").classes("ol-brand").props(
+                    'aria-hidden="true"'
+                )
                 ui.label(TITLE).classes("font-bold").mark("app-title")
                 ui.separator().props("vertical inset dark")
                 with (
@@ -1551,6 +1555,7 @@ class LabelView:
 
 def operator_root() -> None:
     session = _current_session()
+    ui.colors(primary="var(--ol-accent)")
     ui.add_css(theme.COMPACT + theme.CONTROLS + theme.DIALOGS)
     if _open_error:
         ui.label(_open_error)
@@ -1616,10 +1621,12 @@ def run(
     local_access.protect(app, core.sio, port, token)
     if native:
         configure_native_backend()
+        app.native.start_args["icon"] = str(ASSETS / "freepine.ico")
         app.native.window_args["url"] = url  # NiceGUI would open the address without the token
         ui.run(
             operator_root if operator else root,
             title=TITLE,
+            favicon=ASSETS / "freepine.ico",
             native=True,
             window_size=WINDOW_SIZE,
             port=port,
@@ -1633,6 +1640,7 @@ def run(
         ui.run(
             operator_root if operator else root,
             title=TITLE,
+            favicon=ASSETS / "freepine.ico",
             host="127.0.0.1",
             port=port,
             reload=False,

@@ -1,6 +1,6 @@
-"""Make the Windows icon (.ico) from the app's PNG icon, with Skia (issue #155).
+"""Make the Windows icon (.ico) from the two Pine Tag SVGs, with Skia (issue #155).
 
-Usage: python packaging/icon.py OUTPUT.ico
+Run python packaging/icon.py to refresh the app assets after editing either SVG.
 Each size is stored as PNG data, which Windows reads since Vista.
 """
 
@@ -9,31 +9,25 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "src" / "freepine" / "assets" / "freepine.png"
-SIZES = (16, 24, 32, 48, 64, 256)
+ASSETS = ROOT / "src" / "freepine" / "assets"
+SIZES = (16, 20, 24, 32, 48, 64, 256)
 
 
-def _png(image, size: int) -> bytes:
+def render_png(size: int) -> bytes:
     import skia
 
+    source = ASSETS / ("freepine-small.svg" if size <= 20 else "freepine.svg")
+    svg = skia.SVGDOM.MakeFromStream(skia.MemoryStream(source.read_bytes()))
     surface = skia.Surface(size, size)
     canvas = surface.getCanvas()
     canvas.clear(skia.ColorTRANSPARENT)
-    paint = skia.Paint(AntiAlias=True)
-    canvas.drawImageRect(
-        image,
-        skia.Rect.MakeWH(size, size),
-        skia.SamplingOptions(skia.CubicResampler.Mitchell()),
-        paint,
-    )
+    canvas.scale(size / 64, size / 64)
+    svg.render(canvas)
     return surface.makeImageSnapshot().encodeToData(skia.EncodedImageFormat.kPNG, 100).bytes()
 
 
-def make_ico(output: Path, source: Path = SOURCE, sizes=SIZES) -> Path:
-    import skia
-
-    image = skia.Image.open(str(source))
-    images = [_png(image, size) for size in sizes]
+def make_ico(output: Path, sizes=SIZES) -> Path:
+    images = [render_png(size) for size in sizes]
     header = struct.pack("<HHH", 0, 1, len(images))  # reserved, type 1 = icon, count
     offset = len(header) + 16 * len(images)
     entries, data = b"", b""
@@ -47,6 +41,10 @@ def make_ico(output: Path, source: Path = SOURCE, sizes=SIZES) -> Path:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) == 1:
+        (ASSETS / "freepine.png").write_bytes(render_png(256))
+        print(make_ico(ASSETS / "freepine.ico"))
+    elif len(sys.argv) == 2:
+        print(make_ico(Path(sys.argv[1])))
+    else:
         sys.exit(__doc__)
-    print(make_ico(Path(sys.argv[1])))
