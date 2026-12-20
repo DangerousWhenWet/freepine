@@ -426,3 +426,70 @@ async def test_the_submitted_numbers_count_when_the_dialog_changes_during_the_jo
         user.find(marker="label-canvas").trigger("shortcut", {"action": "print"})
         await user.should_see(marker="print")
         assert widget(user, "print-first-serial").value == 1046  # the next job
+
+
+@pytest.fixture
+def stepped(printing, tmp_path):
+    """The example with a per-label input and a counter: operator mode prints one label
+    at a time (#251)."""
+    from open_label.document.model import Prompt
+
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    shutil.copy(EXAMPLES / "parts.csv", tmp_path)
+    package = container.load(EXAMPLES / "part-label.olabel")
+    document = package.document
+    field = next(v for v in document.variables if v.id == "part-number")
+    field.source = field.column = None
+    field.prompt = Prompt(input="text", per_label=True, caption="Reference")
+    document.variables.append(Variable(id="serial", name="Serial", counter=Counter(start=1043)))
+    document.elements.append(
+        TextElement(id="t", x=1, y=1, width=10, height=4, runs=[VariableRun(variable="serial")])
+    )
+    path = tmp_path / "part-label.olabel"
+    container.save(package, path)
+    app.set_document(path)
+    yield path
+    app.set_document(None)
+
+
+async def open_operator(user: User) -> None:
+    await user.open("/")
+    user.find(marker="file-menu").click()
+    user.find(marker="open-operator").click()
+    widget(user, "print-records").value = True
+
+
+async def test_each_label_step_reserves_its_own_number(printing, stepped):
+    async with user_simulation(root=app.root) as user:
+        await open_operator(user)
+        assert widget(user, "step-title").text.startswith("Label 1 of 4")
+        widget(user, "live-1-input").value = "A"
+        user.find(marker="print-send").click()  # Print anyway: no history yet
+        await user.should_see("Label 2 of 4")
+        widget(user, "live-1-input").value = "B"
+        user.find(marker="print-send").click()
+        await user.should_see("Label 3 of 4")
+        user.find(marker="print-stop").click()
+    assert [printed(job) for job in printing.jobs] == [["1043"], ["1044"]]
+    reserves = [e for e in history(stepped) if e["type"] == "reserve"]
+    assert [r["counters"][0]["first"] for r in reserves] == [1043, 1044]
+    assert [e["records"] for e in history(stepped) if e["type"] == "job"] == [[1], [2]]
+    assert next_value(stepped) == 1045
+
+
+async def test_a_step_whose_number_was_taken_meanwhile_prints_nothing(printing, stepped):
+    async with user_simulation(root=app.root) as user:
+        await open_operator(user)
+        widget(user, "live-1-input").value = "A"
+        user.find(marker="print-send").click()
+        await user.should_see("Label 2 of 4")
+        document = container.load(stepped).document
+        StateFile(stepped, document.document_id).reserve(
+            {"serial": document.variables[-1].counter}, {"serial": 1}
+        )  # another computer takes 1044
+        widget(user, "live-1-input").value = "B"
+        user.find(marker="print-send").click()
+        await user.should_see("another computer printed numbers of this label")
+    assert [printed(job) for job in printing.jobs] == [["1043"]]
+    result = history(stepped)[-1]
+    assert (result["type"], result["outcome"]) == ("result", "voided")

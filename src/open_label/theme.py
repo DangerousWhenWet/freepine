@@ -394,6 +394,54 @@ DIALOGS = """
 }
 .ol-dialog .q-field { min-width: 0; font-size: var(--ol-font); }
 .ol-dialog :focus-visible { outline: 2px solid var(--ol-focus); outline-offset: 2px; }
+.ol-dialog .q-btn-toggle {
+    background: var(--ol-subtle);
+    border: 1px solid var(--ol-line);
+    box-shadow: none;
+}
+.ol-dialog .q-btn-toggle .q-btn { padding: 4px 12px; }
+.ol-job-grid {
+    display: grid;
+    gap: 16px;
+    width: 100%;
+    grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+}
+.ol-job-grid > * { min-width: 0; gap: 10px; }
+.ol-job-grid.ol-with-form {
+    grid-template-columns: minmax(240px,1fr) minmax(250px,1fr) minmax(280px,1.15fr);
+}
+.ol-job-grid .ol-live-form { grid-row: 1 / 3; }
+.ol-job-grid .ol-job-controls { grid-column: -2; grid-row: 1; }
+.ol-job-grid .ol-job-controls[inert] { opacity: .72; }
+.ol-job-grid .ol-input-row { padding: 4px; }
+.ol-job-grid .ol-input-row:focus-within { background: var(--ol-subtle); }
+.ol-job-errors { max-height: 96px; overflow-y: auto; flex-wrap: nowrap; }
+.ol-job-errors > * { flex: none; }
+.ol-record-grid {
+    display: grid;
+    width: 100%;
+    gap: 12px;
+    grid-template-columns: minmax(0, 2fr) minmax(215px, 1fr);
+}
+.ol-record-grid > * { min-width: 0; }
+.ol-job-proof { gap: 6px; }
+.ol-record-grid .ol-proof { min-height: 96px; }
+@media(max-width: 800px) {
+    .ol-record-grid { grid-template-columns: minmax(0,1fr); }
+}
+.ol-records .q-table td, .ol-records .q-table tr { height: 23px; font-size: var(--ol-small); }
+.ol-records .q-table td { padding: 1px 6px; }
+.ol-records .q-checkbox { font-size: 24px; }
+.ol-records .ol-exception { color: #85380b; background: #fff0ce; font-weight: 600; }
+.ol-records .q-table__middle { max-height: 43vh; }
+.ol-records thead { position: sticky; top: 0; background: var(--ol-subtle); z-index: 1; }
+@media(max-width: 1050px) {
+    .ol-job-grid.ol-with-form { grid-template-columns: minmax(220px,1fr) minmax(260px,1.1fr); }
+}
+@media(max-width: 620px) {
+    .ol-job-grid, .ol-job-grid.ol-with-form { grid-template-columns: minmax(0,1fr); }
+    .ol-job-grid .ol-job-controls { grid-row: auto; }
+}
 .ol-dialog .ol-split {
     width: 100%;
     display: grid;
