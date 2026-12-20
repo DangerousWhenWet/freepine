@@ -55,12 +55,32 @@ Units: millimetres for lengths, degrees for angles, points for font sizes.
 | --- | --- |
 | `media` | The label stock (ADR-0017). See [Media](#media) |
 | `sources` | Data sources. `"type": "csv"`: `path` (relative to the document), `absolute_path`, `encoding`, `delimiter`, `has_header`. `"type": "sql"` (ADR-0028): `driver` (`sqlite`, `postgresql`, `mysql`, `odbc`), `path` and `absolute_path` for SQLite only, `host`, `port`, `database`, `user`, for ODBC `odbc_driver` and `options` (more `key=value;` pairs; without a host, `database` is a DSN), `query`, `parameters` (`name` and `value`; `:name` in the query) and `row_limit` (100, 1000, 10000 or 100000). The password is never stored |
-| `variables` | `id`, `name`, `provisional` value, and optionally `source` and `column` (set together), or a `counter` (ADR-0026): `start`, `step`, `digits` (zero padding) and `next` (the number of the next label). A counter has no source. A variable that is not a counter can have a `format` (ADR-0027): `{"kind": "text", "case": "as_is" | "upper" | "lower"}`, `{"kind": "number", "decimals": 0-6, "thousands": "" | "," | "." | " "}` or `{"kind": "date", "pattern": "yyyy-mm-dd" | "dd.mm.yyyy" | "mm/dd/yyyy"}`. A variable with `clock` (`"date"` or `"time"`) has the time the print job is made as its value. It has no source and is not a counter. Only a print date can have a format, and only a date format |
+| `variables` | `id`, `name`, `provisional` value, and optionally `source` and `column` (set together), or a `counter` (ADR-0026): `start`, `step`, `digits` (zero padding) and `next` (the number of the next label). A counter has no source. A variable that is not a counter can have a `format` (ADR-0027): `{"kind": "text", "case": "as_is" | "upper" | "lower"}`, `{"kind": "number", "decimals": 0-6, "thousands": "" | "," | "." | " "}` or `{"kind": "date", "pattern": "yyyy-mm-dd" | "dd.mm.yyyy" | "mm/dd/yyyy"}`. A variable with `clock` (`"date"` or `"time"`) has the time the print job is made as its value. It has no source and is not a counter. Only a print date can have a format, and only a date format. A variable with a `prompt` (ADR-0041) gets its value when the label prints: see [Prompts](#prompts). It has no source, counter or clock |
 | `elements` | Elements in stacking order, back to front |
 | `assets` | `sha256`, `media_type` and original file `name` of each asset |
 | `guides` | Editor guide lines in mm from the label's top-left corner: `vertical` (x positions) and `horizontal` (y positions). Not printed |
 | `include_fonts` | `true`: open-label saves the font faces that the label uses in the file, when their licence permits it (ADR-0024) |
 | `fonts` | The included faces: `family`, `weight`, `italic`, `asset` (SHA-256 of a `font/ttf` or `font/otf` entry in `assets`) and `variation` (the design position of a variable font: a list of `tag` and `value`; empty for a static font). open-label uses an included face only when the family is not installed |
+| `print` | Optional, left out when not set (ADR-0039, ADR-0041): `quantity_field` (a field ID: each record prints as many copies as its value), `filter` (the default filter of a job: a list of `field`, `op` and `value`; `op` is `equals`, `not_equals`, `contains`, `empty` or `not_empty`, and the last two have no value), `form` (field IDs in form order; a listed field that is not prompted is skipped) and `print_when_complete` (`true`: Enter in the last valid input prints). The quantity field and filter fields cannot be asked for each label |
+
+### Prompts
+
+A prompt (ADR-0041) has `input` (`text`, `number`, `date`, `choice` or `checkbox`), `caption`
+(empty: the field name), `help`, `group`, `required` (default `true`), `default` (an expression,
+ADR-0040: `text` and `refs`, a map from the names in the text to field IDs), `remember` (use the
+last value entered on this computer) and `per_label` (ask before each label). Keys for one input
+type only, left out for the others:
+
+| Key | Input | Contents |
+| --- | --- | --- |
+| `min`, `max` | `number`, `date` | A decimal number, or an ISO date such as `2026-12-20`. `min` is not larger than `max` |
+| `decimals` | `number` | The most decimal places, 0 to 10 |
+| `max_length` | `text` | 1 to 1000. Not set: 200 |
+| `pattern` | `text` | A regular expression that the whole value must match, at most 200 characters |
+| `choices` | `choice` | At least one `value`, each with an optional `caption`. Values differ |
+| `on_value`, `off_value` | `checkbox` | The value when checked and when not. Not set: `true` and `false`. They differ |
+
+Prompted fields appear in the order of `print.form`, then the others in the order of `variables`.
 
 ### Media
 
