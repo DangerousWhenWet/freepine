@@ -905,6 +905,42 @@ class LabelDocument(Model):
         if len(self.lookup_order()) != sum(joins(s) for s in self.sources):
             raise ValueError("the lookup sources depend on each other in a cycle")
 
+    def dependent_fields(self, inputs: set[str]) -> tuple[dict[str, set[str]], set[str]]:
+        """Find the prompts behind each lookup, including keys set by earlier lookups."""
+        fields = {v.id: v for v in self.variables}
+        dependencies = {}
+
+        def prompts(keys):
+            found = set()
+            for key in field_inputs(keys, fields):
+                if key in inputs:
+                    found.add(key)
+                found.update(dependencies.get(key, ()))
+            return found
+
+        for source in self.lookup_order():
+            keys = [p.field for p in field_parameters(source)]
+            if source.lookup.key_field:
+                keys.append(source.lookup.key_field)
+            used = prompts(keys)
+            if used:
+                for item in fields.values():
+                    if item.source == source.id:
+                        dependencies[item.id] = used
+        lookup_keys = set().union(*dependencies.values())
+        for item in fields.values():
+            if item.expression and (used := prompts([item.id])):
+                dependencies[item.id] = used
+        return dependencies, lookup_keys
+
+    def per_label_fields(self) -> set[str]:
+        """Fields that can change between labels, including indirect dependencies."""
+        inputs = {v.id for v in self.variables if _per_label(v)}
+        if not inputs:
+            return set()
+        dependencies, _ = self.dependent_fields(inputs)
+        return inputs.union(dependencies)
+
     def _check_print(self) -> None:
         settings = self.print
         if settings is None:
@@ -917,16 +953,14 @@ class LabelDocument(Model):
             return variables[variable_id]
 
         # Per-label values cannot change the selection, the filter or the quantity (ADR-0041).
-        def per_label(variable: Variable) -> bool:  # also through computed fields
-            return any(_per_label(variables[f]) for f in field_inputs([variable.id], variables))
-
+        per_label = self.per_label_fields()
         if settings.quantity_field is not None:
             quantity = known(settings.quantity_field, "quantity")
-            if per_label(quantity):
+            if quantity.id in per_label:
                 raise ValueError("the quantity field cannot be asked for each label")
         for condition in settings.filter:
             tested = known(condition.field, "filter")
-            if per_label(tested):
+            if tested.id in per_label:
                 raise ValueError(
                     f"the filter cannot test {tested.name!r}: it is asked for each label"
                 )

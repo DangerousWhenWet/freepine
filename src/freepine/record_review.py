@@ -146,7 +146,8 @@ class RecordReview:
         self.new_records()
         self.syncing = True
         self.filters = list(doc.print.filter if doc.print else [])
-        self.names = {v.id: v.name for v in doc.variables if not (v.prompt and v.prompt.per_label)}
+        per_label = doc.per_label_fields()
+        self.names = {v.id: v.name for v in doc.variables if v.id not in per_label}
         self.save = save
         self.original = doc.print or PrintSettings()
         self.quantity.set_options(
