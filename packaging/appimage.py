@@ -13,6 +13,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
+from icon import SIZES, render_png
+
 from freepine import __version__
 
 HERE = Path(__file__).resolve().parent
@@ -56,9 +58,10 @@ def main() -> int:
     shutil.rmtree(appdir, ignore_errors=True)
     shutil.copytree(folder, appdir / "usr" / "lib" / "freepine", symlinks=True)
     icon = ROOT / "src" / "freepine" / "assets" / "freepine.png"
-    icons = appdir / "usr" / "share" / "icons" / "hicolor" / "256x256" / "apps"
-    icons.mkdir(parents=True)
-    shutil.copy(icon, icons / "freepine.png")
+    for size in SIZES:
+        icons = appdir / "usr" / "share" / "icons" / "hicolor" / f"{size}x{size}" / "apps"
+        icons.mkdir(parents=True)
+        (icons / "freepine.png").write_bytes(render_png(size))
     shutil.copy(icon, appdir / "freepine.png")
     shutil.copy(HERE / "freepine.desktop", appdir / "freepine.desktop")
     applications = appdir / "usr" / "share" / "applications"

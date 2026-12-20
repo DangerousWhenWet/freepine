@@ -5,16 +5,17 @@ from nicegui import ui
 # Share role values across the editor. Scope the component rules to each surface.
 COMPACT = """
 :root {
-    --ol-ink: #20344d;
-    --ol-muted: #50647d;
+    --ol-ink: #24312e;
+    --ol-muted: #4d6559;
     --ol-paper: #fff;
-    --ol-line: #bfccdc;
-    --ol-subtle: #f1f5f9;
-    --ol-accent: #1565c0;
+    --ol-line: #bdcec1;
+    --ol-subtle: #f3f6f3;
+    --ol-wash: #e0efdf;
+    --ol-accent: #306547;
     --ol-on-accent: #fff;
-    --ol-binding: #244e83;
+    --ol-binding: #285a46;
     --ol-on-binding: #fff;
-    --ol-focus: #3478bd;
+    --ol-focus: #00735e;
     --ol-field-height: 30px;
     --ol-leading: 18px;
     --ol-font: 13px;
@@ -31,7 +32,6 @@ CONTROLS = """
     color: var(--ol-ink);
     background: var(--ol-paper);
     gap: var(--ol-gap);
-    --q-primary: var(--ol-accent);
 }
 .ol-form-card, .ol-form-row {
     width: 100%;
@@ -103,9 +103,9 @@ CONTROLS = """
 .ol-inspector .ol-expression-error:empty, .ol-inspector .ol-note:empty { display: none; }
 .ol-layer { min-height: 30px; padding-right: 4px; border-radius: 4px; cursor: default; }
 .ol-layer:hover { background: rgba(0, 0, 0, 0.05); }
-.ol-layer.ol-layer-selected { background: rgba(25, 118, 210, 0.14); }
+.ol-layer.ol-layer-selected { background: var(--ol-wash); }
 .ol-layer:focus-visible { outline: 2px solid var(--q-primary); outline-offset: -2px; }
-.ol-layer .ol-layer-button { color: #607d8b; }
+.ol-layer .ol-layer-button { color: var(--ol-muted); }
 .ol-layer .ol-layer-button[aria-pressed="true"] { color: var(--q-primary); }
 .ol-inspector > .q-field { width: 100%; }
 .ol-inspector .ol-field-card .q-field__control { background: var(--ol-paper); }
@@ -194,20 +194,20 @@ def color_control() -> ui.color_input:
 
 WORKSPACE = """
 :root {
-    --ol-navy: #223953;
+    --ol-header: #203e32;
     --ol-header-focus: #ffc36d;
-    --ol-on-navy: white;
-    --ol-worktop: #e8edf3;
-    --ol-rail: #f9fbfd;
-    --ol-wash: #e2edfb;
-    --ol-active: #114a88;
-    --ol-status: #344e69;
-    --ol-tick: #91a5ba;
-    --ol-selection: #2578cf;
+    --ol-on-header: white;
+    --ol-worktop: #e8ede8;
+    --ol-rail: #f9fbf9;
+    --ol-active: #235539;
+    --ol-status: #344e40;
+    --ol-tick: #81988a;
+    --ol-selection: #00735e;
     --ol-top-height: 42px;
     --ol-tools-height: 39px;
     --ol-foot-height: 28px;
 }
+.ol-brand { width: 20px; height: 20px; filter: brightness(0) invert(1); }
 .ol-header, .ol-area, .ol-foot, .ol-rail, .ol-top, .ol-tools {
     padding: 0;
     gap: 0;
@@ -219,8 +219,8 @@ WORKSPACE = """
 }
 .ol-top {
     height: var(--ol-top-height);
-    background: var(--ol-navy);
-    color: var(--ol-on-navy);
+    background: var(--ol-header);
+    color: var(--ol-on-header);
     padding: 0 12px;
     gap: 6px;
 }
@@ -235,8 +235,8 @@ WORKSPACE = """
 :is(.ol-top,.ol-tools,.ol-rail,.ol-foot) .q-btn .q-icon { font-size: 18px; }
 :is(.ol-top,.ol-tools,.ol-foot) .q-separator { height: 17px; align-self: center; margin: 0 5px; }
 .ol-top .ol-print {
-    color: var(--ol-navy);
-    background: var(--ol-on-navy);
+    color: var(--ol-header);
+    background: var(--ol-on-header);
     font-weight: 650;
     padding: 0 13px;
 }
@@ -357,7 +357,6 @@ WORKSPACE = """
 
 DIALOGS = """
 .q-card.ol-dialog {
-    --q-primary: var(--ol-accent);
     background: var(--ol-paper);
     color: var(--ol-ink);
     font-size: var(--ol-font);

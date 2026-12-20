@@ -114,3 +114,28 @@ def test_inno_setup_signs_only_when_asked():
     block = script[start : script.index("#endif", start)]
     assert "SignTool=signtool" in block
     assert "SignedUninstaller=yes" in block
+
+
+def test_native_icons_match_the_installer_and_use_the_small_mark(tmp_path):
+    import skia
+
+    def pixels(png):
+        return skia.Image.MakeFromEncoded(png).tobytes()
+
+    assets = icon.ASSETS
+    native = (assets / "freepine.ico").read_bytes()
+    installer = icon.make_ico(tmp_path / "app.ico").read_bytes()
+    assert {16, 20, 24, 32, 48, 256} <= set(icon.SIZES)
+
+    def frame(data, index):
+        length, offset = struct.unpack_from("<II", data, 14 + 16 * index)
+        return pixels(data[offset : offset + length])
+
+    for index, size in enumerate(icon.SIZES):
+        assert frame(native, index) == frame(installer, index)
+        if size == 256:
+            assert frame(native, index) == pixels((assets / "freepine.png").read_bytes())
+
+        # Only the three-tier mark cuts through (26, 31) in the 64-unit drawing.
+        alpha = frame(native, index)[3::4]
+        assert alpha[(31 * size // 64) * size + 26 * size // 64] == (255 if size <= 20 else 0)

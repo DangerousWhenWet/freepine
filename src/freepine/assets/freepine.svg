@@ -1,15 +1,3 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <!-- Freepine icon: a label tag with barcode bars. Apache-2.0, part of Freepine. -->
-  <path d="M60 40 H220 a20 20 0 0 1 20 20 V196 a20 20 0 0 1 -20 20 H60 L12 128 Z" fill="#5898d4"/>
-  <circle cx="58" cy="128" r="14" fill="#ffffff"/>
-  <g fill="#ffffff">
-    <rect x="96" y="76" width="10" height="104"/>
-    <rect x="114" y="76" width="4" height="104"/>
-    <rect x="126" y="76" width="14" height="104"/>
-    <rect x="148" y="76" width="4" height="104"/>
-    <rect x="160" y="76" width="8" height="104"/>
-    <rect x="176" y="76" width="4" height="104"/>
-    <rect x="188" y="76" width="14" height="104"/>
-    <rect x="210" y="76" width="6" height="104"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <path fill="#203e32" fill-rule="evenodd" d="M1 32 19 7H57Q63 7 63 13V51Q63 57 57 57H19Z M12 32a4 4 0 1 0 8 0 4 4 0 1 0-8 0Z M35 51V41L21 49V42L35 34V29L24 35V28L35 22V18L28 22V16L38 10L48 16V22L41 18V22L52 28V35L41 29V34L55 42V49L41 41V51Z"/>
 </svg>
