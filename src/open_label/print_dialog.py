@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime
 from functools import partial
 from typing import Any
 
@@ -14,18 +13,10 @@ from nicegui import run, ui
 
 from open_label.calibration_dialog import CalibrationDialog
 from open_label.data.dataset import Value
-from open_label.data.formats import clock_text
 from open_label.document.model import LabelDocument, Media
 from open_label.media.library import describe
-from open_label.printing.check import (
-    Problem,
-    barcode_failures,
-    data_problems,
-    preflight,
-    record_list,
-    reprinted_problems,
-    used_counters,
-)
+from open_label.printing import planner
+from open_label.printing.check import Problem, record_list, used_counters
 from open_label.printing.compose import (
     IDENTITY,
     ComposeError,
@@ -35,9 +26,9 @@ from open_label.printing.compose import (
     page_size,
     pages,
     slot_origins,
-    used_slots,
 )
 from open_label.printing.cups import PrintError
+from open_label.printing.planner import MAX_COPIES, Choices, Job, clamp, select
 from open_label.printing.profiles import (
     PrinterIdentity,
     Profile,
@@ -53,7 +44,6 @@ from open_label.text.fonts import FontLibrary
 
 MAX_PREVIEW_WIDTH = 560  # CSS px
 MAX_SHEET_HEIGHT = 420  # CSS px: a whole sheet fits without scrolling
-MAX_COPIES = 999
 NO_PRINT = skia.Color4f(0.62, 0.62, 0.62, 0.55)  # shading of the zones that do not print
 SLOT = skia.ColorSetRGB(0xBD, 0xBD, 0xBD)  # outline of an empty slot
 
@@ -165,7 +155,6 @@ class PrintDialog:
         self.bind_counters = bind_counters or (lambda: self.counters_printed)
         self.has_file = has_file
         self.first: dict[str, int] = {}  # the first number of each counter in this job
-        self.job_time: datetime | None = None  # set while the labels of a job are made
         self._counter_ids: tuple[str, ...] = ()
         self.record_count = record_count
         self.current_record = current_record
@@ -178,6 +167,7 @@ class PrintDialog:
         self.profile: Profile | None = None
         self.problems: list[Problem] = []
         self.skipped: list[int] = []  # records with a barcode that cannot be encoded
+        self.job: Job | None = None  # the job that the dialog shows
         self.blocked: str | None = None
         self.busy = False
         self.states: dict[str, Any] = {}
@@ -303,22 +293,6 @@ class PrintDialog:
             self.first[variable_id] = int(value)
             self._changed()
 
-    def counter_values(self, position: int) -> dict[str, Value]:
-        """The counter values of the label at this position among the numbers of the job,
-        and the print date and time: one time for the whole job (ADR-0027)."""
-        document = self.document()
-        moment = self.job_time or datetime.now()
-        values = {
-            v.id: Value(clock_text(v.clock, v.format, moment))
-            for v in document.variables
-            if v.clock is not None
-        }
-        for variable in used_counters(document):
-            counter = variable.counter
-            number = self.first.get(variable.id, counter.next) + position * counter.step
-            values[variable.id] = Value(counter.text(number))
-        return values
-
     def reload(self) -> None:
         """Read the printers again and choose one: the last one used for this media, the
         system default, or the first."""
@@ -351,36 +325,18 @@ class PrintDialog:
         if self.dialog.value:  # only while open: open() refreshes anyway
             self.refresh()
 
-    def chosen_records(self) -> list[int]:
-        """The records that the user chose to print, each once."""
-        count = self.record_count()
-        return list(range(count)) if self.records.value and count > 1 else [self.current_record()]
+    def choices(self) -> Choices:
+        """The user's choices in the dialog now."""
+        return Choices(
+            records=select(bool(self.records.value), self.record_count(), self.current_record()),
+            copies=clamp(self.copies.value),
+            numbers=clamp(self.numbers.value),
+            start=int(self.start.value or 1),
+            first=dict(self.first),
+        )
 
-    def printed_records(self) -> list[int]:
-        """Each record that prints, once. A label with counters and no data source prints
-        its one record as many times as "Numbers". Skipped records do not print
-        (ADR-0025). The position in this list gives the counter numbers (ADR-0026)."""
-        skipped = set(self.skipped)
-        records = [r for r in self.chosen_records() if r not in skipped]
-        if self.numbers.visible and records:
-            count = max(1, min(MAX_COPIES, int(self.numbers.value or 1)))
-            records = records[:1] * count
-        return records
-
-    def label_plan(self) -> list[tuple[int, int]]:
-        """(record, position) of each printed label: copies repeat each in turn."""
-        copies = max(1, min(MAX_COPIES, int(self.copies.value or 1)))
-        return [(r, p) for p, r in enumerate(self.printed_records()) for _ in range(copies)]
-
-    def label_records(self) -> list[int]:
-        """The record of each printed label."""
-        return [r for r, _ in self.label_plan()]
-
-    def job_slots(self) -> JobSlots:
-        media = self.document().media
-        if media.kind != "sheet":
-            return JobSlots()
-        return JobSlots(start=int(self.start.value or 1))
+    def plan(self) -> Job:
+        return planner.plan(self.document(), self.values_for, self.record_count(), self.choices())
 
     def _profile(self) -> Profile | None:
         try:
@@ -400,9 +356,8 @@ class PrintDialog:
         self.records.update()
         self.problems, self.blocked, self.profile = [], None, None
         self._counter_fields()
-        chosen = self.chosen_records()
-        failures = barcode_failures(document, self.values_for, chosen)
-        self.skipped = sorted({r for f in failures for r in f.records})
+        job = self.job = self.plan()
+        self.skipped = job.skipped
         if self.backend.unavailable:
             self.blocked = self.backend.unavailable
         elif self.queue is None:
@@ -420,24 +375,18 @@ class PrintDialog:
         if media.kind == "sheet":
             self.start.max = len(slot_origins(media))
             self.start.update()
-        labels = self.label_records()
+        labels = job.label_records()
         used: list[list[int]] = [[]]
+        try:
+            used = job.used_slots()
+        except ComposeError as error:
+            self.blocked = self.blocked or str(error)
+        scene = self.scene_for(self.current_record(), dpi, job.counter_values(0))
+        checked = sorted({n for page in used for n in page}) if imposed(media) else None
+        self.problems += job.problems(self.values_for, scene, self.profile, dpi, checked)
+        self.blocked = self.blocked or job.blocked()
         if imposed(media):
-            try:
-                used = used_slots(media, len(labels), self.job_slots())
-            except ComposeError as error:
-                self.blocked = self.blocked or str(error)
-        scene = self.scene_for(self.current_record(), dpi, self.counter_values(0))
-        if self.profile is not None:
-            checked = sorted({n for page in used for n in page}) if imposed(media) else None
-            self.problems += preflight(document, scene, self.profile, checked, dpi)
-        self.problems += data_problems(document, self.values_for, chosen)
-        self.problems += [f.problem for f in failures]
-        self.problems += reprinted_problems(document, self.first, len(self.printed_records()))
-        if not labels:
-            self.blocked = self.blocked or "No label can print: every record is skipped."
-        if imposed(media):
-            self._preview_page(media, labels, used[0], dpi)
+            self._preview_page(job, labels, used[0], dpi)
         else:
             dots = None
             if self.profile is not None and self.profile.black_only:
@@ -463,12 +412,13 @@ class PrintDialog:
         self.caption.text = f"{dpi} dpi. {dots_note}" + ("Grey: does not print." if shaded else "")
         self._show_problems()
 
-    def _preview_page(self, media: Media, labels: list[int], first: list[int], dpi: int) -> None:
+    def _preview_page(self, job: Job, labels: list[int], first: list[int], dpi: int) -> None:
         """The first page of an imposed job: its labels, the empty slots and the margins."""
+        media = job.document.media
         width, height = page_size(media)
         profile = self.profile or Profile(PrinterIdentity("", "", "", ""), "")
-        plan = self.label_plan()[: len(first)]
-        scenes = [self.scene_for(r, dpi, self.counter_values(p)) for r, p in plan]
+        plan = job.plan()[: len(first)]
+        scenes = [self.scene_for(r, dpi, job.counter_values(p)) for r, p in plan]
         slots = JobSlots(start=first[0]) if first and media.kind == "sheet" else JobSlots()
         placed, dots = [], None
         if scenes:
@@ -528,17 +478,6 @@ class PrintDialog:
         self.send.set_enabled(self.blocked is None and not self.busy)
         self.test.set_enabled(self._can_test() and not self.busy)
 
-    def counter_advances(self) -> dict[str, int]:
-        """Each counter's next value after the job that the dialog shows now: past its
-        numbers, never lower than before (ADR-0026)."""
-        count = len(self.printed_records())
-        advanced = {}
-        for variable in used_counters(self.document()):
-            counter = variable.counter
-            last_next = self.first.get(variable.id, counter.next) + count * counter.step
-            advanced[variable.id] = max(counter.next, last_next)
-        return advanced
-
     def _can_test(self) -> bool:
         """A test print needs a printer, and a current record that is not skipped."""
         if self.backend.unavailable or self.queue is None or self.profile is None:
@@ -547,24 +486,19 @@ class PrintDialog:
 
     # ------------------------------------------------------------ printing
 
-    def labels(self, dpi: float) -> list[Scene]:
-        """One scene per printed label, in order. All labels get the same print time."""
-        self.job_time = datetime.now()
-        try:
-            return [self.scene_for(r, dpi, self.counter_values(p)) for r, p in self.label_plan()]
-        finally:
-            self.job_time = None
-
     async def print(self) -> None:
         if self.blocked or self.queue is None or self.profile is None or self.busy:
             return
         dpi = self.backend.resolution(self.queue)
-        skipped = f" Skipped {record_list(self.skipped)}." if self.skipped else ""
+        job = self.plan()
+        skipped = f" Skipped {record_list(job.skipped)}." if job.skipped else ""
         # The numbers of the submitted labels, and the document they belong to. The
         # dialog can change while the printer works on the job (#189).
-        advanced = self.counter_advances()
+        advanced = job.counter_advances()
         apply = self.bind_counters() if advanced else None
-        await self._send(self.labels(dpi), self.title(), skipped, advanced, apply)
+        await self._send(
+            job.scenes(self.scene_for, dpi), job, self.title(), skipped, advanced, apply
+        )
 
     async def test_print(self) -> None:
         """One label of the current record, without a mark (ADR-0025). It does not count
@@ -573,12 +507,14 @@ class PrintDialog:
             return
         assert self.queue is not None
         dpi = self.backend.resolution(self.queue)
-        scene = self.scene_for(self.current_record(), dpi, self.counter_values(0))
-        await self._send([scene], f"{self.title()} (test)", "", test=True)
+        job = self.plan()
+        scene = self.scene_for(self.current_record(), dpi, job.counter_values(0))
+        await self._send([scene], job, f"{self.title()} (test)", "", test=True)
 
     async def _send(
         self,
         scenes: list[Scene],
+        job: Job,
         title: str,
         note: str,
         advanced: dict[str, int] | None = None,
@@ -588,22 +524,15 @@ class PrintDialog:
         """Submit the job. When the printer accepts it, apply the counter advances that
         were captured with the scenes. A test print or a failed job uses no numbers."""
         assert self.queue is not None and self.profile is not None
-        queue, profile, media = self.queue, self.profile, self.document().media
+        queue, profile, media = self.queue, self.profile, job.document.media
         self.busy = True
         self.send.set_enabled(False)
         self.test.set_enabled(False)
         try:
-            job = partial(
-                self.backend.print,
-                queue,
-                scenes,
-                media,
-                self.fonts,
-                title,
-                profile,
-                slots=self.job_slots(),
+            send = partial(
+                planner.submit, self.backend, queue, scenes, job, self.fonts, title, profile
             )
-            result = await run.io_bound(job)
+            result = await run.io_bound(send)
         except (PrintError, ComposeError) as error:
             ui.notify(str(error), type="negative", multi_line=True)
             return
