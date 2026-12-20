@@ -73,6 +73,19 @@ Both keys are left out when false.
 - An element that does not print has a dotted purple outline labelled "Not printed".
 - There is no selection rectangle yet. When it comes, it leaves locked elements out.
 
+### The layers panel (#69)
+
+- **Layers** is the third inspector tab. It lists every element, the front first, with
+  each group's children indented below it. A group can be folded.
+- A click on a row selects the element. Shift or Ctrl adds it or takes it out.
+- Each row has a print, a lock and an eye button. The print and lock buttons are undoable
+  commands. A rule icon marks an element with a condition; its tooltip shows the condition.
+- A row can be dragged onto another row. The upper half puts it in front of that row, the
+  lower half behind it. The middle of a group row puts it inside the group, on top. One
+  drag is one "Arrange" undo step.
+- The status bar shows "N hidden while editing" and a **Show all** button. A hidden element
+  leaves the selection.
+
 ## Consequences
 
 - Two optional keys on every element, made before the format freezes.

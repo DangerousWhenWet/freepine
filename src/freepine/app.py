@@ -36,6 +36,7 @@ from freepine.editing.commands import (
     SetProperties,
 )
 from freepine.files import DocumentFiles, display_name
+from freepine.layers_panel import LayersPanel
 from freepine.media.library import MediaLibrary, builtin_entries
 from freepine.media_dialog import NEW_MEDIA_ID, NewDialog
 from freepine.preview import PreviewDialog
@@ -247,6 +248,8 @@ class LabelView:
         self.zoom_label: ui.label | None = None
         self.snap = True
         self.show_hidden = True  # elements whose condition is false, faded (ADR-0040)
+        self.editing_hidden: set[str] = set()  # the layers panel's eye: a view setting
+        self.layers: LayersPanel | None = None
         self.rail_tools: dict[str, ui.button] = {}
         self._last_nudge = 0.0
         self.last_scene: Scene | None = None
@@ -277,6 +280,7 @@ class LabelView:
             self.session.package.assets,
             keep_hidden=editor and self.show_hidden,
             keep_unprinted=editor,
+            left_out=self.editing_hidden if editor else (),
         )
 
     def problems(self) -> list[str]:
@@ -515,6 +519,8 @@ class LabelView:
             self.properties.show(ids)
         self.update_tools()
         self.selection_status.refresh()
+        if self.layers is not None:
+            self.layers.refresh()
 
     def set_selection(self, ids: list[str]) -> None:
         """Select elements from Python, for example the ones just added."""
@@ -525,6 +531,33 @@ class LabelView:
             self.properties.show(self.selection)
         self.update_tools()
         self.selection_status.refresh()
+        if self.layers is not None:
+            self.layers.refresh()
+
+    def hidden_while_editing(self) -> set[str]:
+        """The elements that the layers panel hides, and that still exist."""
+        present = {e.id for e in self.session.document.walk()}
+        return self.editing_hidden & present
+
+    def toggle_editing_hidden(self, element_id: str) -> None:
+        """Hide an element on the canvas while editing, or show it again (ADR-0042). It
+        is a view setting: not stored, not undone, and it does not change printing."""
+        self.editing_hidden ^= {element_id}
+        if element_id in self.editing_hidden:
+            element = self.session.document.find(element_id)
+            gone = {e.id for e in elements._walk(element)} if element else {element_id}
+            self.selection = [i for i in self.selection if i not in gone]
+        self.redraw()
+        self.set_selection(self.selection)
+
+    def show_all_elements(self) -> None:
+        self.editing_hidden.clear()
+        self.redraw()
+        self.set_selection(self.selection)
+
+    def run_command(self, command: Command) -> None:
+        """Run a command from a panel and keep the selection."""
+        self._run(lambda: (command, list(self.selection)))
 
     def update_tools(self) -> None:
         document = self.session.document
@@ -923,6 +956,8 @@ class LabelView:
             self.selection_status.refresh()
         if self.properties is not None:
             self.properties.refresh()
+        if self.layers is not None:
+            self.layers.refresh()
 
     # ------------------------------------------------------------ file commands
 
@@ -1118,6 +1153,11 @@ class LabelView:
             ui.label(f"{media.kind.capitalize()}  {media.width:g} \u00d7 {media.height:g} mm").mark(
                 "media-size"
             )
+            if hidden := len(self.hidden_while_editing()):
+                ui.label(f"{hidden} hidden while editing").mark("hidden-count")
+                ui.button("Show all", on_click=self.show_all_elements, color=None).props(
+                    "flat dense no-caps size=sm"
+                ).mark("show-all-elements")
             if len(self.selection) > 1:
                 ui.label(f"{len(self.selection)} selected")
             elif self.selection and self.last_scene:
@@ -1419,6 +1459,7 @@ class LabelView:
                 with ui.tabs().props("dense no-caps").classes("flex-1") as tabs:
                     properties_tab = ui.tab("Properties").mark("tab-properties")
                     ui.tab("Data").mark("tab-data")
+                    ui.tab("Layers").mark("tab-layers")
                 _tool("close", "Hide inspector (F4)", self.toggle_inspector, "hide-inspector")
             self.inspector_tabs = tabs
             self.inspector.on(
@@ -1452,6 +1493,16 @@ class LabelView:
                         current=lambda: self.record,
                     )
                     self.data_panel.build()
+                with ui.tab_panel("Layers").classes("p-0 pt-2"):
+                    self.layers = LayersPanel(
+                        lambda: self.session.document,
+                        lambda: self.selection,
+                        self.set_selection,
+                        self.run_command,
+                        self.hidden_while_editing,
+                        self.toggle_editing_hidden,
+                    )
+                    self.layers.build()
 
         ui.query(".nicegui-content").classes("p-0")
         with ui.row().classes("ol-area no-wrap").mark("canvas-area"):
