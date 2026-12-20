@@ -440,6 +440,9 @@ class Job:
         incomplete = self.document.incomplete_lookups()
         if incomplete:  # the records would miss their looked-up values (ADR-0037)
             return incomplete[0]
+        unread = self._driving_unread()
+        if unread:
+            return unread
         too_many = self._too_many_keys()
         if too_many:
             return too_many
@@ -450,6 +453,29 @@ class Job:
             if plans and all(p.result is Result.ZERO for p in plans):
                 return "No label prints: the quantity is 0 in every selected record."
             return "No label can print: every record is skipped."
+        return None
+
+    def _driving_unread(self) -> str | None:
+        """When the driving source's query takes prompted fields, the records exist only
+        after `DataSet.read_driving` ran with the form's current values (#326)."""
+        wanted = self.document.driving_inputs()
+        if not wanted:
+            return None
+        names = {v.id: v.name for v in self.document.variables}
+        source = self.document.driving()
+        read = self.snapshot.driving if self.snapshot is not None else None
+        inputs = self.snapshot.inputs if self.snapshot is not None else {}
+        missing = [f for f in wanted if not (f in inputs and inputs[f].text.strip())]
+        if missing:
+            listed = " and ".join(f'"{names[f]}"' for f in missing)
+            return f"Enter {listed}: the records come from {'it' if len(missing) == 1 else 'them'}."
+        if read is None or not read.matches(inputs):
+            return "The records are not read yet for the values in the form."
+        if read.status == "failed":
+            return f"The records cannot be read: {read.problem}"
+        if read.status == "empty":
+            given = ", ".join(f'{names[f]} "{v}"' for f, v in read.inputs)
+            return f'No records: "{source.name}" has no rows for {given}.'
         return None
 
     def _too_many_keys(self) -> str | None:
