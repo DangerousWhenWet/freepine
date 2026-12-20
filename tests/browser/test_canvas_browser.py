@@ -780,7 +780,8 @@ def test_control_focus_canvas_nudges_and_fit(serve, example, run_steps):
                     + Math.round(c.getBoundingClientRect().width)).join(',');
         }).concat([...document.querySelectorAll('.ol-tools button')]
             .filter(b => b.clientHeight < b.scrollHeight)
-            .map(b => (b.getAttribute('aria-label') || b.innerText) + ' ' + b.scrollHeight + '/' + b.clientHeight),
+            .map(b => (b.getAttribute('aria-label') || b.innerText) + ' '
+                + b.scrollHeight + '/' + b.clientHeight),
             [getComputedStyle(document.body).fontFamily, innerWidth, devicePixelRatio]);
         return [names, fits, claimed, nudged, moved, active, panned, restored,
                 zoom === canvas.viewState().percent];
