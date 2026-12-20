@@ -32,6 +32,7 @@ from open_label.editing.commands import (
     SetVariable,
     variable_uses,
 )
+from open_label.form_editor import FormEditor
 from open_label.properties import BoundFields
 from open_label.session import DocumentSession
 
@@ -99,8 +100,22 @@ class DataPanel(BoundFields):
         self._shape: tuple | None = None
 
     def build(self) -> None:
+        switch = (
+            ui.toggle({"data": "Sources & fields", "form": "Print form"}, value="data")
+            .props("dense no-caps spread unelevated")
+            .classes("w-full")
+            .mark("data-view")
+        )
+        self.switch = switch
+        self.form_editor = FormEditor(self.document, self.history, free_name)
+        self.form_editor.container.bind_visibility_from(switch, "value", value="form")
         self.container = ui.column().classes("w-full ol-inspector").mark("data-panel")
+        self.container.bind_visibility_from(switch, "value", value="data")
         self.refresh()
+
+    def edit_prompt(self, field: str) -> None:
+        self.switch.value = "form"
+        self.form_editor.select(field)
 
     def shape(self) -> tuple:
         """What the panel shows, apart from field values: those are synced in place, so
@@ -122,6 +137,7 @@ class DataPanel(BoundFields):
         fields = tuple(
             (
                 v.id,
+                v.prompt is not None,
                 v.source,
                 v.column,
                 v.counter is not None,
@@ -136,6 +152,7 @@ class DataPanel(BoundFields):
     def refresh(self) -> None:
         if self.container is None:
             return
+        self.form_editor.refresh()
         shape = self.shape()
         if shape != self._shape:
             self._shape = shape
@@ -276,7 +293,14 @@ class DataPanel(BoundFields):
                     kind = f"Column {variable.column!r} of {sources.get(variable.source, '?')}"
                 else:
                     kind = "Fixed value"
-                ui.label(kind).classes("ol-note")
+                if variable.prompt:
+                    ui.button(
+                        "Edit print input",
+                        icon="edit",
+                        on_click=lambda i=variable.id: self.edit_prompt(i),
+                    ).props("flat dense no-caps size=sm")
+                else:
+                    ui.label(kind).classes("ol-note")
                 if uses:
                     ui.label(f"Used by {uses_text(uses)}").classes("ol-note").mark(
                         f"field-{index}-uses"
