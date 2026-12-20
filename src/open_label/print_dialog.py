@@ -1186,23 +1186,26 @@ class PrintDialog:
                 result = await run.io_bound(send)
         except (PrintError, ComposeError, StaleProof) as error:
             ui.notify(str(error), type="negative", multi_line=True)
-            if not test:
-                await self._record(state, job_id, False, str(error))
-            return
+            failed = str(error)
+        else:
+            failed = None
         finally:
             self.dialog.props(remove="persistent")
             self.frame.card.props(remove="inert")
             self.busy = False
             self.send.set_enabled(self.blocked is None)
             self.test.set_enabled(self._can_test())
+        if failed is not None:  # after the dialog works again: the write can be slow
+            if not test:
+                await self._record(state, job_id, False, failed)
+            return
         if test:
             await self._record(state, None, True, test_printer=queue)
         else:
             records = [step.record] if step else job.printed_records()
             labels = len(scenes) if step else len(job.plan())
             details = job_details(queue, profile, result.job_id, records, labels)
-            details = details if job_id else None
-            await self._record(state, job_id, True, details=details)
+            await self._record(state, job_id, True, details=details if job_id else None)
             if not self.steps:
                 self.first, self.chosen = {}, set()
         try:  # a preference: it must not stop the counters or the report (#188)

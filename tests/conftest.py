@@ -115,6 +115,12 @@ class FakePrinting:
 
 
 @pytest.fixture(autouse=True)
+def quick_state_files(monkeypatch):
+    """Label state files are not flushed to the disk in tests: it is slow on Windows."""
+    monkeypatch.setattr("open_label.printing.state.DURABLE", False)
+
+
+@pytest.fixture(autouse=True)
 def printing(monkeypatch):
     """The app never reaches the real printing system in tests. Tests can replace it."""
     fake = FakePrinting()
