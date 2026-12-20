@@ -17,6 +17,7 @@ from open_label.document.model import (
     DateFormat,
     ElementBase,
     LabelDocument,
+    Lookup,
     NumberFormat,
     Source,
     SqlSource,
@@ -28,8 +29,10 @@ from open_label.editing.commands import (
     AddVariable,
     Command,
     EditError,
+    MakeDriving,
     RemoveVariables,
     SetVariable,
+    set_lookup,
     variable_uses,
 )
 from open_label.form_editor import FormEditor
@@ -132,8 +135,11 @@ class DataPanel(BoundFields):
                 session.data.record_count(s.id),
                 states[s.id].problem if s.id in states else None,
                 states[s.id].warnings if s.id in states else (),
+                s.lookup.model_dump() if s.lookup is not None else None,
+                session.data.columns(s.id),
             )
-            for s in document.sources
+            # the driving source first (ADR-0037)
+            for s in sorted(document.sources, key=lambda s: s.lookup is not None)
         )
         fields = tuple(
             (
@@ -180,12 +186,25 @@ class DataPanel(BoundFields):
             ui.label("No data source. Link a CSV file to print one label for each row.").classes(
                 "text-xs text-grey-7"
             )
-        for index, (source_id, name, path, count, problem, warnings) in enumerate(sources):
+        for index, (source_id, name, path, count, problem, warnings, lookup, _) in enumerate(
+            sources
+        ):
             with (
                 ui.card().props("flat bordered").classes("w-full p-2 gap-0").mark(f"source-{index}")
             ):
                 with ui.row().classes("w-full items-center no-wrap gap-1"):
                     ui.label(name).classes("text-sm font-medium flex-1 min-w-0 truncate")
+                    if lookup is not None:
+                        drive = (
+                            ui.button(
+                                icon="vertical_align_top",
+                                on_click=lambda i=source_id: self._run(MakeDriving(i)),
+                            )
+                            .props("flat dense round size=sm")
+                            .tooltip("Make driving source: one record for each row")
+                            .mark(f"source-{index}-make-driving")
+                        )
+                        drive.props["aria-label"] = f"Make {name} the driving source"
                     if self._is_sql(source_id):
                         edit = (
                             ui.button(icon="edit", on_click=lambda i=source_id: self.edit_sql(i))
@@ -211,13 +230,65 @@ class DataPanel(BoundFields):
                 ui.label(path).classes("text-xs text-grey-7 break-all")
                 if problem:
                     ui.label(problem).classes("text-xs text-red-9").mark(f"source-{index}-problem")
-                else:
+                elif lookup is None:
                     records = f"{count} record{'' if count == 1 else 's'}"
+                    if len(sources) > 1:  # beside lookup sources: say which one counts
+                        records = f"Drives the records · {records}"
                     ui.label(records).classes("text-xs").mark(f"source-{index}-records")
+                if lookup is not None:
+                    self._lookup_fields(index, source_id)
                 for warning in warnings:
                     ui.label(warning).classes("text-xs text-orange-10").mark(
                         f"source-{index}-warning"
                     )
+
+    def _lookup_fields(self, index: int, source_id: str) -> None:
+        """The key of a lookup source: "Looks up column = field" (ADR-0037)."""
+        document = self.document()
+        source = next(s for s in document.sources if s.id == source_id)
+        columns = list(self.session().data.columns(source_id))
+        candidates = {v.id: v.name for v in document.variables if v.source != source_id}
+        note = ui.label().classes("text-xs").mark(f"source-{index}-lookup")
+
+        def lookup() -> Lookup:
+            found = next(s for s in self.document().sources if s.id == source_id)
+            return found.lookup or Lookup()
+
+        def describe() -> None:
+            current = lookup()
+            names = {v.id: v.name for v in self.document().variables}
+            if current.complete:
+                note.text = f"Looks up {current.key_column} = {names[current.key_field]}"
+                note.classes(remove="text-red-9")
+            else:
+                note.text = "Choose the key column and the key field."
+                note.classes(add="text-red-9")
+
+        def make(setting: str):
+            def command(value: Any) -> Command:
+                changed = lookup().model_copy(update={setting: value})
+                return set_lookup(self.document(), source_id, changed)
+
+            return command
+
+        describe()
+        self._watchers.append(describe)
+        with ui.row().classes("w-full no-wrap gap-2"):
+            chosen = source.lookup.key_column if source.lookup else None
+            if chosen is not None and chosen not in columns:  # the file changed or is missing
+                columns.append(chosen)
+            column = ui.select(columns, label="Key column").props("dense")
+            column.classes("flex-1 min-w-0").mark(f"source-{index}-key-column")
+            self._field(column, lambda: lookup().key_column, make("key_column"))
+            field_select = ui.select(candidates, label="Key field").props("dense")
+            field_select.classes("flex-1 min-w-0").mark(f"source-{index}-key-field")
+            self._field(field_select, lambda: lookup().key_field, make("key_field"))
+        case = ui.checkbox("Ignore case").props("dense").classes("text-xs")
+        self._field(
+            case.mark(f"source-{index}-ignore-case"),
+            lambda: lookup().ignore_case,
+            make("ignore_case"),
+        )
 
     def _is_sql(self, source_id: str) -> bool:
         return any(s.id == source_id and isinstance(s, SqlSource) for s in self.document().sources)
@@ -512,6 +583,11 @@ class DataPanel(BoundFields):
                 else (f"Its field {names} is removed too")
             )
             detail += ", also from the text and barcodes that use them." if used else "."
+            gone = {v.id for v in fields}
+            keyed = [s.name for s in document.sources if s.lookup and s.lookup.key_field in gone]
+            if keyed:  # ADR-0037: these lookups lose their key
+                which = names_text(keyed)
+                detail += f" The lookup {which} then needs a new key field."
             with ui.dialog() as dialog:
                 frame = Frame("Remove source", 510, "remove-source-dialog")
             with frame.body:
