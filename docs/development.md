@@ -202,11 +202,12 @@ run in one process. Without `-n`, the tests run one after the other.
 The tests in `tests/browser/` start the app in browser mode and drive the canvas in Qt
 WebEngine, offscreen, with synthetic pointer events. They need PySide6 with Qt
 WebEngine, which Linux installs with pywebview. Without it, pytest skips them. They run
-in two xdist groups (`BROWSER_GROUPS` in `tests/browser/conftest.py`): more WebEngine
-processes at once can delay their events on a busy runner. They see no printers
-(`CUPS_SERVER` points nowhere), as in CI. A step `{"width": N}` in `run_steps` resizes
-the window and loads the page again, so one browser can test several widths. Wait for a
-state (`SETTLE` in `test_canvas_browser.py`), not for a fixed time.
+in one xdist group (`BROWSER_GROUPS` in `tests/browser/conftest.py`): more WebEngine
+processes at once delay their events on a busy runner, and the tests time out. They see
+no printers (`CUPS_SERVER` points nowhere), as in CI. A step `{"width": N}` in
+`run_steps` resizes the window and loads the page again, so one browser can test several
+widths. Where you can, wait for a state (`SETTLE` in `test_canvas_browser.py`), not for
+a fixed time.
 
 To fix lint and format problems automatically:
 
