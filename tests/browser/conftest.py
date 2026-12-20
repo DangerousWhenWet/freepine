@@ -96,3 +96,13 @@ def run_steps():
         return [r["ok"] for r in results]
 
     return run
+
+
+def pytest_collection_modifyitems(items):
+    """The browser tests depend on timing. In parallel runs (pytest -n) the tests of one
+    file share one worker, one after the other."""
+    here = Path(__file__).parent
+    for item in items:
+        path = Path(item.fspath)
+        if here in path.parents:
+            item.add_marker(pytest.mark.xdist_group(f"browser-{path.stem}"))

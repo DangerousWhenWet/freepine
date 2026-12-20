@@ -146,10 +146,14 @@ still open.
 Run all checks before you open a pull request:
 
 ```sh
-.venv/bin/pytest
+.venv/bin/pytest -n auto --dist loadgroup
 .venv/bin/ruff check .
 .venv/bin/ruff format --check .
 ```
+
+`-n auto` runs the tests in parallel, one process per CPU (pytest-xdist). Tests that
+share one resource, such as the driver test queue, have the same `xdist_group` mark and
+run in one process. Without `-n`, the tests run one after the other.
 
 The tests in `tests/browser/` start the app in browser mode and drive the canvas in Qt
 WebEngine, offscreen, with synthetic pointer events. They need PySide6 with Qt
@@ -195,9 +199,16 @@ To fix lint and format problems automatically:
 
 ## CI
 
-Gitea Actions runs ruff and pytest on each push to `main` and each pull request. The
-workflows are in `.gitea/workflows/`. [`ci-setup.md`](ci-setup.md) describes the runner
-setup. A tag `vX.Y.Z` makes a draft release: see [`release.md`](release.md).
+Gitea Actions runs on each push to `main` and each pull request. The workflows are in
+`.gitea/workflows/`. [`ci-setup.md`](ci-setup.md) describes the runner setup. A tag
+`vX.Y.Z` makes a draft release: see [`release.md`](release.md).
+
+The `test` job (ruff and pytest on Linux) always runs. It is the required check. The
+package jobs (`package`, `appimage`, `windows`) take longer and use the one Windows
+runner. They run on each push to `main`, and on a pull request only when it changes
+`packaging/`, `.gitea/workflows/`, `pyproject.toml` or the self-test. The `changes` job
+decides this from the changed files. Other pull requests get the package jobs after the
+merge, on `main`.
 
 ### Driver test
 

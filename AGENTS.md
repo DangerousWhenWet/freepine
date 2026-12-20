@@ -20,8 +20,8 @@ open-label: an open-source desktop label designer and printing tool. Read
 - Python 3.13. Use `pip` and a virtual environment (`python3.13 -m venv .venv`). Do not use uv.
 - License: Apache-2.0.
 - Setup and commands: [`docs/development.md`](docs/development.md).
-- Before a merge, all must pass: `.venv/bin/pytest`, `.venv/bin/ruff check .`,
-  `.venv/bin/ruff format --check .`
+- Before a merge, all must pass: `.venv/bin/pytest -n auto --dist loadgroup`,
+  `.venv/bin/ruff check .`, `.venv/bin/ruff format --check .`
 - Do not add GPL or AGPL dependencies to the shipped program. Use PySide6 (LGPL), not
   PyQt6. PyMuPDF (AGPL) is allowed in tests only.
 - Ask the maintainer about any question on licences or redistributable files.

@@ -19,6 +19,8 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication
 
 MARK = "__open_label_step__"
+READY = "__open_label_ready__"
+READY_TIMEOUT_MS = 60000
 STEP_TIMEOUT_MS = 20000
 
 url, steps = sys.argv[1], json.loads(sys.argv[2])
@@ -38,6 +40,12 @@ class Page(QWebEnginePage):
         if message.startswith(MARK):
             results.append(json.loads(message[len(MARK) :]))
             QTimer.singleShot(0, run_next)
+        elif message.startswith(READY):
+            error = message[len(READY) :]
+            if error:
+                finish([{"error": error}])
+            else:
+                QTimer.singleShot(0, run_next)
         else:
             print(f"console: {message[:500]}", file=sys.stderr, flush=True)
 
@@ -72,7 +80,17 @@ def loaded(ok: bool) -> None:
     if not ok:
         finish([{"error": "page did not load"}])
         return
-    QTimer.singleShot(1500, run_next)  # let NiceGUI connect and the canvas mount
+    # Start when NiceGUI is connected and the canvas is mounted. A fixed wait is too
+    # short on a busy machine: a step's events are lost before the socket connects.
+    view.page().runJavaScript(
+        "(async () => { const start = Date.now();"
+        " while (!(window.socket && window.socket.connected"
+        " && document.querySelector('.konvajs-content'))) {"
+        f"  if (Date.now() - start > {READY_TIMEOUT_MS}) throw new Error('page not ready');"
+        "  await new Promise(r => setTimeout(r, 100)); }"
+        " await new Promise(r => setTimeout(r, 300)); })().then("
+        f" () => console.log('{READY}'), e => console.log('{READY}' + String(e)));"
+    )
 
 
 app = QApplication(sys.argv)
