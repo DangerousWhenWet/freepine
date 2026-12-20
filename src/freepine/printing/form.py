@@ -8,7 +8,6 @@ stale. The views own focus and Enter. Nothing here imports NiceGUI.
 
 from __future__ import annotations
 
-import ast
 import json
 import os
 import re
@@ -19,8 +18,16 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Literal
 
-from freepine.data.dataset import Value
+from freepine.data.dataset import DataSet, Value
+from freepine.data.defaults import resolve_defaults
 from freepine.document.model import Expression, LabelDocument, Prompt
+from freepine.expressions import (
+    EvaluationError,
+    ExpressionError,
+    compile_expression,
+    evaluate,
+    to_text,
+)
 from freepine.printing.planner import Check, Job, Reason, RecordPlan, Result
 from freepine.printing.selection import RecordId
 from freepine.render.scene import Scene
@@ -172,19 +179,13 @@ def _in_range(prompt: Prompt, value, parse: Callable) -> InputCheck:
 
 
 def default_text(default: Expression | None) -> str:
-    """A default as text. Until expressions are evaluated (#238), only a literal (text,
-    number or true/false) gives a value; any other expression gives an empty default."""
+    """Defaults that can be evaluated before the record is available."""
     if default is None:
         return ""
     try:
-        value = ast.literal_eval(default.text.strip())
-    except (ValueError, SyntaxError, MemoryError, RecursionError):
+        return to_text(evaluate(compile_expression(default.text.strip(), set()), {}))
+    except (ExpressionError, EvaluationError):
         return ""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (str, int, float)):
-        return str(value)
-    return ""
 
 
 # ---------------------------------------------------------------- state
@@ -200,6 +201,7 @@ class FormState:
     remembered: Mapping[str, str] = field(default_factory=dict)
     revision: int = 0  # goes up at each set(); lookup answers carry the one they ran for
     typed: dict[str, str] = field(default_factory=dict)
+    default_errors: dict[str, str] = field(default_factory=dict)
     _pending: dict[str, int] = field(default_factory=dict)
     _no_match: set[str] = field(default_factory=set)
 
@@ -217,6 +219,21 @@ class FormState:
         }
         return cls(form, defaults, kept)
 
+    def update_defaults(self, data: DataSet, record: int, *, label_only=False):
+        if not any(f.prompt.default for f in self.form.fields):
+            return
+        overrides = {**self.remembered, **self.typed}
+        if label_only:
+            overrides.update({f.id: self.value(f.id) for f in self.form.job_fields})
+        values = resolve_defaults(data.document, data.base_values(record), data.lookups, overrides)
+        self.default_errors.clear()
+        for item in self.form.fields:
+            if item.id not in overrides:
+                value = values[item.id]
+                self.defaults[item.id] = value.text
+                if value.failed:
+                    self.default_errors[item.id] = f"Default: {value.problem}"
+
     def value(self, field_id: str) -> str:
         if field_id in self.typed:
             return self.typed[field_id]
@@ -229,6 +246,7 @@ class FormState:
         for the old value is cancelled. Returns the new revision."""
         self.form.field(field_id)
         self.revision += 1
+        self.default_errors.pop(field_id, None)
         self.typed[field_id] = text
         self._pending.pop(field_id, None)
         self._no_match.discard(field_id)
@@ -240,6 +258,8 @@ class FormState:
         self.defaults[field_id] = text
 
     def check(self, field_id: str) -> InputCheck:
+        if field_id in self.default_errors:
+            return InputCheck("malformed", self.default_errors[field_id])
         result = check_value(self.form.field(field_id).prompt, self.value(field_id))
         if result.state == "valid" and field_id in self._no_match:
             return InputCheck("no-match", "No match.")

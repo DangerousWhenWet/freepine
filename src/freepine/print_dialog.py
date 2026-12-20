@@ -422,7 +422,7 @@ class PrintDialog:
                 )
 
     def _edit_key(self, key):
-        if self.busy or not self.dialog.value:
+        if self.form_view.updating or self.busy or not self.dialog.value:
             return
         self.editing_key = key
         self.waiting_enter = None
@@ -762,11 +762,20 @@ class PrintDialog:
             background_tasks.create(self._resume_enter(self.generation))
 
     def refresh(self, *, keep_enter=False):
-        if self.busy or self.editing_key:
+        if self.busy or self.editing_key or self.form_view.updating:
             return
         if not keep_enter:
             self.waiting_enter = None
         self.generation += 1
+        if self.data and not self.started:
+            data = self.data()
+            if self.driving:
+                data = data.with_driving(self.driving)
+            self.form_view.update_defaults(
+                data,
+                self._current(),
+                label_only=self.level == "label" and bool(self.state.form.job_fields),
+            )
         self._update_query()
         snapshot = self.snapshot()
         self._counter_fields()
@@ -858,6 +867,11 @@ class PrintDialog:
         self.review.controls.props(
             "inert" if self.started else "", remove="" if self.started else "inert"
         )
+        if step and self.data:
+            data = self.data()
+            if self.driving:
+                data = data.with_driving(self.driving)
+            self.form_view.update_defaults(data, step.record, label_only=True)
         missing = self.state.blocking(self.level)
         fields = self.state.fields(self.level)
         self.cue.text = (

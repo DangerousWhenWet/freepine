@@ -424,3 +424,42 @@ async def test_records_omits_per_label_lookup_results(folder, printing):
                 assert "part-number" in control.options
     finally:
         app.set_document(None)
+
+
+async def test_lookup_updates_default_without_replacing_typed_value(folder, printing):
+    from freepine.document.model import Expression
+
+    document, weight = with_query(folder, sqlite_lookup())
+    document.variables.extend(
+        [
+            Variable(id="scan", name="Scan", prompt=Prompt(input="text")),
+            Variable(
+                id="answer",
+                name="Answer",
+                prompt=Prompt(
+                    input="text", default=Expression(text="weight", refs={"weight": weight.id})
+                ),
+            ),
+        ]
+    )
+    document.sources[1].parameters[0].field = "scan"
+    path = folder / "weight.fpine"
+    container.save(container.DocumentPackage(document), path)
+    app.set_document(path)
+    app._current_session().allow_query("w", always=False)
+    printing.states = type(printing)(printers=["Office"]).states
+    try:
+        async with user_simulation(root=app.operator_root) as user:
+            await user.open("/")
+            await user.should_see(marker="live-1-input")
+            (key,) = user.find(marker="live-1-input").elements
+            (answer,) = user.find(marker="live-2-input").elements
+            key.value = "PN-0001"
+            user.find(marker="live-1-input").trigger("blur", {})
+            assert answer.value == "5 g"
+            answer.value = "Override"
+            key.value = "PN-0002"
+            user.find(marker="live-1-input").trigger("keydown.enter", {})
+            assert answer.value == "Override"
+    finally:
+        app.set_document(None)

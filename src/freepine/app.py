@@ -498,6 +498,8 @@ class LabelView:
         count = self.record_count
         self.record = min(max(record, 0), max(count - 1, 0))
         self.record_selector.refresh()
+        if self.data_panel:
+            self.data_panel.form_editor.update_defaults()
         self.redraw()
 
     def canvas_selected(self, ids: list[str], scope: str | None) -> None:
@@ -1422,6 +1424,7 @@ class LabelView:
                         self.source_read,
                         self.ask_about,
                         lambda source_id: self.sql_dialog.open(source_id),
+                        current=lambda: self.record,
                     )
                     self.data_panel.build()
 

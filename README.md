@@ -56,6 +56,12 @@ or choose a quantity field. Use **Preflight** to see the check and result
 for each selected record. A zero quantity prints no label. **Print anyway**
 accepts warnings and skips invalid records.
 
+A prompt default can use an expression. Quote text such as `'Hello'`.
+Use a field name to take a value from a lookup. Try the expression in
+**Preview**. A typed answer takes priority over a remembered answer, and
+both take priority over the default. An empty default leaves the provisional
+text on the editor canvas.
+
 For a lookup, type the key and press Enter or leave the field. Check the
 read-only results for the displayed record. Wait for pending lookups to
 finish. If no row matches, review the missing values before printing.

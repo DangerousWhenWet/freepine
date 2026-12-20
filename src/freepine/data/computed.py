@@ -93,6 +93,11 @@ class Expressions:
             compiled = self.compile(variable.expression)
             if isinstance(compiled, ExpressionError):
                 found.append(ExpressionProblem(compiled, field=variable))
+        for variable in self.document.prompted():
+            if variable.prompt.default:
+                compiled = self.compile(variable.prompt.default)
+                if isinstance(compiled, ExpressionError):
+                    found.append(ExpressionProblem(compiled, field=variable))
         for element in self.document.walk():
             if element.visible_when is not None:
                 compiled = self.compile(element.visible_when)

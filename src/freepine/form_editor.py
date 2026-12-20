@@ -4,8 +4,10 @@ from collections.abc import Callable
 
 from nicegui import ui
 
+from freepine.data.computed import Expressions, bound_text, refs_for
 from freepine.document.model import INPUTS, LabelDocument, PrintSettings, Prompt, Variable
 from freepine.editing.commands import AddVariable, EditError, History, SetPrint, SetVariable
+from freepine.expressions import ExpressionError
 from freepine.form_view import FormView
 from freepine.printing.form import FormState, form
 from freepine.properties import BoundFields
@@ -54,9 +56,13 @@ class FormEditor(BoundFields):
         document: Callable[[], LabelDocument],
         history: Callable[[], History],
         free_name: Callable[[LabelDocument, str], str],
+        data: Callable,
+        current: Callable,
     ) -> None:
         super().__init__(history)
         self.document = document
+        self.data = data
+        self.current = current
         self.free_name = free_name
         self.selected: str | None = None
         self.shape = None
@@ -160,7 +166,14 @@ class FormEditor(BoundFields):
                 self.view = FormView(state, "preview", self._choose)
                 self.view.section("job", FREQUENCY[False])
                 self.view.section("label", FREQUENCY[True])
+            for widget in self.view.inputs.values():
+                widget.on_value_change(self.update_defaults)
+        self.update_defaults()
         self.view.highlight(self.selected)
+
+    def update_defaults(self):
+        if self.opened and self.view:
+            self.view.update_defaults(self.data(), self.current())
 
     def select(self, field: str) -> None:
         self.selected = field
@@ -303,12 +316,28 @@ class FormEditor(BoundFields):
         if v.prompt.input == "choice":
             self._choices(len(v.prompt.choices))
         default = self._input("Default", "default")
-        default.tooltip("Use quotes for text, for example 'Hello'. Enter numbers without quotes.")
+        default.tooltip("Enter an expression, for example 'Hello', 1 + 2 or a field name.")
         self._field(
             default,
-            lambda: p.text if (p := self._prompt().default) else "",
-            lambda text: self._change("default", {"text": text} if text else None),
+            lambda: (
+                bound_text(p, self.document().expression_names())
+                if (p := self._prompt().default)
+                else ""
+            ),
+            lambda text: self._change(
+                "default",
+                {"text": text, "refs": refs_for(text, self.document().expression_names())}
+                if text
+                else None,
+            ),
         )
+
+        def default_error():
+            expression = self._prompt().default
+            checked = Expressions(self.document()).compile(expression) if expression else None
+            default.error = str(checked) if isinstance(checked, ExpressionError) else None
+
+        self._watchers.append(default_error)
         for key, label in [("required", "Required"), ("remember", "Remember last entry")]:
             self._field(
                 ui.checkbox(label).props("dense").mark(f"prompt-{key}"),

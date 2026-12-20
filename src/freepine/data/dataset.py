@@ -16,6 +16,7 @@ from typing import Literal
 from freepine.data import credentials, csv_source, paths, sql_source
 from freepine.data.computed import Expressions
 from freepine.data.csv_source import SourceUnavailable, Table
+from freepine.data.defaults import resolve_defaults
 from freepine.data.formats import apply, clock_text
 from freepine.data.value import Value
 from freepine.document.model import (
@@ -406,6 +407,12 @@ class DataSet:
         return expressions.resolve(result)
 
     def values(self, record: int = 0, now: datetime | None = None) -> dict[str, Value]:
+        base = self.base_values(record, now)
+        if any(v.prompt and v.prompt.default for v in self.document.variables):
+            resolve_defaults(self.document, base, self.lookups)
+        return self.lookups(base)
+
+    def base_values(self, record: int, now: datetime | None = None) -> dict[str, Value]:
         """Return the value of every variable for one record: a row of the driving source,
         and the rows that the lookup sources find for it. Print date and time fields use
         `now`, or the current time."""
@@ -450,7 +457,7 @@ class DataSet:
             result[variable.id] = Value(
                 apply(shown, variable.provisional), provisional=True, problem=problem
             )
-        return self.lookups(result)
+        return result
 
 
 def formatted(value_format: ValueFormat | None, text: str) -> Value:

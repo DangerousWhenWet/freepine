@@ -120,7 +120,7 @@ def test_input_checks(prompt, text, state, message):
     ("text", "value"),
     [("'L1'", "L1"), ("12", "12"), ("1.5", "1.5"), ("True", "true"), ("lot | upper", ""), ("", "")],
 )
-def test_literal_defaults_until_expressions_exist(text, value):
+def test_defaults_without_a_record(text, value):
     assert default_text(Expression(text=text)) == value
     assert default_text(None) == ""
 

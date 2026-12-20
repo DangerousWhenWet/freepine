@@ -17,6 +17,7 @@ class FormView:
         self.rows = {}
         self.inputs = {}
         self.messages = {}
+        self.updating = False
 
     def section(self, level: Level, title: str) -> None:
         fields = self.state.fields(level)
@@ -29,6 +30,33 @@ class FormView:
                 ui.label(field.group).classes("ol-note text-weight-medium")
             group = field.group
             self._row(field)
+
+    def update_defaults(self, data, record, *, label_only=False):
+        if self.updating or not any(f.prompt.default for f in self.state.form.fields):
+            return
+        self.updating = True
+        try:
+            self.state.update_defaults(data, record, label_only=label_only)
+            for key, widget in self.inputs.items():
+                if key in self.state.typed or key in self.state.remembered:
+                    continue
+                prompt = self.state.form.field(key).prompt
+                value = self.state.value(key)
+                if prompt.input == "checkbox":
+                    widget.value = value == prompt.checked_value
+                elif prompt.input == "choice":
+                    widget.value = value if value in widget.options else None
+                else:
+                    widget.value = value
+                error = (
+                    self.state.check(key).message
+                    if value or key in self.state.default_errors
+                    else ""
+                )
+                self.messages[key].text = error
+                widget.props["aria-invalid"] = str(bool(error)).lower()
+        finally:
+            self.updating = False
 
     def highlight(self, selected: str | None) -> None:
         for key, row in self.rows.items():
@@ -84,6 +112,8 @@ class FormView:
                 widget.props["aria-invalid"] = str(bool(error)).lower()
 
             def change(event):
+                if self.updating:
+                    return
                 text = event.value or ""
                 if p.input == "checkbox":
                     text = p.checked_value if event.value else p.unchecked_value
