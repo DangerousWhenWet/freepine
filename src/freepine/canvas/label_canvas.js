@@ -23,6 +23,7 @@ const RULER = 20; // CSS px, ruler width
 const SNAP = 6; // CSS px, snap distance
 const PX_PER_MM = 96 / 25.4; // CSS px per mm at 100 %
 const ZOOM_STEPS = [10, 25, 50, 75, 100, 150, 200, 300, 400, 600, 800, 1200, 1600, 2400, 3200];
+const NO_PRINT = "#8e24aa"; // the "Not printed" mark (ADR-0042)
 const GUIDE = "#00acc1";
 const PRINTABLE = "#ef6c00"; // edge of the area that prints (ADR-0021)
 const NUDGE = 0.1; // mm per arrow key press; 1 mm with Shift
@@ -310,6 +311,8 @@ export default {
       }
       node.setAttr("kind", n.type);
       if (n.hidden) this.markHidden(node); // its condition is false (ADR-0040)
+      if (n.noPrint) this.markNoPrint(node); // ADR-0042
+      if (n.locked) this.markLocked(node);
       node.dragBoundFunc((pos) => this.snapDrag(node, pos));
       node.on("dragstart", (ev) => {
         if (ev.target !== node) return;
@@ -331,24 +334,77 @@ export default {
       this.nodes[n.id] = node;
       return node;
     },
-    markHidden(node) {
-      // Faded, with a dashed outline: it does not print for this record, but it can
-      // still be selected.
-      node.opacity(0.35);
-      node.setAttr("hiddenByCondition", true);
-      const draw = node.sceneFunc();
-      if (typeof draw !== "function" || node instanceof Konva.Group) return;
-      node.sceneFunc(function (ctx, shape) {
-        draw.call(this, ctx, shape);
-        const c = ctx._context;
-        const r = this.getSelfRect();
+    decorate(node, draw) {
+      // Draw `draw(c, rect, px)` over a node in its own coordinates, so that it follows
+      // zoom, moves and rotation. A group gets a child shape for it.
+      const outline = function (c, rect) {
         const px = 1 / Math.abs(this.getAbsoluteScale().x); // one screen pixel
         c.save();
+        draw(c, rect, px);
+        c.restore();
+      };
+      if (node instanceof Konva.Group) {
+        const mark = new Konva.Shape({
+          listening: false,
+          name: "mark",
+          sceneFunc(ctx) {
+            const kids = node.getChildren((k) => !k.hasName("mark"));
+            if (!kids.length) return;
+            const boxes = kids.map((k) => k.getClientRect({ relativeTo: node, skipShadow: true }));
+            const x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
+            const r = { x, y, width: Math.max(...boxes.map((b) => b.x + b.width)) - x,
+              height: Math.max(...boxes.map((b) => b.y + b.height)) - y };
+            outline.call(this, ctx._context, r);
+          },
+        });
+        node.add(mark);
+        return;
+      }
+      const before = node.getSceneFunc();
+      node.sceneFunc(function (ctx, shape) {
+        before.call(this, ctx, shape);
+        outline.call(this, ctx._context, this.getSelfRect());
+      });
+    },
+    markHidden(node) {
+      // Its condition is false (ADR-0040): faded, with a dashed outline. It does not print
+      // for this record, but it can still be selected.
+      node.opacity(0.35);
+      node.setAttr("hiddenByCondition", true);
+      this.decorate(node, (c, r, px) => {
         c.strokeStyle = "#455a64";
         c.lineWidth = px;
         c.setLineDash([4 * px, 3 * px]);
         c.strokeRect(r.x, r.y, r.width, r.height);
-        c.restore();
+      });
+    },
+    markNoPrint(node) {
+      // "Do not print" (ADR-0042): shown for alignment, with a dotted outline and a note.
+      node.setAttr("noPrint", true);
+      this.decorate(node, (c, r, px) => {
+        c.strokeStyle = NO_PRINT;
+        c.fillStyle = NO_PRINT;
+        c.lineWidth = px;
+        c.setLineDash([1.5 * px, 2.5 * px]);
+        c.strokeRect(r.x, r.y, r.width, r.height);
+        c.font = `${10 * px}px sans-serif`;
+        c.fillText("Not printed", r.x, r.y - 4 * px);
+      });
+    },
+    markLocked(node) {
+      // Locked (ADR-0042): a click goes to the element below; selected from the layers
+      // panel or after Select it shows a lock box without handles.
+      node.setAttr("locked", true);
+      node.listening(false);
+      this.decorate(node, (c, r, px) => {
+        if (!node.getAttr("lockShown")) return;
+        c.strokeStyle = this.palette.handle;
+        c.fillStyle = this.palette.handle;
+        c.lineWidth = 1.5 * px;
+        c.setLineDash([5 * px, 3 * px]);
+        c.strokeRect(r.x, r.y, r.width, r.height);
+        c.font = `${11 * px}px sans-serif`;
+        c.fillText("Locked", r.x, r.y - 4 * px);
       });
     },
     barcode(n, common) {
@@ -754,7 +810,9 @@ export default {
     },
     applyScope() {
       const scope = this.scopeNode();
-      for (const n of Object.values(this.nodes)) n.draggable(n.getParent() === scope);
+      for (const n of Object.values(this.nodes)) {
+        n.draggable(n.getParent() === scope && !n.getAttr("locked"));
+      }
     },
     scopeChild(target) {
       // the ancestor of target that is a direct child of the current scope
@@ -766,7 +824,11 @@ export default {
     select(ids, emit = true) {
       const changed = ids.join() !== this.selected.join();
       this.selected = ids;
-      const nodes = ids.map((id) => this.nodes[id]).filter(Boolean);
+      for (const n of Object.values(this.nodes)) {
+        if (n.getAttr("locked")) n.setAttr("lockShown", ids.includes(n.id()));
+      }
+      // A locked element is selected without handles (ADR-0042).
+      const nodes = ids.map((id) => this.nodes[id]).filter((n) => n && !n.getAttr("locked"));
       // Barcodes keep their module size, so they only move and rotate. A group resize
       // resizes its children in Python (ADR-0013). A line is changed at its end points.
       const fixed = ["barcode", "line"];
@@ -982,7 +1044,8 @@ export default {
       if (inField) return;
       if (ctrl && key === "a") {
         ev.preventDefault();
-        const ids = this.scopeNode().getChildren().filter((n) => n.id() && this.nodes[n.id()]).map((n) => n.id());
+        const ids = this.scopeNode().getChildren()
+          .filter((n) => n.id() && this.nodes[n.id()] && !n.getAttr("locked")).map((n) => n.id());
         this.select(ids);
       } else if (ctrl && (key === "=" || key === "+")) {
         ev.preventDefault();
@@ -1025,7 +1088,7 @@ export default {
       const changes = [];
       for (const id of this.selected) {
         const node = this.nodes[id];
-        if (!node) continue;
+        if (!node || node.getAttr("locked")) continue; // the arrow keys do not move it
         const inverse = node.getParent().getAbsoluteTransform().copy().invert();
         const o = inverse.point({ x: 0, y: 0 });
         const p = inverse.point({ x: dx * this.view.zoom, y: dy * this.view.zoom });

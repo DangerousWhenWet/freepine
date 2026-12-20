@@ -110,6 +110,8 @@ of a printer are not part of the media: they are in printer profiles (ADR-0021).
 
 All elements have `type`, `id`, an optional `name`, `x`, `y` and `rotation`, and an
 optional `visible_when` (an expression, ADR-0040): the element prints only when it is true.
+`locked` and `do_not_print` (ADR-0042) are left out when false. A locked group locks its
+children; a group that does not print leaves out its children.
 `x` and `y` are the position of the element's top-left corner in its parent. The element
 rotates clockwise about that corner. Coordinates of a group's children are relative to
 the group.

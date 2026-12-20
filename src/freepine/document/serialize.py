@@ -54,7 +54,19 @@ def to_json(document: LabelDocument) -> str:
     """
     document.check()
     data = document.model_dump(mode="json", exclude_none=True)
+    _drop_false_flags(data["elements"])
     return json.dumps(_canonical(data), indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+
+
+ELEMENT_FLAGS = ("locked", "do_not_print")  # left out when false (ADR-0042)
+
+
+def _drop_false_flags(elements: list) -> None:
+    for element in elements:
+        for flag in ELEMENT_FLAGS:
+            if element.get(flag) is False:
+                del element[flag]
+        _drop_false_flags(element.get("children", []))
 
 
 def migrate(data: dict[str, Any]) -> dict[str, Any]:

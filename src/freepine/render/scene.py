@@ -63,6 +63,8 @@ class Node:
     end: tuple[float, float] | None = None  # a line's end point, local
     image: ImageSource | None = None
     hidden: bool = False  # its condition is false: the editor shows it faded (ADR-0040)
+    no_print: bool = False  # "do not print": the editor marks it (ADR-0042)
+    locked: bool = False  # itself or a group around it (ADR-0042)
 
     @property
     def text_overflows(self) -> bool:
@@ -304,15 +306,38 @@ def _node(
     dpi: float | None,
     document: LabelDocument | None = None,
     assets: Mapping[str, bytes] | None = None,
-    hidden: Mapping[str, str] | None = None,
-    keep_hidden: bool = False,
+    shown: Shown | None = None,
+    locked: bool = False,
 ) -> Node | None:
-    if hidden and element.id in hidden and not keep_hidden:  # ADR-0040
+    shown = shown or Shown()
+    if shown.drops(element.id):  # ADR-0040, ADR-0042
         return None
-    node = _visible_node(element, values, fonts, dpi, document, assets, hidden, keep_hidden)
-    if node is not None and hidden and element.visible_when is not None:
-        node.hidden = element.id in hidden  # the editor shows it faded
+    locked = locked or element.locked
+    node = _visible_node(element, values, fonts, dpi, document, assets, shown, locked)
+    if node is not None:
+        node.hidden = element.visible_when is not None and element.id in shown.conditional
+        node.no_print = element.do_not_print
+        node.locked = locked
     return node
+
+
+@dataclass(frozen=True)
+class Shown:
+    """Which elements a scene leaves out. `hidden` do not print: a false condition or "do
+    not print", also through a group. `conditional` are hidden by a condition only. The
+    editor keeps them (`keep_hidden`, `keep_unprinted`) and marks them."""
+
+    hidden: Mapping[str, str] = field(default_factory=dict)
+    conditional: Mapping[str, str] = field(default_factory=dict)
+    keep_hidden: bool = False
+    keep_unprinted: bool = False
+
+    def drops(self, element_id: str) -> bool:
+        if element_id not in self.hidden:
+            return False
+        if element_id in self.conditional:
+            return not self.keep_hidden
+        return not self.keep_unprinted
 
 
 def _visible_node(
@@ -322,15 +347,15 @@ def _visible_node(
     dpi: float | None,
     document: LabelDocument | None,
     assets: Mapping[str, bytes] | None,
-    hidden: Mapping[str, str] | None,
-    keep_hidden: bool,
+    shown: Shown,
+    locked: bool,
 ) -> Node | None:
     common = {"id": element.id, "x": element.x, "y": element.y, "rotation": element.rotation}
     if isinstance(element, GroupElement):
         children = [
             n
             for c in element.children
-            if (n := _node(c, values, fonts, dpi, document, assets, hidden, keep_hidden))
+            if (n := _node(c, values, fonts, dpi, document, assets, shown, locked))
         ]
         return Node(kind="group", children=children, **common)
     if isinstance(element, BarcodeElement):
@@ -386,9 +411,11 @@ def build_scene(
     dpi: float | None = None,
     assets: Mapping[str, bytes] | None = None,
     keep_hidden: bool = False,
+    keep_unprinted: bool = False,
 ) -> Scene:
     """Build the scene for one record. With `dpi`, barcode modules snap to whole dots.
-    With `keep_hidden`, elements whose condition is false are kept, marked `hidden`, for
+    With `keep_unprinted`, elements marked "do not print" are kept (ADR-0042), for the
+    editor. With `keep_hidden`, elements whose condition is false are kept, marked `hidden`, for
     the editor (ADR-0040).
 
     `assets` holds the bytes of the document's images by SHA-256 (DocumentPackage.assets).
@@ -398,11 +425,14 @@ def build_scene(
     assets = assets or {}
     expressions = Expressions(document)
     values = expressions.resolve(values)  # after counters and print times (ADR-0040)
-    hidden = expressions.hidden(values)
+    shown = Shown(
+        expressions.hidden(values),
+        expressions.hidden(values, conditions_only=True),
+        keep_hidden,
+        keep_unprinted,
+    )
     nodes = [
-        n
-        for e in document.elements
-        if (n := _node(e, values, fonts, dpi, document, assets, hidden, keep_hidden))
+        n for e in document.elements if (n := _node(e, values, fonts, dpi, document, assets, shown))
     ]
     media = document.media
     return Scene(media.width, media.height, nodes, media.corner_radius)
@@ -437,6 +467,10 @@ def canvas_data(scene: Scene, fonts: FontLibrary) -> tuple[dict, dict[str, str]]
         }
         if node.hidden:
             data["hidden"] = True
+        if node.no_print:
+            data["noPrint"] = True
+        if node.locked:
+            data["locked"] = True
         if node.kind == "group":
             data["children"] = [convert(c) for c in node.children]
         elif node.kind == "barcode":

@@ -46,6 +46,7 @@ from freepine.editing.commands import (
     SetMedia,
     SetProperties,
 )
+from freepine.editing.elements import FLAG_LABELS
 from freepine.expression_input import expression_input
 from freepine.media.library import LibraryError, MediaLibrary, describe, use_entry
 from freepine.media_dialog import ask_media_name, entry_options
@@ -444,7 +445,15 @@ class PropertiesPanel(BoundFields):
 
     def _condition_field(self) -> None:
         """The element prints only when its condition is true (ADR-0040)."""
-        theme.section("Condition")
+        theme.section("Lock and print")
+        with ui.row().classes("w-full items-center gap-4"):
+            for flag, text in (("locked", "Locked"), ("do_not_print", "Do not print")):
+                box = ui.checkbox(text).props("dense").mark(f"prop-{flag.replace('_', '-')}")
+                self._field(
+                    box,
+                    lambda f=flag: bool(getattr(self.element(), f, False)),
+                    lambda on, f=flag: self._set(FLAG_LABELS[(f, bool(on))], **{f: bool(on)}),
+                )
         expression_input(
             self,
             self.document,
@@ -452,9 +461,11 @@ class PropertiesPanel(BoundFields):
             lambda value: self._set("Change condition", visible_when=value),
             "prop-condition",
             "Print when",
-            "market == 'EU'",
+            "Always",
         )
-        ui.label("Empty: always. The names are in the Data panel.").classes("ol-note")
+        ui.label("For example market == 'EU'. The Data panel shows the field names.").classes(
+            "ol-note"
+        )
 
     def _name_field(self) -> None:
         name = (

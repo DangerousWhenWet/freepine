@@ -158,8 +158,8 @@ Functions are added only by a later decision. There are no user-defined function
   are not checked in that record.
 - In the Data panel, **Field > Computed field** adds a computed field. Each field card
   shows "In expressions: <name>". A field that an expression uses cannot be removed.
-- The inspector has a **Condition** section with a **Print when** input for every element.
-  Empty means always.
+- The inspector has a **Lock and print** section with a **Print when** input for every
+  element. Empty means always.
 - Both inputs show the text with the current field names, and the error with its
   position, for example "Unknown name 'x' (character 11)."
 - **Show hidden elements** is a toolbar button. It is on when the program starts, and the

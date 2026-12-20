@@ -84,6 +84,7 @@ class Expressions:
         # prompted fields with a default (ADR-0041, #346)
         self.defaulted = [v for v in document.variables if v.prompt and v.prompt.has_default]
         self.conditional = any(e.visible_when is not None for e in document.walk())
+        self.unprinted = any(e.do_not_print for e in document.walk())  # ADR-0042
 
     def compile(self, expression: Expression) -> Compiled | ExpressionError:
         return _compile(bound_text(expression, self.names), self.known)
@@ -199,11 +200,13 @@ class Expressions:
         except EvaluationError as error:
             return False, str(error)
 
-    def hidden(self, values: Mapping[str, Value]) -> dict[str, str]:
+    def hidden(self, values: Mapping[str, Value], conditions_only: bool = False) -> dict[str, str]:
         """The elements that do not print with these values, and why: the error of the
-        condition, or "" when it is false. The children of a hidden group are hidden."""
+        condition, or "" when it is false or the element is marked "do not print"
+        (ADR-0042). The children of a hidden group are hidden. With `conditions_only`,
+        only conditions count."""
         found: dict[str, str] = {}
-        if not self.conditional:
+        if not self.conditional and (conditions_only or not self.unprinted):
             return found
 
         def visit(elements: list, inside: bool) -> None:
@@ -211,6 +214,9 @@ class Expressions:
                 hidden = inside
                 if inside:
                     found[element.id] = ""
+                elif element.do_not_print and not conditions_only:
+                    found[element.id] = ""
+                    hidden = True
                 elif element.visible_when is not None:
                     shown, error = self.condition(element.visible_when, values)
                     if not shown:

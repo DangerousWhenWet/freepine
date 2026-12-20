@@ -816,3 +816,53 @@ def test_an_element_hidden_by_its_condition_is_faded_and_selectable(serve, examp
     assert faded == 0.35
     assert selected == ["part-number-text"]
     assert not still_drawn
+
+
+def test_a_locked_element_lets_clicks_through_and_does_not_move(serve, run_steps, tmp_path):
+    """ADR-0042: a click selects the element below a locked one. Select all and the arrow
+    keys leave it out. Selected on purpose, it shows a lock box without handles."""
+
+    def text(id: str, x: float, **flags) -> TextElement:
+        return TextElement(id=id, x=x, y=5, width=10, height=5, runs=[LiteralRun(text=id)], **flags)
+
+    document = LabelDocument(
+        media=Media(width=40, height=20),
+        elements=[
+            text("below", 5),
+            text("lock", 5, locked=True),  # on top of "below"
+            text("free", 20, do_not_print=True),
+        ],
+    )
+    path = tmp_path / "locked.fpine"
+    container.save(container.DocumentPackage(document), path)
+    (result,) = run_steps(
+        serve(path),
+        [
+            KEYS
+            + """
+            const p = canvas.stagePoint("lock", 5, 2.5);
+            await canvas.pointerDrag(p, p, 1);
+            const clicked = [...canvas.selectedIds()];
+            canvas.$el.focus();
+            press("a", {ctrlKey: true});
+            await pause();
+            const all = [...canvas.selectedIds()];
+            canvas.select(["lock"]);
+            const handles = canvas.tr.nodes().length;
+            const shown = canvas.nodes["lock"].getAttr("lockShown");
+            const before = canvas.nodes["lock"].x();
+            press("ArrowRight");
+            await pause();
+            return {clicked, all, handles, shown, moved: canvas.nodes["lock"].x() !== before,
+                    noPrint: Boolean(canvas.nodes["free"].getAttr("noPrint"))};
+            """
+        ],
+    )
+    assert result == {
+        "clicked": ["below"],
+        "all": ["below", "free"],
+        "handles": 0,
+        "shown": True,
+        "moved": False,
+        "noPrint": True,
+    }
