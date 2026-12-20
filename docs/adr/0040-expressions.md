@@ -137,6 +137,21 @@ Functions are added only by a later decision. There are no user-defined function
   element. Preflight lists the record and the message. Printing needs **Print anyway**, as
   for missing data (ADR-0025).
 
+### Details settled in the interpreter (#338)
+
+- `and` and `or` give an operand, as in Python: `lot or 'none'` gives `none` for a blank
+  lot. `not` gives true or false.
+- `round` rounds halves up (2.5 gives 3), as on paper, not to the even number.
+- In an f-string, a date's format spec is a `format_date` pattern: `{d:%d/%m}`. A number or
+  text uses Python's format specs (`{n:05}`, `{s:>8}`). Widths and precisions above 10,000
+  are refused.
+- A date with a time becomes `2026-12-20T08:30:00` as text; a date without one stays
+  `2026-12-20`.
+- An expression name that would start with a digit, or be a Python keyword or
+  `true`/`false`, gets `_` in front: "2nd line" is `_2nd_line`.
+- The source module is `freepine.expressions`: `compile_expression`, `evaluate`,
+  `to_text`, `truthy`, `expression_name`, `unique_names`, `name_positions` and `rename`.
+
 ## Consequences
 
 - One small interpreter (about 300 lines) and its tests. It is easy to check: everything
