@@ -10,6 +10,7 @@ from freepine.data.dataset import NO_PASSWORD, UNTRUSTED, DataSet, Value
 from freepine.data.sql_source import Result
 from freepine.document.model import (
     LabelDocument,
+    Lookup,
     Media,
     Prompt,
     SqlParameter,
@@ -271,23 +272,41 @@ async def test_late_query_cannot_replace_the_current_records(folder, printing, m
         app.set_document(None)
 
 
-async def test_query_needs_a_job_prompt(folder, printing):
-    from nicegui.testing import user_simulation
-
-    from freepine import app
+def test_query_needs_a_job_prompt(folder):
+    """A per-label prompt cannot drive the records (#335): such a label cannot be saved,
+    so Print and Operator never see one."""
     from freepine.document import container
 
     document = label()
-    document.variables[0].prompt.per_label = True
-    path = folder / "per-label.fpine"
-    container.save(container.DocumentPackage(document), path)
-    app.set_document(path)
-    try:
-        app._current_session().allow_query("items", always=False)
-        async with user_simulation(root=app.operator_root) as user:
-            await user.open("/")
-            await user.should_see('Ask "Work order" once per job')
-            (send,) = user.find(marker="print-send").elements
-            assert not send.enabled
-    finally:
-        app.set_document(None)
+    document.variables[0].prompt.per_label = True  # assignment skips validation
+    with pytest.raises(ValueError, match="asked for each label"):
+        container.save(container.DocumentPackage(document), folder / "per-label.fpine")
+
+
+def test_a_per_label_prompt_cannot_drive_the_records():
+    """#335: the records are read once for the job."""
+    from pydantic import ValidationError
+
+    from freepine.editing.commands import EditError, MakeDriving, SetVariable, checked
+
+    document = label()
+    with pytest.raises(EditError, match="asked for each label"):
+        SetVariable.build(
+            document, "wo", prompt=Prompt(input="text", per_label=True), label="Ask per label"
+        )
+    data = document.model_dump()
+    data["variables"][0]["prompt"]["per_label"] = True
+    with pytest.raises(ValidationError, match="asked for each label"):
+        LabelDocument.model_validate(data)
+    # as a lookup's parameter, a per-label field is fine; making it drive is refused
+    driving = SqlSource(id="d", name="d", driver="sqlite", path="items.db", query="SELECT 1")
+    lookup = document.sources[0].model_copy(update={"lookup": Lookup()})
+    data = document.model_dump()
+    data["variables"][0]["prompt"]["per_label"] = True
+    data["sources"] = [driving.model_dump(), lookup.model_dump()]
+    data["variables"] = [v for v in data["variables"] if v["source"] != "items"]
+    data["elements"] = []
+    mixed = LabelDocument.model_validate(data)
+    with pytest.raises(EditError, match="asked for each label"):
+        checked(mixed, MakeDriving("items"))
+    assert mixed.driving().id == "d"  # unchanged

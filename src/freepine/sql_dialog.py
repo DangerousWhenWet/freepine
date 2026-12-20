@@ -14,7 +14,7 @@ from freepine.data.csv_source import SourceUnavailable
 from freepine.data.dataset import document_dir
 from freepine.dialogs import Frame
 from freepine.document.model import ROW_LIMITS, SqlParameter, SqlSource
-from freepine.editing.commands import AddSource, EditError, SetSource
+from freepine.editing.commands import AddSource, EditError, SetSource, checked
 from freepine.session import DocumentSession
 
 PREVIEW_ROWS = 20
@@ -209,7 +209,15 @@ class SqlDialog:
         return {
             v.id: v.name
             for v in document.variables
-            if v.source != own and (lookup or (v.source is None and v.counter is None))
+            if v.source != own
+            and (
+                lookup
+                or (
+                    v.source is None
+                    and v.counter is None
+                    and not (v.prompt is not None and v.prompt.per_label)
+                )
+            )
         }
 
     def _take_field(self, name: str, field: str | None) -> None:
@@ -390,6 +398,15 @@ class SqlDialog:
             self._show_error(str(error))
             return
         session = self.session()
+        if self.original is None:
+            command = AddSource(source, f'Add "{source.name}"')
+        else:
+            command = SetSource(source, f'Change "{source.name}"')
+        try:  # refused before anything is stored
+            command = checked(session.document, command)
+        except EditError as error:
+            self._show_error(str(error))
+            return
         if self.password.value and source.driver != "sqlite":
             try:
                 credentials.store(source, self.password.value)
@@ -397,10 +414,6 @@ class SqlDialog:
                 self._show_error(str(error))
                 return
         session.trust.add(source)  # a query written in Freepine is trusted (ADR-0028)
-        if self.original is None:
-            command = AddSource(source, f'Add "{source.name}"')
-        else:
-            command = SetSource(source, f'Change "{source.name}"')
         try:
             session.history.execute(command)
         except EditError as error:

@@ -284,6 +284,12 @@ class SetVariable(Command):
         return None
 
 
+def checked(document: LabelDocument, command: Command) -> Command:
+    """The command, if it leaves the document valid as a whole. Raise EditError."""
+    _check_with(document, command)
+    return command
+
+
 def _check_with(document: LabelDocument, command: Command) -> None:
     """Refuse a command that would leave the document invalid as a whole."""
     trial = document.model_copy(deep=True)
