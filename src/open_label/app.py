@@ -22,6 +22,7 @@ from open_label.canvas import LabelCanvas
 from open_label.data import credentials, sql_source, trust
 from open_label.data.dataset import EXTRA_SOURCE, Value
 from open_label.data_panel import DataPanel
+from open_label.dialogs import Frame
 from open_label.document.model import Asset, GroupElement, Media, SqlSource
 from open_label.editing import arrange, elements
 from open_label.editing.commands import (
@@ -901,13 +902,15 @@ class LabelView:
 
     def offer_recovery(self, found: list[recovery.Leftover]) -> None:
         """Recovery copies from a session that did not exit normally: restore or discard."""
-        with ui.dialog().props("persistent") as dialog, ui.card().mark("recovery-dialog"):
-            ui.label("OpenLabel did not close normally").classes("text-lg")
+        with ui.dialog().props("persistent") as dialog:
+            frame = Frame("OpenLabel did not close normally", 640, "recovery-dialog")
+        with frame.body:
             ui.label("These documents have unsaved changes:")
             with ui.column().classes("w-full gap-1") as rows:
                 for index, leftover in enumerate(found):
                     self._recovery_row(dialog, rows, leftover, index)
-            with ui.row().classes("w-full justify-end"):
+            with frame.actions:
+                ui.space()
                 ui.button("Later", on_click=lambda: _close_dialog(dialog)).props("flat").mark(
                     "recovery-later"
                 )
@@ -935,13 +938,13 @@ class LabelView:
 
         when = leftover.time.astimezone().strftime("%d %b %Y %H:%M")
         with ui.row().classes("w-full items-center no-wrap gap-2") as row:
-            with ui.column().classes("gap-0 grow"):
-                ui.label(leftover.name).classes("font-medium")
-                where = str(leftover.original.parent) if leftover.original else "never saved"
-                ui.label(f"{when} \u00b7 {where}").classes("text-xs text-grey-7")
             ui.button("Discard", on_click=discard).props("flat color=negative").mark(
                 "recovery-discard", f"recovery-discard-{index}"
             )
+            with ui.column().classes("gap-0 flex-1 min-w-0"):
+                ui.label(leftover.name).classes("font-medium")
+                where = str(leftover.original.parent) if leftover.original else "never saved"
+                ui.label(f"{when} \u00b7 {where}").classes("text-xs text-grey-7")
             ui.button("Restore", on_click=restore).props("color=primary").mark(
                 "recovery-restore", f"recovery-restore-{index}"
             )
@@ -1232,7 +1235,7 @@ class LabelView:
 
     def build(self) -> None:
         self.client = context.client
-        ui.add_css(theme.COMPACT + theme.CONTROLS + theme.WORKSPACE)
+        ui.add_css(theme.COMPACT + theme.CONTROLS + theme.WORKSPACE + theme.DIALOGS)
         with ui.header().classes("ol-header"):
             bar = ui.row().classes("ol-top no-wrap items-center")
             with bar:

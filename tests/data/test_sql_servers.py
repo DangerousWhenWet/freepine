@@ -356,7 +356,9 @@ async def test_the_editor_tests_with_the_password_and_saves_it(fake_postgresql, 
             widget(user, "sql-password").value = "secret"
             widget(user, "sql-query").value = "SELECT pn FROM parts"
             user.find(marker="sql-test").click()
-            await user.should_see("2 rows, columns: pn")
+            await user.should_see("2 rows returned")
+            user.find(marker="sql-toggle").click()
+            assert widget(user, "sql-preview").columns[0]["label"] == "pn"
             assert fake_postgresql == ["secret"]
             user.find(marker="sql-save").click()
             await user.should_not_see(marker="sql-dialog")

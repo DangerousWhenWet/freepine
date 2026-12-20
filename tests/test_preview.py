@@ -73,3 +73,16 @@ async def test_save_pdf_of_all_records():
             ["PN-0003"],
             ["PN-0042"],
         ]
+
+
+async def test_preview_navigation_changes_pdf_but_leaves_editor_record_alone():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        user.find(marker="open-preview").click()
+        user.find(marker="preview-next").click()
+        user.find(marker="save-pdf").click()
+        pdf = pdfium.PdfDocument((await user.download.next()).content)
+        assert decoded(pdf[0]) == ["PN-0002"]
+        user.find("Close").click()
+        user.find(marker="open-preview").click()
+        await user.should_see("record 1 of 4")

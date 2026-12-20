@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from open_label.data import credentials, paths, sql_source
 from open_label.data.csv_source import SourceUnavailable
 from open_label.data.dataset import document_dir
+from open_label.dialogs import Frame
 from open_label.document.model import ROW_LIMITS, SqlParameter, SqlSource
 from open_label.editing.commands import AddSource, EditError, SetSource
 from open_label.session import DocumentSession
@@ -33,6 +34,7 @@ class SqlDialog:
         self.pick_sqlite = pick_sqlite
         self.original: SqlSource | None = None
         self.values: dict[str, str] = {}  # parameter values by name
+        self.revision = 0
         self.dialog: ui.dialog | None = None
         # The dialog lives here, not in the panel that opens it: the panel is rebuilt
         # when the source changes.
@@ -45,40 +47,59 @@ class SqlDialog:
         source = self.original
         self.values = {p.name: p.value for p in source.parameters} if source else {}
         self.close()
-        with (
-            self.anchor,
-            ui.dialog().props("persistent") as self.dialog,
-            ui.card().classes("w-[44rem] max-w-full gap-2"),
-        ):
+        with self.anchor, ui.dialog().props("persistent") as self.dialog:
             self.dialog.mark("sql-dialog")
-            ui.label("Change the SQL source" if source else "Add a SQL source").classes("text-lg")
+            frame = Frame(
+                "Change the SQL source" if source else "Add a SQL source",
+                780,
+                "sql-frame",
+                self.close,
+            )
+        with frame.body:
+            self.result = (
+                ui.column().classes("w-full gap-1").props("role=status").mark("sql-result")
+            )
+            self.error = ui.label("").classes("text-negative").props("role=alert").mark("sql-error")
+            self.error.set_visibility(False)
+            self.form = ui.column().classes("w-full gap-2")
+        with self.form:
+            ui.label("Query").classes("text-sm font-medium")
+            self.query = ui.codemirror(
+                source.query if source else "SELECT *\nFROM ",
+                language=LANGUAGES[source.driver if source else "sqlite"],
+                on_change=lambda: self._parameters.refresh(),
+            )
+            self.query.classes("w-full").style(
+                "height: clamp(96px,20vh,180px); border: 1px solid var(--ol-line);border-radius:4px"
+            ).mark("sql-query")
+            self._parameters()
             with ui.row().classes("w-full no-wrap gap-2"):
                 self.name = ui.input("Name", value=source.name if source else "Query")
-                self.name.props("dense").classes("flex-1").mark("sql-name")
+                self.name.props("outlined dense").classes("flex-1").mark("sql-name")
                 self.driver = ui.select(
                     sql_source.DRIVER_NAMES,
                     label="Database",
                     value=source.driver if source else "sqlite",
                     on_change=self._driver_changed,
                 )
-                self.driver.props("dense").classes("w-48").mark("sql-driver")
+                self.driver.props("outlined dense").classes("w-48").mark("sql-driver")
             with ui.row().classes("w-full no-wrap gap-2 items-end") as self.file_row:
                 self.path = ui.input("File", value=(source.path or "") if source else "")
-                self.path.props("dense").classes("flex-1").mark("sql-path")
+                self.path.props("outlined dense").classes("flex-1").mark("sql-path")
                 ui.button("Choose", icon="folder_open", on_click=self._choose).props(
                     "flat dense no-caps"
                 ).mark("sql-browse")
             with ui.row().classes("w-full no-wrap gap-2") as self.server_row:
                 self.host = ui.input("Server", value=(source.host or "") if source else "")
-                self.host.props("dense").classes("flex-1").mark("sql-host")
+                self.host.props("outlined dense").classes("flex-1").mark("sql-host")
                 self.port = ui.number("Port", value=source.port if source else None, format="%d")
-                self.port.props("dense").classes("w-24").mark("sql-port")
+                self.port.props("outlined dense").classes("w-24").mark("sql-port")
                 self.database = ui.input(
                     "Database", value=(source.database or "") if source else ""
                 )
-                self.database.props("dense").classes("flex-1").mark("sql-database")
+                self.database.props("outlined dense").classes("flex-1").mark("sql-database")
                 self.user = ui.input("User", value=(source.user or "") if source else "")
-                self.user.props("dense").classes("flex-1").mark("sql-user")
+                self.user.props("outlined dense").classes("flex-1").mark("sql-user")
             with ui.row().classes("w-full no-wrap gap-2") as self.secret_row:
                 saved = source is not None and credentials.get(source) is not None
                 self.password = ui.input(
@@ -86,7 +107,7 @@ class SqlDialog:
                     password=True,
                     placeholder="Saved on this computer" if saved else "",
                 )
-                self.password.props("dense").classes("flex-1").mark("sql-password")
+                self.password.props("outlined dense").classes("flex-1").mark("sql-password")
                 ui.label("Kept in the keyring of this computer, not in the file.").classes(
                     "text-xs text-grey-7 self-end flex-1"
                 )
@@ -96,45 +117,48 @@ class SqlDialog:
                     value=(source.odbc_driver or "") if source else "",
                     placeholder="ODBC Driver 18 for SQL Server",
                 )
-                self.odbc_driver.props("dense").classes("flex-1").mark("sql-odbc-driver")
+                self.odbc_driver.props("outlined dense").classes("flex-1").mark("sql-odbc-driver")
                 self.options = ui.input(
                     "Options",
                     value=(source.options or "") if source else "",
                     placeholder="Encrypt=yes;TrustServerCertificate=no",
                 )
-                self.options.props("dense").classes("flex-1").mark("sql-options")
-            ui.label("Query").classes("text-sm font-medium")
-            self.query = ui.codemirror(
-                source.query if source else "SELECT *\nFROM ",
-                language=LANGUAGES[self.driver.value],
-                on_change=lambda: self._parameters.refresh(),
-            )
-            self.query.classes("w-full").style(
-                "height: 12rem; border: 1px solid #ccc; border-radius: 4px"
-            ).mark("sql-query")
-            self._parameters()
+                self.options.props("outlined dense").classes("flex-1").mark("sql-options")
+        with frame.actions:
             self.row_limit = ui.select(
                 {n: f"At most {n:,} rows" for n in ROW_LIMITS},
                 label="Rows",
                 value=source.row_limit if source else 10000,
             )
-            self.row_limit.props("dense").classes("w-48").mark("sql-row-limit")
-            self.error = ui.label("").classes("text-sm text-red-9").mark("sql-error")
-            self.error.set_visibility(False)
-            self.result = ui.column().classes("w-full gap-1").mark("sql-result")
-            with ui.row().classes("w-full items-center"):
-                ui.button("Test", icon="play_arrow", on_click=self.test).props(
-                    "outline no-caps"
-                ).mark("sql-test")
-                ui.space()
-                ui.button("Cancel", on_click=self.close).props("flat").mark("sql-cancel")
-                ui.button("Save" if source else "Add", on_click=self.save).props(
-                    "color=primary"
-                ).mark("sql-save")
+            self.row_limit.props("dense outlined").classes("w-48").mark("sql-row-limit")
+            ui.button("Test", icon="play_arrow", on_click=self.test).props("outline no-caps").mark(
+                "sql-test"
+            )
+            ui.space()
+            ui.button("Cancel", on_click=self.close).props("flat").mark("sql-cancel")
+            ui.button("Save" if source else "Add", on_click=self.save).props("color=primary").mark(
+                "sql-save"
+            )
+        for field in (
+            self.name,
+            self.query,
+            self.driver,
+            self.path,
+            self.host,
+            self.port,
+            self.database,
+            self.user,
+            self.password,
+            self.odbc_driver,
+            self.options,
+            self.row_limit,
+        ):
+            field.on_value_change(self._invalidate)
         self._driver_changed()
         self.dialog.open()
 
     def close(self) -> None:
+        self.revision += 1
         if self.dialog is not None:
             self.dialog.close()
             self.dialog.delete()
@@ -155,7 +179,9 @@ class SqlDialog:
                     f":{name}",
                     value=self.values.get(name, ""),
                     on_change=lambda e, n=name: self.values.__setitem__(n, e.value or ""),
-                ).props("dense").classes("w-48").mark(f"sql-param-{name}")
+                ).on_value_change(self._invalidate).props("outlined dense").classes("w-48").mark(
+                    f"sql-param-{name}"
+                )
 
     def _driver_changed(self) -> None:
         driver = self.driver.value
@@ -227,46 +253,95 @@ class SqlDialog:
         self.error.text = message or ""
         self.error.set_visibility(bool(message))
 
+    def _invalidate(self) -> None:
+        self.revision += 1
+        self.result.clear()
+        self.form.set_visibility(True)
+        self._show_error(None)
+
     async def test(self) -> None:
         """Run the query and show the columns, the number of rows and the first rows.
         The label does not change."""
-        self.result.clear()
+        self._invalidate()
+        revision = self.revision
         try:
             source = self.build()
         except EditError as error:
             self._show_error(str(error))
             return
         self._show_error(None)
+        with self.result:
+            ui.label("Testing query…")
         folder = document_dir(self.session().path)
         password = self.password.value or credentials.get(source)
         try:
             result, _ = await run.io_bound(sql_source.run, source, folder, password)
         except SourceUnavailable as error:
-            self._show_error(str(error))
+            if revision == self.revision:
+                self.result.clear()
+                self._show_error(f"✕ Query failed. {error}")
             return
+        if revision != self.revision:
+            return
+        self.result.clear()
         table = result.table
         count = len(table.rows)
         with self.result:
-            rows = f"{count:,} row{'' if count == 1 else 's'}"
-            ui.label(f"{rows}, columns: {', '.join(table.columns)}").classes("text-sm").mark(
-                "sql-summary"
-            )
+            with ui.row().classes("items-center w-full"):
+                rows = f"{count:,} row{'' if count == 1 else 's'} returned"
+                ui.label(f"✓ {rows}").classes("text-positive font-medium").mark("sql-summary")
+                ui.space()
+                toggle = ui.button("Show results").props("flat dense").mark("sql-toggle")
             for warning in result.warnings:
                 ui.label(warning).classes("text-xs text-orange-10").mark("sql-warning")
-            if count:
+            with ui.column().classes("w-full gap-2") as details:
                 columns = [
                     {"name": f"c{i}", "label": c, "field": f"c{i}", "align": "left"}
                     for i, c in enumerate(table.columns)
                 ]
-                shown = [
-                    {f"c{i}": v for i, v in enumerate(row)} | {"id": n}
-                    for n, row in enumerate(table.rows[:PREVIEW_ROWS])
-                ]
-                ui.table(columns=columns, rows=shown, row_key="id").props(
-                    "dense flat bordered hide-bottom"
-                ).classes("w-full").style("max-height: 16rem").mark("sql-preview")
-                if count > PREVIEW_ROWS:
-                    ui.label(f"The first {PREVIEW_ROWS} rows.").classes("text-xs text-grey-7")
+                preview = (
+                    ui.table(columns=columns, rows=[], row_key="id", pagination=PREVIEW_ROWS)
+                    .props("dense flat bordered hide-bottom")
+                    .classes("w-full ol-results")
+                    .mark("sql-preview")
+                )
+                with ui.row().classes("w-full items-center"):
+                    prev = (
+                        ui.button("Previous", on_click=lambda: page(offset - PREVIEW_ROWS))
+                        .props("outline")
+                        .mark("sql-prev")
+                    )
+                    position = ui.label()
+                    nxt = (
+                        ui.button("Next", on_click=lambda: page(offset + PREVIEW_ROWS))
+                        .props("outline")
+                        .mark("sql-next")
+                    )
+
+        offset = 0
+
+        def page(start: int) -> None:
+            nonlocal offset
+            if start < 0 or (start and start >= count):
+                return
+            offset = start
+            end = min(count, start + PREVIEW_ROWS)
+            preview.rows = [
+                {f"c{i}": v for i, v in enumerate(row)} | {"id": n}
+                for n, row in enumerate(table.rows[start:end], start)
+            ]
+            position.text = f"{start + 1}\u2013{end} of {count}" if count else "No rows"
+            prev.set_enabled(start > 0)
+            nxt.set_enabled(end < count)
+
+        def expand() -> None:
+            details.set_visibility(not details.visible)
+            self.form.set_visibility(not details.visible)
+            toggle.text = "Hide results" if details.visible else "Show results"
+
+        details.set_visibility(False)
+        toggle.on_click(expand)
+        page(0)
 
     def save(self) -> None:
         try:

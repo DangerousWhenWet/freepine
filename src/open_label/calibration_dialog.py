@@ -9,6 +9,7 @@ from typing import Any
 
 from nicegui import run, ui
 
+from open_label.dialogs import Frame
 from open_label.document.model import Media
 from open_label.printing.calibration import (
     CalibrationLabel,
@@ -44,6 +45,33 @@ TAPE_SIDES = {"top": "Top edge", "bottom": "Bottom edge", "left": "Left end", "r
 LABEL_SIDES = {"top": "Top", "bottom": "Bottom", "left": "Left", "right": "Right"}
 
 
+def _guide() -> str:
+    """Illustrate a top scale at 24 px/mm with the first five blocks clipped."""
+    blocks = []
+    for i in range(10):
+        y = 30 + i * 6
+        top = max(56, y)
+        x = 24 + i * 22
+        color = "#155da5" if i == 5 else "#33495e"
+        blocks.append(
+            f'<rect x="{x}" y="{top}" width="15" height="{y + 29 - top}" fill="{color}"/>'
+        )
+        if i % 4 == 0:
+            blocks.append(f'<text x="{x + 7}" y="130" text-anchor="middle">{i // 4}</text>')
+    return f"""<svg id="guide" viewBox="0 0 310 169" role="img"
+ aria-label="Five clipped blocks. The first whole block is at 1.25 mm with a 1.50 mm gap.">
+ <g font-family="system-ui" font-size="12" fill="#23415d">
+ <text x="12" y="16">Tape edge</text><path d="M10 24H300V144H10Z" fill="white" stroke="#93a7bb"/>
+ {"".join(blocks)}
+ <path d="M14 56H129" stroke="#ab5b12" stroke-width="1.5" stroke-dasharray="4 2"/>
+ <text x="24" y="47" fill="#914a0a">Clipped</text>
+ <path d="M142 60V24m-4 4 4-4 4 4m-8 28 4 4 4-4" stroke="#155da5" fill="none" stroke-width="1.5"/>
+ <text x="151" y="42" fill="#155da5">Gap 1.50 mm</text>
+ <path d="M142 92v12H119" fill="none" stroke="#155da5"/>
+ <text x="18" y="108" fill="#155da5">First whole block</text>
+ <text x="12" y="161">Scale steps · 0.25 mm</text></g></svg>"""
+
+
 class CalibrationDialog:
     """Opened from the Print dialog for its printer and the document's media.
     `changed` is called after the user's values are saved or reset."""
@@ -60,12 +88,11 @@ class CalibrationDialog:
         self.starts: dict[str, ui.number] = {}
         self.gaps: dict[str, ui.number] = {}
 
-        with ui.dialog() as self.dialog, ui.card().classes("min-w-[600px]").mark("calibrate"):
-            with ui.row().classes("w-full items-center"):
-                self.heading = ui.label().classes("text-lg font-medium").mark("cal-heading")
-                ui.space()
-                ui.button(icon="close", on_click=self.dialog.close).props("flat round dense")
-            self.body = ui.column().classes("w-full gap-2")
+        with ui.dialog() as self.dialog:
+            frame = Frame("Calibrate", 790, "calibrate", self.dialog.close)
+            self.heading = frame.heading.mark("cal-heading")
+            self.body = frame.body
+            self.actions = frame.actions
 
     def open(self, queue: str, media: Media) -> None:
         self.queue, self.media = queue, media
@@ -92,6 +119,7 @@ class CalibrationDialog:
     def _build(self) -> None:
         assert self.profile is not None and self.media is not None
         self.body.clear()
+        self.actions.clear()
         self.starts, self.gaps = {}, {}
         with self.body:
             if self.label is None:
@@ -100,8 +128,45 @@ class CalibrationDialog:
                     "ready yet."
                 ).mark("cal-not-ready")
                 return
-            ui.label("Current values").classes("text-sm font-medium")
-            with ui.grid(columns=4).classes("w-full gap-x-4 gap-y-0 text-sm").mark("cal-current"):
+            with ui.element("div").classes("ol-split"):
+                with ui.column():
+                    ui.label("How to read the top scale").classes("font-medium")
+                    ui.html(_guide(), sanitize=False).classes("w-full max-w-[310px]").mark(
+                        "cal-guide"
+                    )
+                    ui.label(
+                        "Find the first whole block. One step past 1 gives a 1.25 mm scale reading."
+                    )
+                    ui.label(
+                        "Measure from the tape edge to that block with a ruler or calipers. "
+                        " The example gap is 1.50 mm."
+                    )
+                with ui.column():
+                    ui.button("Print calibration label", icon="print", on_click=self.print).props(
+                        "outline"
+                    ).mark("cal-print")
+                    ui.label(
+                        "Hold the label as shown in the editor. Enter your own readings in mm."
+                    )
+                    sides = TAPE_SIDES if self.media.kind == "tape" else LABEL_SIDES
+                    with ui.grid(columns="1fr 1fr 1fr").classes(
+                        "w-full items-center gap-x-4 gap-y-1"
+                    ):
+                        ui.label("")
+                        ui.label("Scale reading").classes("text-xs text-grey-7")
+                        ui.label("Measured gap").classes("text-xs text-grey-7")
+                        for side in ("top", "bottom", "left", "right"):
+                            ui.label(sides[side]).classes("text-sm")
+                            self.starts[side] = self._number(
+                                f"cal-start-{side}", f"{sides[side]} scale reading", 0.25
+                            )
+                            self.gaps[side] = self._number(
+                                f"cal-gap-{side}", f"{sides[side]} gap", 0.05
+                            )
+            with (
+                ui.expansion("Current values").classes("w-full").props("dense"),
+                ui.grid(columns=4).classes("w-full gap-x-4 gap-y-0 text-sm").mark("cal-current"),
+            ):
                 for name in FIELDS:
                     ui.label(FIELD_NAMES[name])
                     value = getattr(self.profile, name)
@@ -109,41 +174,23 @@ class CalibrationDialog:
                     ui.label(SOURCE_NAMES[self.profile.sources[name]]).classes("text-grey-7")
                     ui.element("div")
             ui.separator()
-            ui.label(
-                "1. Print the calibration label. It is printed with the current values."
-            ).classes("text-sm")
-            ui.button("Print calibration label", icon="print", on_click=self.print).props(
-                "outline"
-            ).mark("cal-print")
-            ui.label(
-                "2. Hold the label as it shows in the editor. On each scale, find the first "
-                "block that is not cut: the cut blocks line up along the cut. Read its number "
-                "(the numbered blocks are 1 mm apart, the others 0.25 mm). Then measure the "
-                "gap from the edge of the label to that block, with a ruler or calipers."
-            ).classes("text-sm")
-            sides = TAPE_SIDES if self.media.kind == "tape" else LABEL_SIDES
-            with ui.grid(columns=3).classes("w-full items-center gap-x-4 gap-y-1"):
-                ui.label("")
-                ui.label("Scale reading").classes("text-xs text-grey-7")
-                ui.label("Gap to that block").classes("text-xs text-grey-7")
-                for side in ("top", "bottom", "left", "right"):
-                    ui.label(sides[side]).classes("text-sm")
-                    self.starts[side] = self._number(f"cal-start-{side}")
-                    self.gaps[side] = self._number(f"cal-gap-{side}")
-            ui.separator()
             self.preview = ui.label().classes("text-sm").mark("cal-result")
             self.notes = ui.label().classes("text-sm text-orange-9").mark("cal-notes")
-            with ui.row().classes("w-full items-center"):
-                ui.button("Reset to built-in values", on_click=self.reset).props("flat").mark(
-                    "cal-reset"
-                ).set_visibility("user" in self.profile.sources.values())
-                ui.space()
-                ui.button("Cancel", on_click=self.dialog.close).props("flat")
-                self.save_button = ui.button("Save", on_click=self.save).mark("cal-save")
+        with self.actions:
+            ui.button("Reset to built-in values", on_click=self.reset).props("flat").mark(
+                "cal-reset"
+            ).set_visibility("user" in self.profile.sources.values())
+            ui.space()
+            ui.button("Cancel", on_click=self.dialog.close).props("flat")
+            self.save_button = ui.button("Save", on_click=self.save).mark("cal-save")
         self._compute()
 
-    def _number(self, marker: str) -> ui.number:
-        widget = ui.number(step=0.05, min=0, format="%.2f").props('dense suffix="mm"').mark(marker)
+    def _number(self, marker: str, caption: str, step: float) -> ui.number:
+        widget = (
+            ui.number(step=step, min=0, format="%.2f")
+            .props(f'dense outlined aria-label="{caption} in mm"')
+            .mark(marker)
+        )
         widget.on_value_change(self._compute)
         return widget
 
