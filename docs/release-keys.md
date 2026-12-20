@@ -89,6 +89,7 @@ Follow the rules in ADR-0033. If key 1 leaked, or might have:
 1. In the Gitea secrets, replace `MINISIGN_KEY` and `MINISIGN_PASSWORD` with key 2 and
    passphrase 2. Take them from a backup.
 2. Make key 3 as above, with a new passphrase, and add it to the backups.
-3. The next release removes key 1 and adds key 3, in this file and in the update check.
+3. The next release removes key 1 and adds key 3, in this file and in the update check
+   (`TRUSTED_KEYS` in `src/open_label/updates.py`).
    Its release notes say that the key changed and why.
 4. Destroy the copies of key 1.

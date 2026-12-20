@@ -134,6 +134,36 @@ def _render(out_dir: Path) -> str:
 WEB_PAGE = "<title>OpenLabel</title><script>document.title += ':' + (6 * 7)</script>"
 
 
+def _update_check() -> str:
+    """The update check can check a minisign signature (cryptography) and open the
+    system's certificate store (truststore). No network."""
+    import base64
+    import hashlib
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    from open_label import updates
+
+    keys = updates.trusted_keys()
+    private = Ed25519PrivateKey.generate()
+    raw = private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    key_id = b"selftest"
+    key = updates.public_key(base64.b64encode(b"Ed" + key_id + raw).decode())
+    data, comment = b"self-test", "OpenLabel 0 self-test"
+    value = private.sign(hashlib.blake2b(data, digest_size=64).digest())
+    signature = (
+        "untrusted comment: self-test\n"
+        + base64.b64encode(b"ED" + key_id + value).decode()
+        + f"\ntrusted comment: {comment}\n"
+        + base64.b64encode(private.sign(value + comment.encode())).decode()
+    )
+    if updates.verify_signature(data, signature, [key]) != comment:
+        raise RuntimeError("the signature check returned the wrong comment")
+    updates.tls_context()
+    return f"{len(keys)} trusted keys"
+
+
 def _web_engine() -> str:
     """Load a page in the web engine of the desktop window, without showing it, and read
     a value that JavaScript set."""
@@ -213,6 +243,7 @@ def run(out: TextIO, out_dir: Path | None = None) -> int:
             ("data files", _data_files),
             ("fonts", _fonts),
             ("render", lambda: _render(target)),
+            ("update check", _update_check),
             ("web engine", _web_engine),
         ]
         failed = 0
