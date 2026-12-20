@@ -190,9 +190,12 @@ If a job fails, open it on the Actions tab. Each step has its own log.
 | `ci.yml`, job `test` (required) | Each push to `main` and each pull request | ruff, ruff format, pytest with Postgres and MariaDB, and the driver test: CUPS and the ptouch driver print to a file |
 | `ci.yml`, job `package` | The same | The PyInstaller folder, its self-test, and the AppImage on Debian 12. The AppImage is kept as an artifact for 3 days |
 | `ci.yml`, job `appimage` | After `package` | The AppImage's self-test on Ubuntu 24.04 and Debian 13 |
-| `ci.yml`, job `windows` | Each push to `main` and each pull request | pytest, the PyInstaller folder and its self-test, the installer and the portable zip on the Windows runner. Then it installs the installer for the runner user, runs the self-test of the installed program, and uninstalls it. The installer and the zip are kept for 3 days |
+| `ci.yml`, job `windows` | Each push to `main` and each pull request | pytest, the PyInstaller folder and its self-test, the installer and the portable zip on the Windows runner. Then it installs the installer for the runner user, runs the self-test of the installed program, and uninstalls it. The installer and the zip are kept for 3 days. CI installers use fast compression; release installers the maximum. The venv is kept between runs while the pins stay the same (`packaging/ci_venv.py`) |
 | `release.yml` | A tag `vX.Y.Z` | The AppImage, wheel and sdist on the Linux runner, the installer and the zip on the Windows VM, `SHA256SUMS` signed with minisign, and a draft release on Gitea ([`release.md`](release.md)) |
 | `publish.yml` (later) | A Gitea release is published | Copies the release to GitHub |
+
+A new push to a branch or PR cancels the run of `ci.yml` that is still running for it.
+On `main`, only the newest commit of a quick series of merges gets the package jobs.
 
 ## Part 3: the GitHub mirror
 
@@ -231,7 +234,7 @@ have the same options under other names.
 
 - **System:** machine `q35`, BIOS `OVMF (UEFI)`, an EFI disk, and **Add TPM** (v2.0).
   Windows 11 needs the TPM and Secure Boot.
-- **Hardware:** 2 cores, 4 to 6 GB of memory, a 64 GB disk on VirtIO SCSI, and a
+- **Hardware:** 4 cores (2 work, but pytest then has only 2 workers), 4 to 6 GB of memory, a 64 GB disk on VirtIO SCSI, and a
   VirtIO network card.
 - A second CD drive with the `virtio-win` driver ISO. Windows setup needs it to see
   the disk: choose **Load driver** and the `vioscsi` folder.
@@ -302,6 +305,42 @@ Use Task Scheduler: **Create Task**, run as `runner`, trigger **At log on** of
 `C:\act-runner`. Clear **Stop the task if it runs longer than**.
 
 Restart the VM. The runner shows as **Idle** in **Settings → Actions → Runners**.
+
+### 6. Defender exclusions
+
+Microsoft Defender scans each file that is written or opened. A Windows job writes and
+reads thousands of files: pip unpacks packages, PyInstaller collects the program's files,
+Inno Setup compresses them, and the installer test copies them again. Exclude the
+folders that only the builds use. Keep real-time protection on for the rest of the VM.
+
+| Folder | What is in it |
+| --- | --- |
+| `C:\Users\runner\.cache\act` | The job folders: checkout, `build`, `dist`, the test installation |
+| `C:\Users\runner\AppData\Local\open-label-ci` | The venvs that the `windows` job reuses (`packaging/ci_venv.py`) |
+| `C:\Users\runner\AppData\Local\pip\Cache` | pip's download cache |
+| `C:\Program Files\Python313` | Python and its standard library |
+
+As an administrator (the `runner` user is a standard user), in PowerShell:
+
+```powershell
+Add-MpPreference -ExclusionPath `
+  "C:\Users\runner\.cache\act", `
+  "C:\Users\runner\AppData\Local\open-label-ci", `
+  "C:\Users\runner\AppData\Local\pip\Cache", `
+  "C:\Program Files\Python313"
+Get-MpPreference | Select-Object -ExpandProperty ExclusionPath
+```
+
+A folder does not have to exist yet. The same list is in **Windows Security → Virus &
+threat protection → Manage settings → Exclusions**. No restart is needed.
+
+What this costs: Defender does not scan files in these folders. The jobs check what
+they download into them: pip installs the pinned packages only with the hashes in the
+lock file (`--require-hashes`), and `installer.py` checks the Microsoft signature of the
+WebView2 bootstrapper. The test tools (the `dev` extra) come from PyPI without hashes, as
+before. Do not exclude whole drives, the user profile or `Downloads`.
+
+Compare the step times of a `windows` job before and after the change.
 
 ## Part 5: the Certum card (later)
 

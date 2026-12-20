@@ -325,6 +325,7 @@ or later:
 ```bat
 .venv\Scripts\python packaging\installer.py
 .venv\Scripts\python packaging\installer.py --test
+.venv\Scripts\python packaging\installer.py --fast  # quicker, larger: CI uses it
 ```
 
 The first command makes `dist\OpenLabel-<version>-setup.exe` and the portable
