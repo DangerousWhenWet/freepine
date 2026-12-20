@@ -82,7 +82,13 @@ async def test_missing_data_file_shows_provisional_values(tmp_path):
         user.find(marker="warnings").click()
         await user.should_see("parts.csv was not found")
         await user.should_see("no records")
+        user.find(marker="warning-data").click()
+        await user.should_see(marker="source-0-refresh")
         assert glyph_count(canvas_of(user)) > 0  # "Part Number: PN-0001" from provisional values
+        shutil.copy(EXAMPLE.with_name("parts.csv"), tmp_path / "parts.csv")
+        user.find(marker="source-0-refresh").click()
+        await user.should_see("1 / 4")
+        await user.should_not_see("Provisional values")
 
 
 async def test_unreadable_document_opens_an_empty_label(tmp_path):

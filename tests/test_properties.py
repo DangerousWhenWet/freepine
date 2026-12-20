@@ -258,3 +258,35 @@ async def test_contextual_controls_share_history_with_properties():
         select(user, "part-number-text", "part-number-qr")
         await user.should_not_see(marker="quick-code")
         await user.should_see("2 selected")
+
+
+async def test_box_overflow_follows_layout_and_undo():
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        select(user, "part-number-text")
+        await user.should_not_see(marker="text-overflow")
+        widget(user, "prop-height").value = 1
+        await user.should_see(marker="text-overflow")
+        await user.should_see("Text overflow")
+        user.find(marker="warnings").click()
+        await user.should_see("part-number-text: text extends")
+        history().undo()
+        await user.should_not_see(marker="text-overflow")
+        widget(user, "prop-wrap").value = False
+        widget(user, "prop-width").value = 5
+        await user.should_see(marker="text-overflow")
+        widget(user, "prop-width").value = 50
+        await user.should_not_see(marker="text-overflow")
+
+
+async def test_wrapped_text_warns_without_resizing():
+    app.set_document(None)
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        user.find(marker="add-text").click()
+        widget(user, "run-0-value").value = "M3 x 8 socket head cap screws - stainless steel"
+        await user.should_see(marker="text-overflow")
+        element = document().elements[0]
+        assert (element.width, element.height) == (30, 6)
+        widget(user, "run-0-value").value = "M3"
+        await user.should_not_see(marker="text-overflow")
