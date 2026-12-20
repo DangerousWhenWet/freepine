@@ -92,7 +92,17 @@ The examples, built by `examples/build_examples.py`:
 - `part-label-24mm.olabel`: the same label on 24 mm tape, inside the printable band of the
   PT-D600 on Linux. Use it for test prints.
 
-Both modes listen on 127.0.0.1 only.
+Both modes listen on 127.0.0.1 only, and only the window of this launch can use the
+server (#229):
+
+- Each launch makes a random token. The window opens `/?token=…`; the server sets a cookie
+  and removes the token from the address. Requests without the cookie get 403.
+- The Host header must be the server's own loopback address and port, and Socket.IO accepts
+  only the app's own origin. This stops web pages that use DNS rebinding.
+- Browser mode prints the address with the token, for example
+  `OpenLabel is at http://127.0.0.1:8080/?token=…`, and opens it. With `--no-show`, open the
+  printed address. `http://127.0.0.1:8080/` alone gets 403.
+- Tests set `OPEN_LABEL_UI_TOKEN` to a fixed token.
 
 The desktop window uses pywebview:
 
@@ -213,7 +223,7 @@ To fix lint and format problems automatically:
 | `src/open_label/text/` | Fonts (Skia) and text layout (HarfBuzz, UAX #14), in mm |
 | `src/open_label/barcode/` | Barcode encoding (zint) and module snapping to printer dots |
 | `src/open_label/render/` | The vector scene, shape geometry, images, canvas data, PDF and PNG output (Skia) |
-| `src/open_label/printing/` | Printer profiles (printable area, offsets, built-in profiles in `builtin_profiles.json`), driver reports, printer pages and the placement of labels in the slots of sheets and rolls (`compose.py`) and print jobs through CUPS (`jobs.py`) |
+| `src/open_label/printing/` | Printer profiles (printable area, offsets, built-in profiles in `builtin_profiles.json`), driver reports, printer pages and the placement of labels in the slots of sheets and rolls (`compose.py`) print jobs through CUPS (`jobs.py`), and the print job planner (`planner.py`): records, copies, counter numbers, job time, checks and submission, without NiceGUI (ADR-0039) |
 | `src/open_label/files.py` | Open and save: native dialogs, or upload and download in a browser |
 | `src/open_label/recovery.py` | Crash recovery copies in the app data folder |
 | `src/open_label/window_guard.py` | Runs in the desktop window process. Cancels a window close while there are unsaved changes, so the app can ask first. Closes the window when the app process ends |
@@ -222,7 +232,7 @@ To fix lint and format problems automatically:
 | `src/open_label/media/library.py` | Media library: built-in media (`builtin_media.json`) and the user's media (`media-library.json` in the app data folder) |
 | `src/open_label/media_dialog.py` | New label dialog (choose the media) and the name dialog for saving media to the library |
 | `src/open_label/calibration_dialog.py` | Calibrate dialog: print the calibration label (`printing/calibration.py`), enter its readings, save or reset your printer values |
-| `src/open_label/print_dialog.py` | Print dialog: printer, records, copies, start slot on sheets, preview (the first page for sheets) with the zones that do not print, the pre-print check (`printing/check.py`) |
+| `src/open_label/print_dialog.py` | Print dialog, a view on the planner: printer, records, copies, start slot on sheets, preview (the first page for sheets) with the zones that do not print, the pre-print check (`printing/check.py`) |
 | `src/open_label/canvas/` | The Konva canvas element; vendored Konva in `vendor/` |
 | `examples/` | Example documents. `build_examples.py` writes them again. |
 | `tests/` | pytest tests |

@@ -6,7 +6,7 @@ import pytest
 from nicegui.testing import User, user_simulation
 from pydantic import ValidationError
 
-from open_label import app, print_dialog
+from open_label import app
 from open_label.data.dataset import DataSet
 from open_label.document import container
 from open_label.document.container import DocumentPackage
@@ -21,6 +21,7 @@ from open_label.document.model import (
     Variable,
     VariableRun,
 )
+from open_label.printing import planner
 
 MOMENT = datetime(2026, 12, 18, 9, 5, 30)
 
@@ -99,7 +100,7 @@ async def test_every_label_of_a_job_gets_the_same_time(printing, saved, monkeypa
         user.find(marker="label-canvas").trigger("shortcut", {"action": "print"})
         await user.should_see(marker="print")
         widget(user, "print-numbers").value = 3
-        monkeypatch.setattr(print_dialog, "datetime", Clock)
+        monkeypatch.setattr(planner, "datetime", Clock)
         Clock.calls = 0
         user.find(marker="print-send").click()
         await user.should_see("Sent 3 labels to PT-D600")

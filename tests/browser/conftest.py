@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -13,6 +14,7 @@ import pytest
 
 ROOT = Path(__file__).parent.parent.parent
 DRIVER = Path(__file__).parent / "driver.py"
+TOKEN = "browser-tests"
 
 
 # Ports for the app servers. Each pytest-xdist worker has its own range, below the
@@ -71,15 +73,17 @@ def serve():
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            env=_clean_env(),
+            env={**_clean_env(), "OPEN_LABEL_UI_TOKEN": TOKEN},
         )
         servers.append(server)
-        url = f"http://127.0.0.1:{port}/"
+        url = f"http://127.0.0.1:{port}/?token={TOKEN}"  # the window's address (#229)
         for _ in range(100):
             if server.poll() is not None:
                 return None
             try:
-                urllib.request.urlopen(url, timeout=1)
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1)
+            except urllib.error.HTTPError:
+                pass  # 403 without the cookie: the server answers
             except OSError:
                 time.sleep(0.1)
                 continue
