@@ -368,7 +368,38 @@ async def test_standalone_operator_has_no_editor(printing):
         user.find(marker="print-send").click()
         await user.should_see("Sent 1 label to Office")
         widget(user, "print-view").value = "history"
-        await user.should_see("part-label · 1 label")
+        await user.should_see("Printed")
+        await user.should_see("record 1")
+        await user.should_see(marker="history-reprint")
+
+
+async def test_reopen_and_confirm_reprint(printing):
+    doc = prompt_example(printing)
+    async with user_simulation(root=app.operator_root) as user:
+        await user.open("/")
+        await user.should_see(marker="live-1-input")
+        widget(user, "live-1-input").value = "Stored"
+        user.find(marker="print-send").click()
+        await user.should_see("Sent 1 label to Office")
+    next(v for v in doc.variables if v.id == "part-number").prompt.caption = "New caption"
+    async with user_simulation(root=app.operator_root) as user:
+        await user.open("/")
+        await user.should_see(marker="live-1-input")
+        widget(user, "live-1-input").value = "Draft"
+        widget(user, "print-view").value = "history"
+        user.find(marker="history-reprint").click()
+        await user.should_see("The label changed since this job.")
+        await user.should_see("Send 1 label to Office?")
+        user.find(marker="cancel-reprint").click()
+        await user.should_not_see(marker="confirm-reprint")
+        assert len(printing.jobs) == 1
+        user.find(marker="history-reprint").click()
+        await user.should_see(marker="confirm-reprint")
+        user.find(marker="confirm-reprint").click()
+        await user.should_see("Sent 1 label to Office")
+        assert "Stored" in printing.jobs[-1]["scenes"][0].find("part-number-text").text.text
+        widget(user, "print-view").value = "job"
+        assert widget(user, "live-1-input").value == "Draft"
 
 
 async def test_two_prompt_levels_and_checked_rows(printing):

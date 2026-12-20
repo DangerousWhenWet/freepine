@@ -59,7 +59,9 @@ accepts warnings and skips invalid records.
 Choose **File → Operator** for the print-only view. You can also start it
 directly with `open-label run FILE.olabel`. Operator mode simplifies the
 interface. It does not restrict access to the editor. The History tab shows
-jobs sent in this session. **Test print** sends a real label to the printer.
+jobs saved for this label. Choose **Reprint** to review the destination printer
+and send the saved values and numbers with the current design. The confirmation
+warns you if the design changed. **Test print** sends a real label to the printer.
 
 ## Documentation
 
