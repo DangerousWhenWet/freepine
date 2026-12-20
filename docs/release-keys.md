@@ -9,7 +9,8 @@ rotation rules are in [ADR-0033](adr/0033-release-signing-keys.md).
 
 | Key | Role | Public key |
 | --- | --- | --- |
-| — | — | No keys yet. The first release adds them. |
+| 1 (ID `5A89DC2C502A6657`) | Signs releases | `RWRXZipQLNyJWhhLQSeU/wuTtauiRJCuGF3LTKn25pfyBroY9JCEnH1a` |
+| 2 (ID `595EFC1750EE5952`) | Standby | `RWRSWe5QF/xeWY1x7BkeB7P4YrHG4UOO2BTBPTf3uWBs7JMfxdAIUAfe` |
 
 The update check in OpenLabel has the same keys built in. A release is valid when one of
 the keys in this table signed it.
