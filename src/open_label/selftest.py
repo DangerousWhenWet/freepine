@@ -161,7 +161,15 @@ def _update_check() -> str:
     if updates.verify_signature(data, signature, [key]) != comment:
         raise RuntimeError("the signature check returned the wrong comment")
     updates.tls_context()
-    return f"{len(keys)} trusted keys"
+    detail = f"{len(keys)} trusted keys"
+    if sys.platform == "win32":  # WinVerifyTrust works. Only release builds are signed.
+        from open_label import update_install
+
+        result = update_install.win_verify_trust(Path(sys.executable))
+        detail += ", own Authenticode signature " + (
+            "valid" if result == 0 else update_install.TRUST_ERRORS.get(result, f"0x{result:08X}")
+        )
+    return detail
 
 
 def _web_engine() -> str:

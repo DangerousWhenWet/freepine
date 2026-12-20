@@ -67,6 +67,8 @@ Root: HKA; Subkey: "Software\Classes\Applications\OpenLabel.exe\SupportedTypes";
 [Run]
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Installing the Microsoft Edge WebView2 runtime..."; Check: NeedsWebView2; AfterInstall: CheckWebView2; Flags: waituntilterminated
 Filename: "{app}\OpenLabel.exe"; Description: "{cm:LaunchProgram,OpenLabel}"; Flags: nowait postinstall skipifsilent
+; After an update from the app (/relaunch=1, src/open_label/update_install.py).
+Filename: "{app}\OpenLabel.exe"; Flags: nowait runasoriginaluser; Check: RelaunchRequested
 
 [Code]
 const
@@ -85,6 +87,12 @@ function NeedsWebView2: Boolean;
 begin
   Result := not (HasWebView2(HKLM32, 'SOFTWARE\' + WebView2Client)
     or HasWebView2(HKCU, 'Software\' + WebView2Client));
+end;
+
+{ The app started this installer to update itself: start it again at the end. }
+function RelaunchRequested: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
 end;
 
 { After the bootstrapper ran. }
