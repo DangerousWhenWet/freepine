@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import uuid
 from collections.abc import Iterator
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -40,6 +41,16 @@ ASSET_TYPES: dict[str, str] = {
     "font/ttf": "ttf",
     "font/otf": "otf",
 }
+
+
+Uuid = Annotated[
+    str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+]
+
+
+def new_document_id() -> str:
+    """A random UUID for a new label (ADR-0036)."""
+    return str(uuid.uuid4())
 
 
 def new_id() -> str:
@@ -622,6 +633,9 @@ class LabelDocument(Model):
 
     format: Literal["open-label"] = FORMAT
     format_version: Literal[1] = FORMAT_VERSION
+    # Made when the label is created; never changes, also not on Save (ADR-0036). A file
+    # without one gets one when it is opened, and keeps it from the next save.
+    document_id: Uuid = Field(default_factory=new_document_id)
     media: Media
     sources: list[Source] = Field(default_factory=list)
     variables: list[Variable] = Field(default_factory=list)
