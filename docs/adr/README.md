@@ -48,3 +48,5 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0035](0035-tool-rail.md) | Tool rail workspace | Accepted |
 | [0036](0036-label-state-file.md) | A state file next to each label for counters and print history | Accepted |
 | [0037](0037-driving-and-lookup-sources.md) | One driving source and lookup sources | Accepted |
+| [0038](0038-table-element.md) | Table element | Proposed |
+| [0039](0039-print-job-model.md) | Print jobs: record selection, quantity per record and operator mode | Proposed |
