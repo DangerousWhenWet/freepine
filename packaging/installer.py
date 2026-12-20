@@ -3,6 +3,7 @@
 Usage, on Windows, after packaging/build.py:
   python packaging/installer.py          make dist/OpenLabel-<version>-setup.exe and
                                           dist/OpenLabel-<version>-windows-x64.zip
+  python packaging/installer.py --fast   the same with fast compression (CI builds)
   python packaging/installer.py --test   install the installer silently for the current
                                           user, self-test the installed program, uninstall
 
@@ -92,7 +93,7 @@ def webview2_setup() -> Path:
     return WEBVIEW2_SETUP
 
 
-def build() -> None:
+def build(fast: bool = False) -> None:
     version = package_version()
     if not (APP_DIR / "OpenLabel.exe").exists():
         raise SystemExit(f"{APP_DIR} is missing: run packaging/build.py first.")
@@ -115,6 +116,7 @@ def build() -> None:
             f"/DIconFile={icon}",
             f"/DWebView2Setup={webview2_setup()}",
             f"/DOutputDir={DIST}",
+            *(["/DFast"] if fast else []),
             *sign_options,
             str(HERE / "open-label.iss"),
         ],
@@ -190,6 +192,6 @@ def test() -> int:
 if __name__ == "__main__":
     if sys.argv[1:] == ["--test"]:
         sys.exit(test())
-    if sys.argv[1:]:
+    if sys.argv[1:] not in ([], ["--fast"]):
         sys.exit(__doc__)
-    build()
+    build(fast=sys.argv[1:] == ["--fast"])

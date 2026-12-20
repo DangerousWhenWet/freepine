@@ -30,7 +30,12 @@ SetupIconFile={#IconFile}
 UninstallDisplayIcon={app}\OpenLabel.exe
 UninstallDisplayName=OpenLabel
 ChangesAssociations=yes
+#ifdef Fast
+; installer.py --fast, for CI builds: quicker to make, larger.
+Compression=lzma2/fast
+#else
 Compression=lzma2
+#endif
 SolidCompression=yes
 OutputDir={#OutputDir}
 OutputBaseFilename=OpenLabel-{#AppVersion}-setup
