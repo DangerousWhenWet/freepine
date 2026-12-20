@@ -115,6 +115,21 @@ class FakePrinting:
 
 
 @pytest.fixture(autouse=True)
+def patient_should_see(monkeypatch):
+    """`User.should_see` waits 2 s, not 0.3 s. A print writes the label state file
+    before and after it is sent, and the Windows runner can need longer (#315). A check
+    that passes returns at once."""
+    from nicegui.testing import User
+
+    original = User.should_see
+
+    async def should_see(self, *args, retries: int = 20, **kwargs):
+        await original(self, *args, retries=retries, **kwargs)
+
+    monkeypatch.setattr(User, "should_see", should_see)
+
+
+@pytest.fixture(autouse=True)
 def quick_state_files(monkeypatch):
     """Label state files are not flushed to the disk in tests: it is slow on Windows."""
     monkeypatch.setattr("open_label.printing.state.DURABLE", False)
