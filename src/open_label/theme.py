@@ -33,7 +33,7 @@ CONTROLS = """
     gap: var(--ol-gap);
     --q-primary: var(--ol-accent);
 }
-.ol-form-card, .ol-form-row, .ol-form-sample {
+.ol-form-card, .ol-form-row {
     width: 100%;
     padding: var(--ol-gap) var(--ol-inset);
     border: 1px solid var(--ol-line);
@@ -45,14 +45,48 @@ CONTROLS = """
     gap: var(--ol-inset);
 }
 .ol-form-card > .q-field { width: 100%; }
-.ol-form-card .q-field__control, .ol-form-sample { background: var(--ol-paper); }
+.ol-form-card .q-field__control { background: var(--ol-paper); }
 .ol-form-row { font-size: var(--ol-font); line-height: var(--ol-leading); }
 .ol-form-row[aria-pressed=true] {
     border-color: var(--ol-accent);
     background: var(--ol-subtle);
     color: var(--ol-accent);
 }
-.ol-form-sample { color: var(--ol-muted); }
+.ol-preview-pane {
+    width: min(330px, 100%);
+    height: 100%;
+    flex: none;
+    padding: 10px;
+    border-left: 1px solid var(--ol-line);
+    overflow-wrap: anywhere;
+}
+.ol-preview-body { flex: 1; min-height: 0; overflow-y: auto; gap: var(--ol-gap); }
+.ol-input-row {
+    flex: none;
+    width: 100%;
+    gap: var(--ol-gap);
+    font-size: var(--ol-font);
+    padding: var(--ol-inset);
+    border: 1px solid transparent;
+    border-radius: var(--ol-radius);
+}
+.ol-input-row.ol-current {
+    border-color: var(--ol-accent);
+    background: var(--ol-subtle);
+}
+.ol-input-row .q-field__control { background: var(--ol-paper); }
+.ol-input-row .q-field--focused { outline: 2px solid var(--ol-focus); }
+.ol-input-row [role=status]:empty { display:none; }
+.ol-inspector button[aria-expanded=true] { background: var(--ol-subtle); }
+@media (max-width: 1050px) {
+    .ol-preview-pane {
+        position: absolute;
+        right: 0;
+        top: 0;
+        z-index: 2;
+        box-shadow: -3px 0 12px #0002;
+    }
+}
 .ol-inspector .ol-heading {
     font-size: var(--ol-heading);
     font-weight: 500;
@@ -210,6 +244,7 @@ WORKSPACE = """
     overflow-x: auto;
 }
 .ol-area {
+    position: relative;
     height: calc(100vh - var(--ol-top-height) - var(--ol-tools-height) - var(--ol-foot-height));
     background: var(--ol-worktop);
 }

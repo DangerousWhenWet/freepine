@@ -106,6 +106,7 @@ async def test_form_order_preview_and_undo(part_label):
         await open_data(user)
         widget(user, "data-view").value = "form"
         user.find(marker="add-prompt").click()
+        user.find(marker="show-form-preview").click()
         first = doc.prompted()[0]
         widget(user, "prompt-name").value = "Attendee"
         widget(user, "prompt-caption").value = "Your name"
@@ -175,3 +176,55 @@ async def test_per_label_refused_for_quantity_field(part_label):
         assert not field.prompt.per_label
         assert widget(user, "prompt-frequency").value is False
         assert doc.print.quantity_field == field.id
+
+
+async def test_preview_is_temporary_and_uses_model_defaults(part_label):
+    doc = part_label.document
+    async with user_simulation(root=app.root) as user:
+        await open_data(user)
+        widget(user, "data-view").value = "form"
+        user.find(marker="add-prompt").click()
+        widget(user, "prompt-input").value = "number"
+        widget(user, "prompt-min").value = "3"
+        widget(user, "prompt-default").value = "12"
+        before = doc.model_dump()
+        user.find(marker="show-form-preview").click()
+        assert widget(user, "preview-1-input").value == "12"
+        widget(user, "preview-1-input").value = "1"
+        assert "3" in widget(user, "preview-1-error").text
+        widget(user, "preview-1-input").value = "4"
+        assert not widget(user, "preview-1-error").text
+        assert doc.model_dump() == before
+        widget(user, "prompt-caption").value = "Count"
+        assert widget(user, "preview-1-input").value == "4"
+        user.find(marker="reset-preview").click()
+        assert widget(user, "preview-1-input").value == "12"
+        user.find(marker="close-preview").click()
+        assert widget(user, "show-form-preview").props["aria-expanded"] == "false"
+        user.find(marker="show-form-preview").click()
+        widget(user, "data-view").value = "data"
+        await user.should_not_see(marker="form-preview")
+
+
+async def test_preview_group_order_and_moving_across_groups(part_label):
+    async with user_simulation(root=app.root) as user:
+        await open_data(user)
+        widget(user, "data-view").value = "form"
+        for label, group in [("First", "Names"), ("Age", ""), ("Last", "Names")]:
+            user.find(marker="add-prompt").click()
+            widget(user, "prompt-caption").value = label
+            widget(user, "prompt-group").value = group
+        user.find(marker="show-form-preview").click()
+        assert widget(user, "preview-2-caption").text == "2 · Last *"
+        assert widget(user, "prompt-2-caption").text == "2 · Last *"
+        user.find("Later").click()
+        assert widget(user, "preview-1-caption").text == "1 · Age *"
+        user.find(marker="undo").click()
+        assert widget(user, "preview-1-caption").text == "1 · First *"
+        widget(user, "prompt-input").value = "checkbox"
+        widget(user, "preview-2-input").value = True
+        widget(user, "prompt-input").value = "choice"
+        widget(user, "preview-2-input").value = "Option 1"
+        widget(user, "prompt-input").value = "date"
+        widget(user, "preview-2-input").value = "invalid"
+        assert "date" in widget(user, "preview-2-error").text
