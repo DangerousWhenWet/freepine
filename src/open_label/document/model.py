@@ -10,8 +10,11 @@ The model holds no canvas objects, OS handles or live connections.
 
 from __future__ import annotations
 
+import re
 import secrets
 from collections.abc import Iterator
+from datetime import date
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -152,8 +155,113 @@ class DateFormat(Model):
 ValueFormat = Annotated[TextFormat | NumberFormat | DateFormat, Field(discriminator="kind")]
 
 
+class Expression(Model):
+    """An expression (ADR-0040): its text and the field IDs of the names that it uses. The
+    IDs decide: a name that no longer matches its ID is rewritten, not followed."""
+
+    text: Annotated[str, Field(max_length=2000)]
+    refs: dict[str, Id] = Field(default_factory=dict)
+
+
+class Choice(Model):
+    """One value of a `choice` input, with an optional caption."""
+
+    value: str
+    caption: str = ""
+
+
+INPUTS = ("text", "number", "date", "choice", "checkbox")
+MAX_TEXT_INPUT = 1000
+
+
+def _limit(kind: str, text: str) -> Decimal | date:
+    if kind == "number":
+        try:
+            number = Decimal(text)
+        except InvalidOperation:
+            number = Decimal("NaN")
+        if not number.is_finite():
+            raise ValueError(f"{text!r} is not a number")
+        return number
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise ValueError(f"{text!r} is not a date like 2026-12-20") from None
+
+
+class Prompt(Model):
+    """A value entered when the label prints (ADR-0041). Keys that do not apply to the
+    input type stay unset."""
+
+    input: Literal["text", "number", "date", "choice", "checkbox"]
+    caption: str = ""  # empty: the field name
+    help: str = ""
+    group: str = ""
+    required: bool = True
+    min: str | None = None  # number or ISO date, for number and date
+    max: str | None = None
+    decimals: Annotated[int, Field(ge=0, le=10)] | None = None  # number
+    max_length: Annotated[int, Field(ge=1, le=MAX_TEXT_INPUT)] | None = None  # text; 200
+    pattern: Annotated[str, Field(min_length=1, max_length=200)] | None = None  # text
+    choices: list[Choice] = Field(default_factory=list)  # choice
+    on_value: str | None = None  # checkbox; "true"
+    off_value: str | None = None  # checkbox; "false"
+    default: Expression | None = None
+    remember: bool = False  # the last value entered on this computer is the default
+    per_label: bool = False  # asked before each label, not once for the job
+
+    @property
+    def length_limit(self) -> int:
+        return self.max_length if self.max_length is not None else 200
+
+    @property
+    def checked_value(self) -> str:
+        return self.on_value if self.on_value is not None else "true"
+
+    @property
+    def unchecked_value(self) -> str:
+        return self.off_value if self.off_value is not None else "false"
+
+    @model_validator(mode="after")
+    def _keys_fit_the_input(self) -> Prompt:
+        kind = self.input
+        allowed = {
+            "min": kind in ("number", "date"),
+            "max": kind in ("number", "date"),
+            "decimals": kind == "number",
+            "max_length": kind == "text",
+            "pattern": kind == "text",
+            "on_value": kind == "checkbox",
+            "off_value": kind == "checkbox",
+        }
+        for key, ok in allowed.items():
+            if not ok and getattr(self, key) is not None:
+                raise ValueError(f"a {kind} input has no {key}")
+        if self.choices and kind != "choice":
+            raise ValueError(f"a {kind} input has no choices")
+        if kind == "choice":
+            values = [c.value for c in self.choices]
+            if not values:
+                raise ValueError("a choice input needs at least one choice")
+            if len(set(values)) != len(values):
+                raise ValueError("the values of a choice input must differ")
+        low = None if self.min is None else _limit(kind, self.min)
+        high = None if self.max is None else _limit(kind, self.max)
+        if low is not None and high is not None and low > high:
+            raise ValueError("min is larger than max")
+        if self.pattern is not None:
+            try:
+                re.compile(self.pattern)
+            except re.error as error:
+                raise ValueError(f"the pattern is not a regular expression: {error}") from None
+        if kind == "checkbox" and self.checked_value == self.unchecked_value:
+            raise ValueError("the checked and unchecked values must differ")
+        return self
+
+
 class Variable(Model):
-    """A named value: bound to a source column, a counter, or a fixed value."""
+    """A named value: bound to a source column, a counter, a print date or time, a prompt,
+    or a fixed value."""
 
     id: Id = Field(default_factory=new_id)
     name: Annotated[str, Field(min_length=1)]
@@ -163,9 +271,14 @@ class Variable(Model):
     counter: Counter | None = None
     format: ValueFormat | None = None  # not for counters: they have `digits`
     clock: Literal["date", "time"] | None = None  # the time the job is made (ADR-0027)
+    prompt: Prompt | None = None  # entered when the label prints (ADR-0041)
 
     @model_validator(mode="after")
     def _column_needs_source(self) -> Variable:
+        if self.prompt is not None and (
+            self.source is not None or self.counter is not None or self.clock is not None
+        ):
+            raise ValueError("a prompted field has no source, counter or print date or time")
         if (self.source is None) != (self.column is None):
             raise ValueError("source and column must be set together")
         if self.counter is not None and self.source is not None:
@@ -472,6 +585,38 @@ class Guides(Model):
     horizontal: list[Mm] = Field(default_factory=list)  # y positions
 
 
+# ---------------------------------------------------------------- printing
+
+
+class Condition(Model):
+    """A filter condition on a field's value as text, after its format, without letter
+    case (ADR-0039)."""
+
+    field: Id
+    op: Literal["equals", "not_equals", "contains", "empty", "not_empty"]
+    value: str = ""
+
+    @model_validator(mode="after")
+    def _value_fits_op(self) -> Condition:
+        if self.op in ("empty", "not_empty") and self.value:
+            raise ValueError(f"the condition {self.op!r} has no value")
+        return self
+
+
+class PrintSettings(Model):
+    """How the label prints (ADR-0039, ADR-0041). Ranges and checked rows are never
+    stored: they belong to one job."""
+
+    quantity_field: Id | None = None  # each record prints this field's value of copies
+    filter: list[Condition] = Field(default_factory=list)  # the default filter of a job
+    # The form order. A listed field that is not prompted is skipped and keeps its place.
+    form: list[Id] = Field(default_factory=list)
+    print_when_complete: bool = False  # Enter in the last valid input prints
+
+    def empty(self) -> bool:
+        return self == PrintSettings()
+
+
 class LabelDocument(Model):
     """One label design (ADR-0001)."""
 
@@ -485,6 +630,7 @@ class LabelDocument(Model):
     guides: Guides = Field(default_factory=Guides)
     include_fonts: bool = False  # save the faces the label uses in the file (ADR-0024)
     fonts: list[IncludedFont] = Field(default_factory=list)
+    print: PrintSettings | None = None  # left out of the file when not set
 
     def walk(self) -> Iterator[ElementBase]:
         """Yield every element, depth first, in stacking order."""
@@ -517,6 +663,8 @@ class LabelDocument(Model):
                     f"variable {variable.name!r} refers to unknown source {variable.source!r}"
                 )
 
+        self._check_print()
+
         hashes = [a.sha256 for a in self.assets]
         if len(set(hashes)) != len(hashes):
             raise ValueError("an asset is listed twice")
@@ -537,6 +685,41 @@ class LabelDocument(Model):
             for ref in refs:
                 if ref not in variable_ids:
                     raise ValueError(f"element {element.id!r} refers to unknown variable {ref!r}")
+
+    def _check_print(self) -> None:
+        settings = self.print
+        if settings is None:
+            return
+        variables = {v.id: v for v in self.variables}
+
+        def known(variable_id: str, use: str) -> Variable:
+            if variable_id not in variables:
+                raise ValueError(f"the {use} refers to unknown field {variable_id!r}")
+            return variables[variable_id]
+
+        # Per-label values cannot change the selection, the filter or the quantity (ADR-0041).
+        if settings.quantity_field is not None:
+            quantity = known(settings.quantity_field, "quantity")
+            if quantity.prompt is not None and quantity.prompt.per_label:
+                raise ValueError("the quantity field cannot be asked for each label")
+        for condition in settings.filter:
+            tested = known(condition.field, "filter")
+            if tested.prompt is not None and tested.prompt.per_label:
+                raise ValueError(
+                    f"the filter cannot test {tested.name!r}: it is asked for each label"
+                )
+        if len(set(settings.form)) != len(settings.form):
+            raise ValueError("the form lists a field twice")
+        for variable_id in settings.form:  # a field that is not prompted keeps its place
+            known(variable_id, "form")
+
+    def prompted(self) -> list[Variable]:
+        """The prompted fields in form order: those in `print.form` first, then the others
+        in field order."""
+        prompted = {v.id: v for v in self.variables if v.prompt is not None}
+        order = [i for i in (self.print.form if self.print else []) if i in prompted]
+        order += [i for i in prompted if i not in order]
+        return [prompted[i] for i in order]
 
     @model_validator(mode="after")
     def _check(self) -> LabelDocument:

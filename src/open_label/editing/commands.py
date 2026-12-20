@@ -24,6 +24,7 @@ from open_label.document.model import (
     Guides,
     LabelDocument,
     Media,
+    PrintSettings,
     SqlSource,
     TextElement,
     Variable,
@@ -258,7 +259,9 @@ class SetVariable(Command):
             raise EditError(f"Invalid value: {error.errors()[0]['msg']}") from error
         new = {name: _copy(getattr(checked, name)) for name in changes}
         old = {name: _copy(getattr(variable, name)) for name in changes}
-        return cls(variable_id, new, old, label)
+        command = cls(variable_id, new, old, label)
+        _check_with(document, command)  # for example a quantity field asked for each label
+        return command
 
     def apply(self, document: LabelDocument) -> None:
         variable = _variable(document, self.variable_id)
@@ -279,6 +282,47 @@ class SetVariable(Command):
         ):
             return SetVariable(self.variable_id, other.new, self.old, self.label)
         return None
+
+
+def _check_with(document: LabelDocument, command: Command) -> None:
+    """Refuse a command that would leave the document invalid as a whole."""
+    trial = document.model_copy(deep=True)
+    command.apply(trial)
+    try:
+        trial.check()
+    except ValueError as error:
+        message = str(error)
+        raise EditError(message[:1].upper() + message[1:] + ".") from error
+
+
+@dataclass
+class SetPrint(Command):
+    """Replace the print settings: quantity field, default filter, form order and print
+    when complete (ADR-0039, ADR-0041). Empty settings are stored as none."""
+
+    new: PrintSettings | None
+    label: str = "Change print settings"
+    _old: PrintSettings | None = None
+
+    @classmethod
+    def build(
+        cls,
+        document: LabelDocument,
+        new: PrintSettings | None,
+        label: str = "Change print settings",
+    ) -> SetPrint:
+        if new is not None and new.empty():
+            new = None
+        command = cls(_copy(new), label)
+        _check_with(document, command)
+        return command
+
+    def apply(self, document: LabelDocument) -> None:
+        self._old = _copy(document.print)
+        document.print = _copy(self.new)
+
+    def revert(self, document: LabelDocument) -> None:
+        document.print = _copy(self._old)
 
 
 def _variable(document: LabelDocument, variable_id: str) -> Variable:
@@ -355,11 +399,21 @@ class RemoveVariables(Command):
     _old_sources: list = field(default_factory=list)
     _old_variables: list = field(default_factory=list)
     _old_parts: dict[str, list] = field(default_factory=dict)  # element ID: runs or data
+    _old_print: Any = None
 
     def apply(self, document: LabelDocument) -> None:
         gone = set(self.variable_ids)
         self._old_sources = [s.model_copy(deep=True) for s in document.sources]
         self._old_variables = [v.model_copy(deep=True) for v in document.variables]
+        self._old_print = _copy(document.print)
+        settings = document.print
+        if settings is not None:  # the quantity, filter and form lose the fields (ADR-0039)
+            if settings.quantity_field in gone:
+                settings.quantity_field = None
+            settings.filter = [c for c in settings.filter if c.field not in gone]
+            settings.form = [i for i in settings.form if i not in gone]
+            if settings.empty():
+                document.print = None
         self._old_parts = {}
         for element in variable_uses(document, gone):
             if isinstance(element, TextElement):
@@ -383,6 +437,7 @@ class RemoveVariables(Command):
     def revert(self, document: LabelDocument) -> None:
         document.sources = [s.model_copy(deep=True) for s in self._old_sources]
         document.variables = [v.model_copy(deep=True) for v in self._old_variables]
+        document.print = _copy(self._old_print)
         for element in document.walk():
             parts = self._old_parts.get(element.id)
             if parts is None:
