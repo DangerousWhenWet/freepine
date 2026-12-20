@@ -138,10 +138,25 @@ input.prompt+small{font-size:11px}
 #sample input:disabled{background:white;opacity:1}
 #sample small{font-weight:400}
 #surface .prompt{font-size:15px}
+#recordTable table{table-layout:fixed;font-size:12px}
+#recordTable :is(th,td){height:23px;padding:1px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#recordTable :is(th,td):first-child{width:38px}
+#recordTable :is(th,td):nth-child(3){width:48px}
+#recordTable :is(th,td):last-child{width:42px;text-align:right}
+#recordTable .check{gap:3px;font-weight:500}
+#recordTable input{flex:none}
+#recordTable small{margin-left:6px}
+#recordTable .scroll{max-height:170px}
+#recordTable tr.active td:first-child{box-shadow:inset 2px 0 var(--blue)}
+#recordTable :is(td,th):nth-child(2){font-variant-numeric:tabular-nums}
+#tasks .group{font-size:11px;color:var(--muted);font-weight:650;text-transform:uppercase;letter-spacing:.05em}
+#tasks .group:not(:first-child){border-left:1px solid var(--line);padding-left:10px}
+#role{font-weight:500;color:var(--muted);font-size:13px}
+@media(max-width:850px){#tasks .group{font-size:10px}#tasks .group:not(:first-child){padding-left:4px}}
 </style>
 <main>
 <header><b>OpenLabel</b><small>Design study · 05</small><span class=fill></span><a href="dialogs.html">Dialog study</a> <small>Offline simulation</small></header>
-<h1>From form to printed label</h1>
+<h1 id=role></h1>
 <nav id=tasks aria-label="Task"></nav>
 <div id=bar></div>
 <div id=stage><div id=surface></div></div>
@@ -153,8 +168,9 @@ input.prompt+small{font-size:11px}
  <textarea id=summary readonly aria-label="All preferences" rows=7></textarea></details>
 </div>
 <details><summary>What this study simulates</summary>
+<p>Data panel sets up a design. Start a job in either Print or Operator. Records and Preflight are views of that job. Per label replaces the input area only when the design asks for a fresh value on each label. A clean single-label job can go straight to print after checks.</p>
 <p>Compare A and B on the same job. Use Tab to reach the form. The sample bar pattern has no encoded value. A blue outline marks the active input. All data stays in this page until you reload. The label and bars illustrate layout only. No printer, saved history, file, lookup service or database is connected.</p>
-<p>The sample uses one event lookup, one status filter and five records. Reset restarts the current job. Reload to restore field definitions. The simulation omits device settings, counters, large-job confirmation, concurrent sends and physical output. A production implementation must still enforce those checks. History contains one fixed example. The study does not measure speed or safety.</p>
+<p>The sample uses one event lookup, one status filter and five records. Records and Preflight share a selection. Reset restarts the current job. Reload to restore field definitions. The simulation omits device settings, counters, large-job confirmation, concurrent sends and physical output. A production implementation must still enforce those checks. History contains one fixed example. The study does not measure speed or safety.</p>
 <p>Behavior references · ADR-0025, ADR-0036, ADR-0039 and ADR-0041. Issues #237, #239 and #251. Field edits carry across tasks until reload. Each task opens on the selected design. Alternatives remain available for comparison.</p></details>
 </main>
 <dialog id=confirmBox aria-labelledby=confirmTitle><h2 id=confirmTitle></h2><p id=reason></p><div class=row><span class=fill></span><button id=back autofocus>Cancel</button><button class=primary id=approve>Print anyway</button></div></dialog>
@@ -163,13 +179,21 @@ input.prompt+small{font-size:11px}
 const $=id=>document.getElementById(id)
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const tasks=['Print','Records','Operator','Per label','Preflight','Data panel']
+const roles=[
+ 'Print from the editor using the open design.',
+ 'Choose rows and quantities. Review the same job in Preflight.',
+ 'Print the same design in a dedicated window without editing it.',
+ 'Enter values for the current label only when the design asks for them.',
+ 'Check which selected records will print, skip or need approval.',
+ 'Define the questions to ask when someone prints this design.'
+]
 const choices=[['Open job','Job summary'],['Table first','Proof first'],['Three panes','Compact form'],['Full context','Input first'],['Issue list','By record'],['Inline setup','Field detail']]
 const tips=[
  ['Enter 4021, then Sam. Press Enter after each. Try 9999 for a missing event and 40 for malformed input.','Do you need the job controls in view after each entry?'],
- ['Try ranges 1-3,5 or checked rows. Search for nut, select Open only, then change the quantity source.','Is it easier to catch a skipped row while looking at the list or at a proof?'],
+ ['Choose a range or check rows. Review preflight, then use Edit records to return to the same selection.','Is it easier to catch a skipped row while looking at the list or at a proof?'],
  ['Enter 4021 and Sam. Open History halfway through, then return. Compare the focus cue and the cost of reaching job settings.','Which window would you use for repeated jobs?'],
  ['Confirm the event code and host. Enter Alex for label one and Lee for label two. Try Stop before the third.','How much context do you need between labels?'],
- ['Inspect the affected records. Compare a quantity error, a missing barcode and a long description. Review the exact send count, then cancel.','Can you tell what will be skipped and what will still print?'],
+ ['Inspect the affected records. Check the results for the selected rows. Reset to see all five records. Review the exact send count, then cancel.','Can you tell what will be skipped and what will still print?'],
  ['Select Host, change its caption and help, then move it earlier. Check the sample form.','Should editing stay inside the field list or use a separate detail view?']
 ]
 const rows=[
@@ -226,12 +250,13 @@ function job(){
  for(const r of picked){
   let n=s.byField?r.qty:s.copies
   if(n===0){zero.push(r.id);continue}
-  if(n===null||task===4&&r.id===3){skip.push(r.id);issues.push([r.id,n===null?'Quantity is blank':'Barcode cannot encode the value','Skip record']);continue}
+  if(n===null||(task===1||task===4)&&r.id===3){skip.push(r.id);issues.push([r.id,n===null?'Quantity is blank':'Barcode cannot encode the value','Skip record']);continue}
   if(r.id===5)issues.push([5,'Description exceeds the text box','Print clipped'])
   labels+=n
  }
- let error=!ids?'Use record numbers from 1 to 5.':!Number.isInteger(labels)||!s.byField&&!(Number.isInteger(s.copies)&&s.copies>=1&&s.copies<=10000)?'Use 1 to 10,000 copies.':!labels?'No printable labels.':''
- return {picked,labels,issues,skip,zero,error}
+ const validQuantity=s.byField||(Number.isInteger(s.copies)&&s.copies>=1&&s.copies<=10000)
+ const error=!ids?'Use record numbers from 1 to 5.':!validQuantity?'Use 1 to 10,000 copies.':!labels?'No printable labels.':''
+ return {picked,labels,issues,skip,zero,error,canReview:picked.length>0&&validQuantity}
 }
 function proof(r){
  if(prompts())return `<div class=proof><div class=paper>
@@ -305,13 +330,13 @@ function selection(){
 function table(){
  const list=job().picked
  const visible=rows.filter(r=>(!s.filter||r.open)&&(s.scope!=='Checked'||(r.name+' '+r.part).toLowerCase().includes(s.query.toLowerCase())))
- return `<div class=scroll><table><thead><tr><th>#</th><th>Part</th><th>Status</th><th>Qty</th></tr></thead><tbody>
- ${visible.map(r=>`<tr class="${list.includes(r)?'active':''}"><td>${s.scope==='Checked'?check('pick'+r.id,r.id,s.checked.includes(r.id)):r.id}</td><td>${r.part}<br><small>${r.name.slice(0,15)}</small></td><td>${r.open?'Open':'Held'}</td><td>${r.qty??'Blank'}</td></tr>`).join('')}
+ return `<div class=scroll tabindex=0 role=region aria-label="Source records"><table><thead><tr><th>#</th><th>Part</th><th>Status</th><th>Qty</th></tr></thead><tbody>
+ ${visible.map(r=>`<tr class="${list.includes(r)?'active':''}"><td>${s.scope==='Checked'?check('pick'+r.id,r.id,s.checked.includes(r.id)):r.id}</td><td title="${esc(r.part+' · '+r.name)}">${r.part}<small>${esc(r.name)}</small></td><td>${r.open?'Open':'Held'}</td><td>${r.qty??'Blank'}</td></tr>`).join('')}
  </tbody></table></div>`
 }
 function issueList(j){
  let list=j.issues
- if(!list.length)return '<div class=good>✓ No warnings</div>'
+ if(!list.length&&!(task===4&&mode))return '<div class=good>✓ No warnings</div>'
  if(task===4&&mode)return `<div class="scroll preflight" tabindex=0 role=region aria-label="Checks by record"><table><thead><tr><th>Row</th><th>Check</th><th>Result</th></tr></thead><tbody>${j.picked.map(r=>{
  const issue=list.find(i=>i[0]===r.id)
  const zero=j.zero.includes(r.id)
@@ -343,7 +368,12 @@ function body(){
  if(s.history)return `<section><h3>History · Sample job</h3><h2>Autumn reception · Pat</h2><p>09:18 · Studio 300 · 2 labels · Serial 0031</p><div class=notice>The label changed since this job. Reprint uses the current design and the stored values and serial number.</div>
  <div class=row>${btn('Return to form','history')}${btn('Reprint…','reprint','',s.printer!=='Studio 300'?'disabled':'')}</div></section>`
  if(task===5)return dataPanel()
- if(task===4)return '<section><h3>Preflight · 5 records</h3>'+issueList(job())+'<small>Record 2 has quantity zero. No label is due.</small></section><section><h3>Selected record</h3>'+proofPane()+'<div id=outcome></div></section>'
+ if(task===4){
+  const j=job()
+  return `<section><h3>Preflight · ${j.picked.length} selected</h3>${issueList(j)}
+  ${j.zero.length?'<small>Zero quantity · #'+j.zero.join(', #')+'</small>':''}</section>
+  <section><h3>Selected record</h3>${proofPane()}<div id=outcome></div></section>`
+ }
  if(task===1){
  const right=`<section>${check('byField','Use quantity field · Qty',s.byField)}${s.byField?'':'<label>Copies per record<input id=copies type=number min=1 max=10000 value="'+s.copies+'"></label>'}<div id=recordProof></div><div id=issueBox tabindex=0 role=region aria-label="Record warnings"></div></section>`
  return mode?right+selection():selection()+right
@@ -353,7 +383,9 @@ function body(){
 }
 function render(focusId){
  ballot()
- $('tasks').innerHTML=tasks.map((t,i)=>btn(t,'task'+i,'',pressed(task===i))).join('')
+ $('role').textContent=roles[task]
+ const group=(name,ids)=>'<span class=group>'+name+'</span>'+ids.map(i=>btn(tasks[i],'task'+i,'',pressed(task===i))).join('')
+ $('tasks').innerHTML=group('Design',[5])+group('Start',[0,2])+group('Job views',[1,4,3])
  $('bar').innerHTML=choices[task].map((t,i)=>btn('AB'[i]+' · '+t,'mode'+i,'',pressed(mode===i))).join('')+gap+'<small>Sample data · No output</small>'+btn('Reset','reset')
  const single=s.done||s.history
  const op=task===2
@@ -361,8 +393,8 @@ function render(focusId){
  $('surface').innerHTML=`<div class=title><b>${s.history?'Print history':tasks[task]}</b><small>${prompts()||task===5?'badges':'parts'}.olabel</small>${gap}${op&&!s.done&&mode?btn(s.history?'Back':'History','history'):''}<small>Studio · Simulation</small></div>
  <div class="content ${single?'single':op&&!mode?'operatorGrid':''}">${body()}</div>
  <div id=feedback role=status></div>
- ${single||task===5?'':`<div class=actions><b id=total class=fill></b>${btn(s.series?'Stop':'Cancel','cancel')}${btn('Test print','test','', 'id=test')}${btn('Print','send','primary','id=send')}</div>`}`
- $('guide').innerHTML='<div class=review><b>Try it</b> · '+tips[task][0]+'<br><b>Compare</b> · '+tips[task][1]+'</div>'
+ ${single||task===5?'':`<div class=actions><b id=total class=fill></b>${task===4?btn('Edit records','task1'):btn(s.series?'Stop':'Cancel','cancel')}${btn('Test print','test','', 'id=test')}${btn('Print','send','primary','id=send')}</div>`}`
+ $('guide').innerHTML='<div class=review><b>'+roles[task]+'</b><br><b>Try it</b> · '+tips[task][0]+'<br><b>Compare</b> · '+tips[task][1]+'</div>'
  if(task===5)sample()
  if(!single&&task!==5)update()
  if(focusId)$(focusId)?.focus({preventScroll:true})
@@ -389,12 +421,17 @@ function update(){
  }
  const warning=j.issues.length||noMatch()
  const startSeries=task===3&&!s.series
- $('send').textContent=startSeries?'Start series':warning?'Print anyway…':s.series?'Print label':'Print'
- $('send').disabled=$('test').disabled=!!(error||invalid)
+ $('send').textContent=task===1?'Review preflight →':startSeries?'Start series':warning?'Print anyway…':s.series?'Print label':'Print'
+ $('test').disabled=!!(error||invalid)
+ $('send').disabled=task===1?!j.canReview:!!(error||invalid)
  if(startSeries)$('test').disabled=true
  if($('cue'))$('cue').textContent=invalid?'Next input · '+caption(definition(invalid)):error?'Check printer':warning?'Review before printing':startSeries?'Ready for label 1':'Ready to print'
  $('total').textContent=task===3?s.sent+' of 3 sent':j.picked.length+' selected · '+(j.error?'—':j.labels)+(j.labels===1?' label':' labels')
- if($('outcome'))$('outcome').innerHTML='<b>5 labels from 2 records</b><br>Skip #3 and #4. No copies for #2. Check the clipped text on #5.'
+ if($('outcome')){
+  const count=j.picked.length-j.skip.length-j.zero.length
+  $('outcome').textContent=j.error||j.labels+' label'+(j.labels===1?'':'s')+' from '+count+' record'+(count===1?'':'s')+
+   (j.skip.length?' · Skip #'+j.skip.join(', #'):'')
+ }
  message(error||s.note||'',error?'notice':'good')
 }
 function ask(title,reason,verb,action){
@@ -409,6 +446,7 @@ function finish(text){s.done=true;s.note=text;render()}
 function send(test=false){
  if(s.done||s.history||task===5||$(test?'test':'send').disabled)return
  const j=job()
+ if(task===1&&!test){showTask(4);return}
  if(task===3&&!s.series){s.series=1;render(inputs()[0]);return}
  function commit(){
  if(test){message('Simulated test · One label. Job progress unchanged.','good');return}
@@ -421,11 +459,19 @@ function send(test=false){
  ask(test?'Send one test?':'Send '+(s.series?1:j.labels)+((s.series||j.labels===1)?' label?':' labels?'),noMatch()?'No match. Event will print blank.':reasons,test?'Test print':'Print anyway',commit)
  }else commit()
 }
+function showTask(n){
+ mode=defaults[n]
+ if([1,4].includes(task)&&[1,4].includes(n)&&!s.done){
+  task=n
+  render()
+ }else start(n)
+ $(inputs()[0])?.focus({preventScroll:true})
+}
 document.addEventListener('click',e=>{
  const el=e.target.closest('[data-do]')
  if(!el)return
  const a=el.dataset.do
- if(a.startsWith('task')){mode=defaults[+a.slice(4)];start(+a.slice(4));$(inputs()[0])?.focus({preventScroll:true});return}
+ if(a.startsWith('task')){showTask(+a.slice(4));return}
  if(a.startsWith('mode')){mode=+a.slice(-1);render(prompts()&&!s.done&&!s.history?inputs().find(i=>problem(i))||'send':null);return}
  if(a==='reset'){start(task);$(inputs()[0])?.focus({preventScroll:true});return}
  if(a==='test'||a==='send'){send(a==='test');return}
