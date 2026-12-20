@@ -47,9 +47,9 @@ async def test_zoom_label_and_snap_toggle():
         user.find(marker="label-canvas").trigger("zoom", {"percent": 492.6, "fit": True})
         await user.should_see("493 %")
         (snap,) = user.find(marker="snap").elements
-        assert snap.props["color"] == "primary"
+        assert snap.props["aria-pressed"] == "true"
         user.find(marker="snap").click()
-        assert snap.props["color"] == "grey-9"
+        assert snap.props["aria-pressed"] == "false"
 
 
 async def test_align_menu():
