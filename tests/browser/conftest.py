@@ -15,6 +15,9 @@ import pytest
 ROOT = Path(__file__).parent.parent.parent
 DRIVER = Path(__file__).parent / "driver.py"
 TOKEN = "browser-tests"
+# No printers, as in CI: the machine's own CUPS queues would change barcode sizes on the
+# canvas, which follow the editor's printer (#275).
+NO_CUPS_SERVER = "127.0.0.1:1"
 
 
 # Ports for the app servers. Each pytest-xdist worker has its own range, below the
@@ -73,7 +76,7 @@ def serve():
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            env={**_clean_env(), "OPEN_LABEL_UI_TOKEN": TOKEN},
+            env={**_clean_env(), "OPEN_LABEL_UI_TOKEN": TOKEN, "CUPS_SERVER": NO_CUPS_SERVER},
         )
         servers.append(server)
         url = f"http://127.0.0.1:{port}/?token={TOKEN}"  # the window's address (#229)

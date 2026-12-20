@@ -556,9 +556,13 @@ class PrintDialog:
             apply(advanced)
             self.first = {}
         try:  # a preference: it must not stop the counters or the report (#188)
+            changed = self.settings.last_printer.get(media_key(media)) != queue
             self.settings.remember(media_key(media), queue)
         except OSError as error:
             ui.notify(f"The printer choice cannot be saved: {error}", type="warning")
+        else:
+            if changed:  # the editor now shows this printer's area and barcode dots (#275)
+                self.profile_changed()
         count = (
             "a test label"
             if test

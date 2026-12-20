@@ -23,7 +23,8 @@ class PreviewDialog:
 
     `scene_for(record, dpi)` builds the scene; `record_count()` and `current_record()`
     describe the data. The preview is a raster with whole printer dots, so barcode module
-    snapping and thin lines look as they will print.
+    snapping and thin lines look as they will print. It opens at the resolution of the
+    editor's printer, `printer_dpi()`, when there is one (#275).
     """
 
     def __init__(
@@ -33,12 +34,14 @@ class PreviewDialog:
         current_record: Callable[[], int],
         fonts: FontLibrary,
         file_stem: Callable[[], str],
+        printer_dpi: Callable[[], float | None] = lambda: None,
     ) -> None:
         self.scene_for = scene_for
         self.record_count = record_count
         self.current_record = current_record
         self.fonts = fonts
         self.file_stem = file_stem
+        self.printer_dpi = printer_dpi
         self.dpi = DEFAULT_RESOLUTION
         self.smooth = False
         self.all_records = False
@@ -68,12 +71,17 @@ class PreviewDialog:
                         .mark("preview-next")
                     )
             with ui.column():
-                ui.select(
-                    {r: f"{r} dpi" for r in RESOLUTIONS},
-                    value=self.dpi,
-                    label="Printer resolution",
-                    on_change=lambda e: self._set(dpi=e.value),
-                ).props("outlined dense").classes("w-full").mark("preview-resolution")
+                self.resolution = (
+                    ui.select(
+                        {r: f"{r} dpi" for r in RESOLUTIONS},
+                        value=self.dpi,
+                        label="Printer resolution",
+                        on_change=lambda e: self._set(dpi=e.value),
+                    )
+                    .props("outlined dense")
+                    .classes("w-full")
+                    .mark("preview-resolution")
+                )
                 ui.checkbox(
                     "Smooth edges", value=False, on_change=lambda e: self._set(smooth=e.value)
                 ).props("dense").mark("preview-smooth")
@@ -95,7 +103,16 @@ class PreviewDialog:
 
     def open(self) -> None:
         self.record = self.current_record()
-        self.refresh()
+        printer = self.printer_dpi()
+        dpi = round(printer) if printer else DEFAULT_RESOLUTION
+        options = {r: f"{r} dpi" for r in sorted({*RESOLUTIONS, dpi})}
+        if printer:
+            options[dpi] = f"{dpi} dpi (printer)"
+        self.resolution.set_options(options)
+        if self.resolution.value != dpi:
+            self.resolution.set_value(dpi)  # its change event sets self.dpi and refreshes
+        else:
+            self.refresh()
         self.dialog.open()
 
     def _set(self, **changes) -> None:
