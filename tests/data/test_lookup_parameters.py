@@ -3,6 +3,7 @@
 import asyncio
 import shutil
 import sqlite3
+import threading
 from pathlib import Path
 
 import pytest
@@ -269,4 +270,49 @@ async def test_the_sql_dialog_sets_a_field_parameter_and_keeps_the_lookup(folder
             await user.should_see("Runs for each record with :pn = PartNumber")
             assert session.data.values(1)[weight.id].text == "7 g"
     finally:
+        app.set_document(None)
+
+
+@pytest.mark.parametrize("operator", [False, True])
+async def test_pending_prompt_lookup_stops_production(folder, printing, monkeypatch, operator):
+    started, release = threading.Event(), threading.Event()
+
+    def delayed(source, password):
+        if source.parameters[0].value == "ABC":
+            started.set()
+            release.wait(10)
+        return Result(Table(("weight",), (("5 g",),)))
+
+    monkeypatch.setitem(sql_source.SERVER_READERS, "postgresql", delayed)
+    document, _ = with_query(folder, server_lookup())
+    document.variables.append(Variable(id="scan", name="Scan", prompt=Prompt(input="text")))
+    document.sources[1].parameters[0].field = "scan"
+    path = folder / "pending.fpine"
+    container.save(container.DocumentPackage(document), path)
+    app.set_document(path)
+    app._current_session().allow_query("w", always=False)
+    printing.states = type(printing)(printers=["Office"]).states
+    try:
+        async with user_simulation(root=app.operator_root if operator else app.root) as user:
+            await user.open("/")
+            if not operator:
+                user.find(marker="label-canvas").trigger("shortcut", {"action": "print"})
+            await user.should_see(marker="live-1-input")
+            (field,) = user.find(marker="live-1-input").elements
+            field.value = "ABC"
+            user.find(marker="live-1-input").trigger("keydown.enter", {})
+            assert await asyncio.to_thread(started.wait, 4)
+            await user.should_see("Waiting for lookup results")
+            (send,) = user.find(marker="print-send").elements
+            assert not send.enabled
+            assert not printing.jobs
+            release.set()
+            await user.should_see("Ready to print", retries=40)
+            assert send.enabled
+            assert not printing.jobs
+            user.find(marker="print-send").click()
+            await user.should_see("Sent 1 label")
+            assert "5 g" in printing.jobs[0]["scenes"][0].find("part-number-text").text.text
+    finally:
+        release.set()
         app.set_document(None)
