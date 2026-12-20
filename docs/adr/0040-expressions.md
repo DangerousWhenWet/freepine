@@ -1,6 +1,6 @@
 # ADR-0040: Expressions, computed fields and conditional elements
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-20
 - Source: #234, format review #253
 - Refines: [ADR-0027](0027-first-data-manager.md) (expressions were left out)
@@ -70,8 +70,31 @@ evaluated by OpenLabel's own interpreter.
 | Numbers | `number(x)`, `round(n, places)`, `floor`, `ceil`, `abs`, `min`, `max` |
 | Dates | `date(x)` (from ISO), `add_days(d, n)`, `add_months(d, n)`, `format_date(d, pattern)` |
 
-`format_date` patterns use `YYYY`, `YY`, `MM`, `DD`, `DDD` (day of the year) and `WW` (ISO
-week). Functions are added only by a later decision. There are no user-defined functions.
+`format_date` uses the directives of D3's time format (d3-time-format), a form of the
+`strftime` directives. OpenLabel implements them itself, so they work the same on every
+system. Example: `format_date(d, '%Y-%m-%d')`, `format_date(d, '%y%j')` (a Julian lot code).
+
+| Directive | Meaning |
+| --- | --- |
+| `%Y`, `%y` | year with century, year without century (00 to 99) |
+| `%G`, `%V` | ISO 8601 week-based year, ISO week (01 to 53) |
+| `%m`, `%d`, `%e` | month (01 to 12), day of the month (01 to 31), day with a space for padding |
+| `%j` | day of the year (001 to 366) |
+| `%U`, `%W` | week of the year, weeks starting on Sunday or on Monday (00 to 53) |
+| `%u`, `%w` | day of the week, Monday is 1 to Sunday is 7; Sunday is 0 to Saturday is 6 |
+| `%a`, `%A`, `%b`, `%B` | short and full day name, short and full month name, in English |
+| `%q` | quarter of the year (1 to 4) |
+| `%H`, `%I`, `%M`, `%S`, `%p` | hour (00 to 23), hour (01 to 12), minute, second, AM or PM |
+| `%%` | a percent sign |
+
+- Padding modifiers, as in D3: `%-d` has no padding (`7`), `%_d` pads with a space (` 7`),
+  `%0e` pads with a zero.
+- A date without a time has the time 00:00. The print time field gives the job time
+  (ADR-0027).
+- Other directives, and locale-dependent ones such as `%c` and `%x`, are errors. Names of
+  days and months in other languages come with translations of the program.
+
+Functions are added only by a later decision. There are no user-defined functions.
 
 ### Field names in expressions
 

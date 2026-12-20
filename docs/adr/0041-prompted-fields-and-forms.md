@@ -1,6 +1,6 @@
 # ADR-0041: Prompted fields and operator input forms
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-20
 - Source: #233, format review #253
 - Refines: [ADR-0028](0028-sql-sources.md) (parameters asked at print time),
@@ -86,10 +86,52 @@ expression. Its value is entered when the label prints.
 
 - A field with `per_label` is asked before each label: for example, weigh each box.
 - Such a job prints one label at a time. Before each label, the dialog shows the per-label
-  inputs, the label number ("Label 3 of 10") and a preview. The operator can stop the job;
-  labels that are not printed use no numbers.
-- Each label reserves its counter numbers just before it is sent (ADR-0036). The history
-  shows the labels of one series together.
+  inputs, the label number ("Label 3 of 10") and a preview. The operator can stop the job.
+  Labels that are not started make no reservation.
+- Copies of one record share its counter numbers (ADR-0026). The numbers of a record are
+  reserved when its first label is sent, and its other copies reuse them (ADR-0036). A
+  voided or unknown label still uses its reservation.
+- The history shows the labels of one series together.
+
+### Behaviour details
+
+These rules come from the review of the design against the dialog study (#233, #225).
+
+- **Enter:** an input with an invalid value keeps the focus on Enter, and shows why. Enter
+  and the loss of focus that follows it start one lookup, not two. A lookup answer for an
+  older value of the input is ignored. Key repeat and a second Enter during a send do not
+  start a second job.
+- **Print when complete:** only a deliberate Enter in the last input can print. A change of
+  focus, a default that is recalculated or a lookup that finishes never prints. If a lookup
+  is still running, the Enter waits for it and prints only if the same value is then valid.
+  An edit, Stop or an error cancels the waiting Enter. Printing on Enter never skips
+  preflight, **Print anyway**, the question for a large job, or a printer problem.
+- **Checks:** an optional input that is not empty is checked too. A malformed value (a
+  check fails) is different from a valid key without a lookup match: the first blocks Print,
+  the second is missing data that needs **Print anyway**.
+- **Defaults:** a remembered value wins over the default expression. A remembered per-label
+  value is filled in, and the operator confirms it for each label with Enter.
+- **Per-label steps:** Enter in the last job-level input goes to label 1. In a label step, the
+  last per-label input acts like the last input of the form: it moves to **Print label**, or
+  prints when `print_when_complete` is on. Only the current label's inputs are checked. A job
+  that has only per-label inputs starts at label 1.
+- **What per-label values cannot change:** the record selection, the filter, the quantity and
+  the parameters of the driving source. A per-label field that these use, directly or
+  through an expression or a lookup, is refused when the label is edited.
+
+### Layout
+
+The dialog study (#225) designs the form. The starting point, from the review on #233:
+
+- One print surface, with the form first in reading and focus order. At 1366 × 768 and
+  960 × 680 the form is a left column and the job (printer, records, copies or quantity,
+  preview) is on the right. The title and the actions (totals, Cancel, Test print, Print)
+  stay outside the scrolling area. Without prompts, the form column is not shown.
+- Operator mode is one window: the form, the preview and the job pane. History opens in the
+  same window and keeps the unfinished form.
+- Per-label entry replaces the form in place, without a new dialog for each label.
+- A strong focus ring and a "Next input" or "Ready to print" cue, for operators who look at
+  the scanner and not at the screen.
 
 ### Elsewhere
 
