@@ -23,6 +23,7 @@ from open_label.document.model import (
     SqlSource,
     TextFormat,
     Variable,
+    field_parameters,
 )
 from open_label.editing.commands import (
     AddSource,
@@ -257,8 +258,16 @@ class DataPanel(BoundFields):
         def describe() -> None:
             current = lookup()
             names = {v.id: v.name for v in self.document().variables}
+            found = next((s for s in self.document().sources if s.id == source_id), None)
+            taken = field_parameters(found) if found is not None else []
+            parts = []
+            if taken:  # the query runs for each record (ADR-0037)
+                given = ", ".join(f":{p.name} = {names.get(p.field, '?')}" for p in taken)
+                parts.append(f"Runs for each record with {given}")
             if current.complete:
-                note.text = f"Looks up {current.key_column} = {names[current.key_field]}"
+                parts.append(f"Looks up {current.key_column} = {names[current.key_field]}")
+            if parts:
+                note.text = "; ".join(parts)
                 note.classes(remove="text-red-9")
             else:
                 note.text = "Choose the key column and the key field."

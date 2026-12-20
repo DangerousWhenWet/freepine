@@ -14,9 +14,17 @@ from pathlib import Path
 from open_label.data import credentials, csv_source, paths, sql_source
 from open_label.data.csv_source import SourceUnavailable, Table
 from open_label.data.formats import apply, clock_text
-from open_label.document.model import CsvSource, LabelDocument, Source, SqlSource
+from open_label.document.model import (
+    CsvSource,
+    LabelDocument,
+    Lookup,
+    Source,
+    SqlSource,
+    field_parameters,
+)
 
 DUPLICATES_SHOWN = 3  # duplicate keys named in a warning
+KEY_LIMIT = 1000  # queries of one lookup source with field parameters (ADR-0037)
 
 
 @dataclass(frozen=True)
@@ -36,6 +44,11 @@ class SourceState:
 UNTRUSTED = "The query has not run yet. Choose Refresh to check it."
 READING = "Reading the data."
 NO_PASSWORD = "The password is not saved on this computer. Choose Refresh to enter it."
+WAITING_KEY = "The query for this record has not run yet."
+TOO_MANY_KEYS = (
+    "The query would run for more than 1,000 different values. Use a key column instead "
+    "of a parameter."
+)
 
 
 @dataclass(frozen=True)
@@ -66,13 +79,22 @@ class DataSet:
     # Each counter's next number, from the label's state file (ADR-0036); the start value
     # when it is missing
     counter_next: dict[str, int] = field(default_factory=dict)
+    # Called when a lookup query starts to wait for `read_key`, maybe off the UI thread
+    waiting: Callable[[], None] = lambda: None
 
     # Lookup sources indexed by their key: source ID -> (the table, the settings, the
     # normalized key -> first row, the normalized key -> rows with that key)
     _indexes: dict[str, tuple] = field(default_factory=dict, repr=False)
+    # Lookup sources whose query takes field values run once for each set of values:
+    # source ID -> parameter values -> the result, until the source is read again
+    _keyed: dict[str, dict[tuple[str, ...], SourceState]] = field(default_factory=dict, repr=False)
+    # The server queries of `_keyed` that wait for `read_key`: source ID -> values
+    _waiting: dict[str, set[tuple[str, ...]]] = field(default_factory=dict, repr=False)
 
     def refresh(self) -> None:
         """Read every source again. A source that fails gets a problem, not an exception."""
+        self._keyed.clear()
+        self._waiting.clear()
         self.sources = {s.id: self._read(s) for s in self.document.sources}
 
     def sync(self) -> None:
@@ -82,11 +104,17 @@ class DataSet:
             state = self.sources.get(source.id)
             if state is None or state.definition != source:
                 state = self._read(source)
+                self._forget_keys(source.id)
             states[source.id] = state
         self.sources = states
 
     def refresh_source(self, source_id: str) -> None:
+        self._forget_keys(source_id)
         self.sources[source_id] = self._read(self._source(source_id))
+
+    def _forget_keys(self, source_id: str) -> None:
+        self._keyed.pop(source_id, None)
+        self._waiting.pop(source_id, None)
 
     def _source(self, source_id: str) -> Source:
         return next(s for s in self.document.sources if s.id == source_id)
@@ -107,27 +135,36 @@ class DataSet:
     def _read_sql(self, source: SqlSource) -> SourceState:
         if not self.trust(source):
             return SourceState(problem=UNTRUSTED, untrusted=True)
-        if source.driver != "sqlite":
-            if self.background:
-                return SourceState(problem=READING, pending=True)
-            return self.read_server(source)
+        if source.driver != "sqlite" and self.background:
+            return SourceState(problem=READING, pending=True)
+        return self._query(source, self._provisional(source))
+
+    def _provisional(self, source: SqlSource) -> SqlSource:
+        """In the editor, a parameter that takes a field's value uses the field's
+        provisional value (ADR-0037)."""
+        stand_ins = {v.id: v.provisional for v in self.document.variables}
+        return sql_source.bind_fields(source, stand_ins)
+
+    def _query(self, source: SqlSource, bound: SqlSource) -> SourceState:
+        """Run the query of `bound`: `source` with values for its field parameters."""
+        if source.driver == "sqlite":
+            try:
+                result, file = sql_source.run(bound, self.document_dir)
+            except SourceUnavailable as error:
+                return SourceState(problem=str(error))
+            return SourceState(table=result.table, file=file, warnings=tuple(result.warnings))
+        password = self.password(source)
+        if password is None and credentials.needs_password(source):
+            return SourceState(problem=NO_PASSWORD, needs_password=True)
         try:
-            result, file = sql_source.run(source, self.document_dir)
+            result, _ = sql_source.run(bound, self.document_dir, password)
         except SourceUnavailable as error:
             return SourceState(problem=str(error))
-        return SourceState(table=result.table, file=file, warnings=tuple(result.warnings))
+        return SourceState(table=result.table, warnings=tuple(result.warnings))
 
     def read_server(self, source: SqlSource) -> SourceState:
         """Run a server query now. It can take up to the time limit."""
-        password = self.password(source)
-        if password is None and credentials.needs_password(source):
-            state = SourceState(problem=NO_PASSWORD, needs_password=True)
-        else:
-            try:
-                result, _ = sql_source.run(source, self.document_dir, password)
-                state = SourceState(table=result.table, warnings=tuple(result.warnings))
-            except SourceUnavailable as error:
-                state = SourceState(problem=str(error))
+        state = self._query(source, self._provisional(source))
         return replace(state, definition=source.model_copy(deep=True))
 
     def pending(self) -> list[SqlSource]:
@@ -144,6 +181,53 @@ class DataSet:
         if current != source:
             return False
         self.sources[source.id] = state
+        self._forget_keys(source.id)
+        return True
+
+    # ------------------------------------------- queries for each record (ADR-0037)
+
+    def _key_state(self, source: SqlSource, values: tuple[str, ...]) -> SourceState:
+        """The result of a lookup query for one set of parameter values: run now, from
+        the cache, or waiting for a background read."""
+        cache = self._keyed.setdefault(source.id, {})
+        if values in cache:
+            return cache[values]
+        base = self.sources.get(source.id)
+        if base is None or base.untrusted or base.needs_password:
+            return base or SourceState(problem="The source has not been read.")
+        if len(cache) >= KEY_LIMIT:
+            return SourceState(problem=TOO_MANY_KEYS)
+        if source.driver != "sqlite" and self.background:
+            queued = self._waiting.setdefault(source.id, set())
+            if values not in queued:
+                queued.add(values)
+                self.waiting()
+            return SourceState(problem=WAITING_KEY, pending=True)
+        cache[values] = state = self.read_key(source, values)
+        return state
+
+    def read_key(self, source: SqlSource, values: tuple[str, ...]) -> SourceState:
+        """Run a lookup query for one set of values of its field parameters."""
+        fields = [p.field for p in field_parameters(source)]
+        bound = sql_source.bind_fields(source, dict(zip(fields, values, strict=True)))
+        return self._query(source, bound)
+
+    def pending_keys(self) -> list[tuple[SqlSource, tuple[str, ...]]]:
+        """Lookup queries that wait for `read_key`, off the UI thread."""
+        found = []
+        for source in self.document.sources:
+            for values in sorted(self._waiting.get(source.id, ())):
+                assert isinstance(source, SqlSource)
+                found.append((source, values))
+        return found
+
+    def store_key(self, source: SqlSource, values: tuple[str, ...], state: SourceState) -> bool:
+        """Keep the result of a background lookup query, unless the source changed."""
+        current = next((s for s in self.document.sources if s.id == source.id), None)
+        self._waiting.get(source.id, set()).discard(values)
+        if current != source:
+            return False
+        self._keyed.setdefault(source.id, {})[values] = state
         return True
 
     def columns(self, source_id: str) -> tuple[str, ...]:
@@ -168,6 +252,8 @@ class DataSet:
         lookup = source.lookup
         if state is None or state.table is None or lookup is None or not lookup.complete:
             return None
+        if field_parameters(source):  # each record has its own result
+            return None
         table = state.table
         if lookup.key_column not in table.columns:
             return None
@@ -175,18 +261,7 @@ class DataSet:
         cached = self._indexes.get(source.id)
         if cached is not None and cached[0] is table and cached[1] == settings:
             return cached[2], cached[3]
-        first: dict[str, int] = {}
-        counts: dict[str, int] = {}
-        for row in range(len(table.rows)):
-            key = normalize_key(table.value(row, lookup.key_column), lookup.ignore_case)
-            first.setdefault(key, row)
-            counts[key] = counts.get(key, 0) + 1
-        # keyed by the text of the first row, as the user wrote it
-        duplicates = {
-            table.value(first[k], lookup.key_column).strip(): n
-            for k, n in counts.items()
-            if n > 1 and k
-        }
+        first, duplicates = build_index(table, lookup)
         self._indexes[source.id] = (table, settings, first, duplicates)
         return first, duplicates
 
@@ -218,37 +293,48 @@ class DataSet:
         for source in self.document.lookup_order():
             lookup = source.lookup
             members = [v for v in self.document.variables if v.source == source.id]
-            key_value = result.get(lookup.key_field)
-            key = key_value.text if key_value is not None else ""
-            state = self.sources.get(source.id)
-            index = self._index(source)
+            parameters = field_parameters(source)
+            missing = ""  # what the record's row was looked up by, for "no row"
             row = None
             problem: str | None = None
+            if parameters:  # the query runs for the record's values (ADR-0037)
+                assert isinstance(source, SqlSource)
+                given = tuple(_text(result.get(p.field)) for p in parameters)
+                state = self._key_state(source, given)
+                missing = ", ".join(
+                    f':{p.name} "{v.strip()}"' for p, v in zip(parameters, given, strict=True)
+                )
+            else:
+                state = self.sources.get(source.id)
+            table = state.table if state is not None else None
             if state is None:
                 problem = "The source has not been read."
-            elif state.table is None:
+            elif table is None:
                 problem = state.problem
-            elif index is None:
-                problem = f"The key column {lookup.key_column!r} does not exist."
-            else:
-                row = index[0].get(normalize_key(key, lookup.ignore_case))
+            elif lookup.complete:
+                key = _text(result.get(lookup.key_field))
+                if lookup.key_column not in table.columns:
+                    problem = f"The key column {lookup.key_column!r} does not exist."
+                else:
+                    index = self._index(source) if not parameters else None
+                    first = index[0] if index else build_index(table, lookup)[0]
+                    row = first.get(normalize_key(key, lookup.ignore_case))
+                    keyname = fields[lookup.key_field].name
+                    missing = f'{keyname} "{key.strip()}"' + (f" ({missing})" if parameters else "")
+            elif table.rows:  # a query for each record without a key: its first row
+                row = 0
             for variable in members:
                 shown = variable.format
-                if row is not None and variable.column in state.table.columns:
-                    result[variable.id] = Value(
-                        apply(shown, state.table.value(row, variable.column))
-                    )
-                elif problem is not None or variable.column not in state.table.columns:
+                if row is not None and variable.column in table.columns:
+                    result[variable.id] = Value(apply(shown, table.value(row, variable.column)))
+                elif problem is not None or variable.column not in table.columns:
                     why = problem or f"The column {variable.column!r} does not exist."
                     result[variable.id] = Value(
                         apply(shown, variable.provisional), provisional=True, problem=why
                     )
                 else:
-                    name = fields[lookup.key_field].name
                     result[variable.id] = Value(
-                        "",
-                        problem=f'{source.name} has no row for {name} "{key.strip()}".',
-                        no_match=True,
+                        "", problem=f"{source.name} has no row for {missing}.", no_match=True
                     )
         return result
 
@@ -299,6 +385,27 @@ class DataSet:
                 apply(shown, variable.provisional), provisional=True, problem=problem
             )
         return self.lookups(result)
+
+
+def build_index(table: Table, lookup: Lookup) -> tuple[dict[str, int], dict[str, int]]:
+    """The first row of each normalized key, and the keys in more than one row (as the
+    first row writes them) with their row counts."""
+    first: dict[str, int] = {}
+    counts: dict[str, int] = {}
+    for row in range(len(table.rows)):
+        key = normalize_key(table.value(row, lookup.key_column), lookup.ignore_case)
+        first.setdefault(key, row)
+        counts[key] = counts.get(key, 0) + 1
+    duplicates = {
+        table.value(first[k], lookup.key_column).strip(): n
+        for k, n in counts.items()
+        if n > 1 and k
+    }
+    return first, duplicates
+
+
+def _text(value: Value | None) -> str:
+    return value.text if value is not None else ""
 
 
 def normalize_key(text: str, ignore_case: bool) -> str:

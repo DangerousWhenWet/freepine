@@ -102,6 +102,10 @@ class SqlParameter(Model):
 
     name: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")]
     value: str = ""
+    # The value comes from this field instead (ADR-0037): a prompted field for a driving
+    # source, or a field of the driving source for a lookup. It is always passed as a
+    # parameter, never put into the query text.
+    field: Id | None = None
 
 
 class SqlSource(Model):
@@ -136,6 +140,26 @@ class SqlSource(Model):
 
 
 Source = Annotated[CsvSource | SqlSource, Field(discriminator="type")]
+
+
+def field_parameters(source: CsvSource | SqlSource) -> list[SqlParameter]:
+    """The SQL parameters that take a field's value (ADR-0037)."""
+    return [p for p in getattr(source, "parameters", []) if p.field is not None]
+
+
+def joins(source: CsvSource | SqlSource) -> bool:
+    """A lookup source that can find rows: it has a key column and a key field, or its
+    query takes field values, so that it runs for each record (ADR-0037)."""
+    lookup = source.lookup
+    return lookup is not None and (lookup.complete or bool(field_parameters(source)))
+
+
+def source_needs(source: CsvSource | SqlSource, fields: dict) -> list[str]:
+    """The sources whose values a lookup needs first: the source of its key field and of
+    the fields its parameters take (ADR-0037)."""
+    used = [source.lookup.key_field] if source.lookup and source.lookup.key_field else []
+    used += [p.field for p in getattr(source, "parameters", []) if p.field]
+    return [fields[f].source for f in used if f in fields and fields[f].source is not None]
 
 
 MAX_COUNTER = 10**15  # whole numbers stay exact in JSON readers that use doubles
@@ -727,11 +751,13 @@ class LabelDocument(Model):
     def lookup_order(self) -> list[CsvSource | SqlSource]:
         """The complete lookup sources, each after the sources that its key comes from."""
         fields = {v.id: v for v in self.variables}
-        waiting = [s for s in self.sources if s.lookup is not None and s.lookup.complete]
-        done: set[str] = {s.id for s in self.sources if s.lookup is None}
+        waiting = [s for s in self.sources if joins(s)]
+        # sources whose fields are known: the driving source, and lookups without a key
+        # (their fields keep their provisional values)
+        done: set[str] = {s.id for s in self.sources if not joins(s)}
         order = []
         while waiting:
-            ready = [s for s in waiting if fields[s.lookup.key_field].source in (None, *done)]
+            ready = [s for s in waiting if set(source_needs(s, fields)) <= done]
             if not ready:  # a cycle: _check_sources refuses it
                 break
             for source in ready:
@@ -745,7 +771,7 @@ class LabelDocument(Model):
         return [
             f'Choose the key column and the key field of the lookup source "{s.name}".'
             for s in self.sources
-            if s.lookup is not None and not s.lookup.complete
+            if s.lookup is not None and not joins(s)
         ]
 
     def _check_sources(self) -> None:
@@ -761,8 +787,26 @@ class LabelDocument(Model):
                 raise ValueError(f"the lookup source {name!r} refers to unknown field {key!r}")
             if fields[lookup.key_field].source == source.id:
                 raise ValueError(f"the lookup source {source.name!r} cannot use its own field")
-        complete = [s for s in self.sources if s.lookup is not None and s.lookup.complete]
-        if len(self.lookup_order()) != len(complete):
+        for source in self.sources:
+            for parameter in getattr(source, "parameters", []):
+                if parameter.field is None:
+                    continue
+                used = fields.get(parameter.field)
+                if used is None:
+                    raise ValueError(
+                        f"the parameter :{parameter.name} refers to unknown field "
+                        f"{parameter.field!r}"
+                    )
+                if source.lookup is None and (used.source is not None or used.counter):
+                    raise ValueError(
+                        f"the parameter :{parameter.name} of the driving source cannot use "
+                        f"{used.name!r}: it changes with the records"
+                    )
+                if used.source == source.id:
+                    raise ValueError(
+                        f"the parameter :{parameter.name} cannot use a field of its own source"
+                    )
+        if len(self.lookup_order()) != sum(joins(s) for s in self.sources):
             raise ValueError("the lookup sources depend on each other in a cycle")
 
     def _check_print(self) -> None:

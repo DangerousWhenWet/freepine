@@ -59,12 +59,14 @@ class Snapshot:
 
     def fingerprint(self, record: RecordId) -> str:
         """A hash of the record's values from sources: the same row after a reload has the
-        same fingerprint. Counters and clocks are left out: they do not belong to the row."""
+        same fingerprint. Only the driving source's fields count: looked-up values,
+        counters and clocks do not identify the row (ADR-0037)."""
         values = self.values(record)
+        driving = self.document.driving()
         parts = [
             f"{v.id}\x1f{values[v.id].text}"
             for v in self.document.variables
-            if v.source is not None and v.id in values
+            if driving is not None and v.source == driving.id and v.id in values
         ]
         return hashlib.sha256("\x1e".join(parts).encode()).hexdigest()[:20]
 

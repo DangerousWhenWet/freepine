@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from fastapi import Response
-from nicegui import Client, app, background_tasks, context, ui
+from nicegui import Client, app, background_tasks, context, core, ui
 from nicegui import run as nicegui_run
 
 from open_label import files, local_access, recovery, theme
@@ -208,6 +208,7 @@ class LabelView:
 
     def __init__(self, session: DocumentSession, open_error: str | None = None) -> None:
         self.session = session
+        session.data.waiting = self._lookups_waiting
         self.open_error = open_error
         self.record = 0
         self.fonts = default_library()
@@ -314,21 +315,33 @@ class LabelView:
 
     def schedule_reads(self) -> None:
         """Run the pending server queries off the UI thread."""
-        if self.session.data.pending() and not self._reading:
+        data = self.session.data
+        if (data.pending() or data.pending_keys()) and not self._reading:
             self._reading = True
             client = self.client or context.client
             background_tasks.create(self.read_pending(client), name="read SQL sources")
 
+    def _lookups_waiting(self) -> None:
+        """A lookup query waits for a background read (ADR-0037). The values can be
+        computed off the UI thread, for example for a large print job."""
+        if self.client is not None and core.loop is not None:
+            core.loop.call_soon_threadsafe(self.schedule_reads)
+
     async def read_pending(self, client: Client) -> None:
         """Run in a background task: the UI changes need the page's client as context."""
         try:
-            while pending := self.session.data.pending():
+            while (pending := self.session.data.pending()) or self.session.data.pending_keys():
                 data = self.session.data
                 for source in pending:
                     state = await nicegui_run.io_bound(data.read_server, source)
                     if data is not self.session.data:
                         return  # another document was opened meanwhile
                     data.store(source, state)
+                for source, values in data.pending_keys():  # lookups for records (ADR-0037)
+                    state = await nicegui_run.io_bound(data.read_key, source, values)
+                    if data is not self.session.data:
+                        return
+                    data.store_key(source, values, state)
                 with client:
                     self.source_read()
                     if self.data_panel is not None:

@@ -18,9 +18,9 @@ from enum import Enum
 from threading import Event
 from typing import Any
 
-from open_label.data.dataset import Value
+from open_label.data.dataset import KEY_LIMIT, Value
 from open_label.data.formats import clock_text
-from open_label.document.model import LabelDocument, NumberFormat, Variable
+from open_label.document.model import LabelDocument, NumberFormat, Variable, field_parameters
 from open_label.printing.check import (
     BarcodeFailure,
     Problem,
@@ -440,6 +440,9 @@ class Job:
         incomplete = self.document.incomplete_lookups()
         if incomplete:  # the records would miss their looked-up values (ADR-0037)
             return incomplete[0]
+        too_many = self._too_many_keys()
+        if too_many:
+            return too_many
         if not self.choices.records:
             return "No records are selected."
         if not self.plan():
@@ -447,6 +450,29 @@ class Job:
             if plans and all(p.result is Result.ZERO for p in plans):
                 return "No label prints: the quantity is 0 in every selected record."
             return "No label can print: every record is skipped."
+        return None
+
+    def _too_many_keys(self) -> str | None:
+        """A lookup whose query takes field values runs once for each set of values in
+        the job: at most KEY_LIMIT times (ADR-0037)."""
+        if self.snapshot is None:
+            return None
+        for source in self.document.sources:
+            parameters = field_parameters(source)
+            if source.lookup is None or not parameters:
+                continue
+            keys = set()
+            for record in self.choices.records:
+                values = self.snapshot.values(record)
+                keys.add(
+                    tuple(values[p.field].text if p.field in values else "" for p in parameters)
+                )
+            if len(keys) > KEY_LIMIT:
+                return (
+                    f'The lookup source "{source.name}" would run its query for {len(keys):,} '
+                    f"different values. The limit is {KEY_LIMIT:,}: use a key column instead "
+                    "of a parameter, or print fewer records."
+                )
         return None
 
 
