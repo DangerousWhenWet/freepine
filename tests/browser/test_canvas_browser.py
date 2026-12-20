@@ -470,30 +470,31 @@ def test_right_click_selects_and_brackets_restack(serve, example, run_steps):
 
 
 def test_inspector_in_narrow_windows(serve, example, run_steps):
+    # Fixed pauses: waits that poll for the state timed out on the CI VM only (#277).
     body = (
         KEYS
-        + SETTLE
         + """
-        const visible = () => document.querySelector("aside").getBoundingClientRect().x
-            < innerWidth;
         canvas.select(["part-number-text"]);
         await pause();
         const button = [...document.querySelectorAll("button")]
             .find(b => b.innerText.includes("Inspector"));
+        const visible = () => document.querySelector("aside").getBoundingClientRect().x
+            < innerWidth;
         const initial = visible();
         button.click();
-        const closed = await settled(() => !visible() && document.activeElement === button);
+        await pause(500);
+        const closed = !visible() && document.activeElement === button;
         const key = press("F4");
-        await settled(() => visible() && document.activeElement.innerText === "Properties");
+        await pause(500);
         const focused = document.activeElement.innerText;
         const tabs = document.querySelectorAll("aside .q-tab");
         tabs[1].click();
-        await settled(() => document.querySelector("aside").innerText.includes("Sources"));
+        await pause();
         const data = document.querySelector("aside").innerText.includes("Sources");
         press("F4");
-        await settled(() => !visible());
+        await pause(500);
         button.click();
-        await settled(() => visible() && document.activeElement.innerText === "Data");
+        await pause(500);
         return [innerWidth, initial, closed, key, focused, data, visible(),
                 document.activeElement.innerText, canvas.selectedIds()];
         """
