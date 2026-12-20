@@ -269,7 +269,8 @@ async def test_box_overflow_follows_layout_and_undo():
         await user.should_see(marker="text-overflow")
         await user.should_see("Text overflow")
         user.find(marker="warnings").click()
-        await user.should_see("part-number-text: text extends")
+        await user.should_see("ID part-number-text")
+        assert widget(user, "overflow-problem").text == "Part Number: PN-0001"
         history().undo()
         await user.should_not_see(marker="text-overflow")
         widget(user, "prop-wrap").value = False
@@ -288,5 +289,9 @@ async def test_wrapped_text_warns_without_resizing():
         await user.should_see(marker="text-overflow")
         element = document().elements[0]
         assert (element.width, element.height) == (30, 6)
+        await user.should_see(marker="warnings")
+        user.find(marker="warnings").click()
+        excerpt = widget(user, "overflow-problem").text
+        assert excerpt.startswith("M3 x 8 socket") and excerpt.endswith("...")
         widget(user, "run-0-value").value = "M3"
         await user.should_not_see(marker="text-overflow")

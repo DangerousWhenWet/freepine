@@ -1021,14 +1021,16 @@ class LabelView:
                 messages.append(f"{variable.name}: {value.problem} Showing a provisional value.")
         overflow = []
         if self.last_scene:
-            ids = {node.id for node in self.last_scene.walk() if node.text_overflows}
+            boxes = {node.id: node for node in self.last_scene.walk() if node.text_overflows}
             for element in self.session.document.walk():
-                if element.id in ids:
-                    name = element.name or element.id
-                    overflow.append(
-                        f"{name}: text extends beyond its box. "
-                        "Enlarge the box or reduce the font size."
-                    )
+                node = boxes.get(element.id)
+                if node is None or node.text is None:
+                    continue
+                name = (element.name or "").strip()
+                if not name:
+                    text = " ".join(node.text.text.split())
+                    name = text[:36].rstrip() + ("..." if len(text) > 36 else "")
+                overflow.append((name or "Text", element.id))
         if messages or overflow:
             if provisional:
                 warning = "Provisional values"
@@ -1049,8 +1051,15 @@ class LabelView:
                     ui.menu_item("Open Data", on_click=self.show_data).props("dense").mark(
                         "warning-data"
                     )
-                for message in overflow:
-                    ui.label(message).classes("break-all").mark("overflow-problem")
+                if overflow:
+                    if messages:
+                        ui.separator().classes("my-2")
+                    ui.label("Text extends beyond the box").classes("font-medium")
+                    ui.label("Enlarge the box or reduce the font size.")
+                    for name, element_id in overflow:
+                        with ui.column().classes("gap-0 mt-2").style("overflow-wrap: anywhere"):
+                            ui.label(name).classes("font-medium").mark("overflow-problem")
+                            ui.label(f"ID {element_id}").classes("text-xs text-grey-8")
 
     @ui.refreshable_method
     def selection_status(self) -> None:
