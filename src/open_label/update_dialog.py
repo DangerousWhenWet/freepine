@@ -122,24 +122,28 @@ class UpdateDialog:
         self.notes.clear()
         self.get.set_visibility(False)
         self.install_button.set_visibility(False)
+        self.check_button.set_enabled(not self.busy and self._has_address())
         self.status.text = (
             "Check now to look for a newer version."
-            if self.address.value or updates.DEFAULT_RELEASES_URL
+            if self._has_address()
             else "Set a release address before checking."
         )
+
+    def _has_address(self) -> bool:
+        return bool((self.address.value or "").strip() or updates.DEFAULT_RELEASES_URL)
 
     def _busy(self, value: bool) -> None:
         self.busy = value
         for control in (
             self.auto,
             self.pre,
-            self.check_button,
             self.get,
             self.install_button,
             self.save,
         ):
             control.set_enabled(not value)
         self.address.set_enabled(not value and not self.override)
+        self.check_button.set_enabled(not value and self._has_address())
 
     def _preferences(self) -> updates.UpdateSettings:
         address = (self.address.value or "").strip()

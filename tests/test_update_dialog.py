@@ -30,10 +30,12 @@ async def test_preferences_and_manual_check(monkeypatch):
         await user.open("/")
         user.find(marker="open-updates").click()
         await user.should_see("Set a release address")
+        assert not widget(user, "update-check").enabled
         user.find(marker="update-check").click()
         check.assert_not_called()
         assert not widget(user, "update-auto").value
         widget(user, "update-url").value = "https://releases.test/list"
+        assert widget(user, "update-check").enabled
         widget(user, "update-pre").value = True
         user.find(marker="update-save").click()
         check.assert_not_called()
