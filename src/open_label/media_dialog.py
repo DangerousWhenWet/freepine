@@ -36,6 +36,48 @@ async def ask_media_name(default: str) -> str | None:
     return answer
 
 
+STOCK_ICONS = {
+    "roll": (
+        '<ellipse cx="7" cy="11" rx="5" ry="8"/>'
+        '<ellipse cx="7" cy="11" rx="1.6" ry="3"/>'
+        '<path d="M7 3h8c3 0 5 4 5 8v4l2 4H7M12 13h8"/>'
+    ),
+    "tape": '<path d="M2 7h20l-2 3 2 3-2 4H2zM6 7v10M10 11h6M10 14h4"/>',
+    "sheet": '<rect x="4" y="2" width="16" height="20" rx="1"/><path d="M12 2v20M4 9h16M4 15h16"/>',
+}
+
+
+def _diagram(media: Media) -> str:
+    """Draw validated dimensions only. Repeat the slot without one node per label."""
+    if media.page is None:
+        width, height = media.width, media.height
+        shape = (
+            f'<rect width="{width}" height="{height}" rx="{media.corner_radius}" '
+            'fill="white" stroke="currentColor" vector-effect="non-scaling-stroke"/>'
+        )
+        caption = "Label proportions"
+    else:
+        width, height = media.page.width, media.page.height
+        caption = f"Sheet with {media.columns} across and {media.rows} down"
+        shape = f"""
+        <rect width="{width}" height="{height}" fill="white" stroke="currentColor"/>
+        <defs>
+          <pattern id="slots" width="{media.pitch_x}" height="{media.pitch_y}"
+                   patternUnits="userSpaceOnUse">
+            <rect width="{media.width}" height="{media.height}" rx="{media.corner_radius}"
+                  fill="var(--ol-subtle)" stroke="currentColor" stroke-width="1.6"/>
+          </pattern>
+        </defs>
+        <g transform="translate({media.margin_left} {media.margin_top})">
+          <rect width="{media.columns * media.pitch_x}" height="{media.rows * media.pitch_y}"
+                fill="url(#slots)"/>
+        </g>"""
+    return (
+        f'<svg viewBox="0 0 {width} {height}" width="225" height="132" '
+        f'role="img" aria-label="{caption}">{shape}</svg>'
+    )
+
+
 class NewDialog:
     """New label: choose its media from the library. `create` makes the document."""
 
@@ -50,19 +92,19 @@ class NewDialog:
         with frame.body, ui.element("div").classes("ol-split"):
             with ui.column():
                 with ui.row().classes("w-full gap-1 no-wrap"):
-                    for kind, icon in (
-                        ("roll", "receipt_long"),
-                        ("tape", "straighten"),
-                        ("sheet", "grid_on"),
-                    ):
-                        self.kinds[kind] = (
-                            ui.button(
-                                kind.title(), icon=icon, on_click=lambda k=kind: self._filter(k)
-                            )
-                            .classes("flex-1")
-                            .props("dense")
-                            .mark(f"new-{kind}")
-                        )
+                    for kind, icon in STOCK_ICONS.items():
+                        button = ui.button(on_click=lambda k=kind: self._filter(k))
+                        button.classes("flex-1").props("dense").mark(f"new-{kind}")
+                        with button:
+                            ui.html(
+                                '<svg aria-hidden="true" width="20" height="20"'
+                                ' viewBox="0 0 24 24" '
+                                'fill="none" stroke="currentColor" stroke-width="1.6" '
+                                f'stroke-linejoin="round" stroke-linecap="round">{icon}</svg>',
+                                sanitize=False,
+                            ).classes("mr-1")
+                            ui.label(kind.title())
+                        self.kinds[kind] = button
                 self.media = (
                     ui.radio({}, on_change=self._show)
                     .props("dense")
@@ -71,7 +113,9 @@ class NewDialog:
                 )
             with ui.column():
                 with ui.element("div").classes("ol-proof"):
-                    self.diagram = ui.element("div").classes("bg-white border border-blue-400")
+                    self.diagram = (
+                        ui.html(sanitize=False).style("color:var(--ol-accent)").mark("new-diagram")
+                    )
                 self.description = ui.label().mark("new-description")
                 self.length = (
                     ui.number("Label length", min=0.01, step=1, on_change=self._measure)
@@ -156,11 +200,7 @@ class NewDialog:
             return
         self.description.text = describe(media)
         self.size.text = f"{media.width:g} \u00d7 {media.height:g} mm per label"
-        scale = min(225 / media.width, 132 / media.height)
-        self.diagram.style(
-            f"width:{media.width * scale}px;height:{media.height * scale}px;"
-            f"border-radius:{media.corner_radius * scale}px"
-        )
+        self.diagram.content = _diagram(media)
 
     def _remove(self) -> None:
         entry = self._entry()
