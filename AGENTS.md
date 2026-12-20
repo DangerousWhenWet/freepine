@@ -40,7 +40,9 @@ open-label: an open-source desktop label designer and printing tool. Read
   into the history.
 - Merges in the Gitea web UI use the templates in `.gitea/default_merge_message/`.
   Without them, Gitea adds a `Reviewed-on:` line with the server address.
-- One branch and one PR per issue. The PR description says `Closes #N`.
+- Usually one branch and one PR per issue. Small or closely related issues can share
+  one PR, for example visual polish or two bugs in the same function. The PR
+  description has a `Closes #N` line for each issue.
 - Run all tests before a merge. Merge only tested work: the local checks and the Gitea
   CI check `CI / test (pull_request)` must both pass.
 - Doc-only changes can go directly to `main`.
