@@ -87,11 +87,30 @@ class DocumentSession:
         if target is None:
             raise ValueError("The document has no file name yet.")
         old_dir = document_dir(self.path)
-        if target.parent != old_dir:
-            for source in self.document.sources:
-                paths.rebase(source, old_dir, target.parent)
-        self.left_out = embedding.update_package(self.package, default_library())
-        container.save(self.package, target)
+        # What saving changes before it writes. When the write fails, it is put back, so
+        # the session still describes its old file (#190).
+        document = self.document
+        before = (
+            [(s, s.path, getattr(s, "absolute_path", None)) for s in document.sources],
+            list(document.fonts),
+            list(document.assets),
+            dict(self.package.assets),
+            self.left_out,
+        )
+        try:
+            if target.parent != old_dir:
+                for source in document.sources:
+                    paths.rebase(source, old_dir, target.parent)
+            self.left_out = embedding.update_package(self.package, default_library())
+            container.save(self.package, target)
+        except BaseException:
+            sources, document.fonts, document.assets, assets, self.left_out = before
+            self.package.assets.clear()
+            self.package.assets.update(assets)
+            for source, path, absolute in sources:
+                if path is not None:  # file sources; a database server has no path
+                    source.path, source.absolute_path = path, absolute
+            raise
         self.history.mark_saved()
         self.path = target
         self.data.document_dir = target.parent
