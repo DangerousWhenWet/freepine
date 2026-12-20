@@ -46,3 +46,5 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0033](0033-release-signing-keys.md) | Release signing keys: two minisign keys, stored offline | Accepted |
 | [0034](0034-editor-theme.md) | Shared inspector theme | Accepted |
 | [0035](0035-tool-rail.md) | Tool rail workspace | Accepted |
+| [0036](0036-label-state-file.md) | A state file next to each label for counters and print history | Proposed |
+| [0037](0037-driving-and-lookup-sources.md) | One driving source and lookup sources | Proposed |
