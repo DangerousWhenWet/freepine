@@ -197,3 +197,74 @@ async def test_with_a_data_source_each_printed_record_gets_the_next_number(print
         )
     finally:
         app.set_document(None)
+
+
+async def test_counters_advance_when_the_printer_choice_cannot_be_saved(
+    printing, saved, monkeypatch
+):
+    """Issue #188: the preference is independent of the counters and of the report."""
+    from open_label.printing.settings import PrintSettings
+
+    def fail(self):
+        raise IsADirectoryError(21, "Is a directory", str(self.path))
+
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    monkeypatch.setattr(PrintSettings, "_save", fail)
+    session = app._current_session()
+    async with user_simulation(root=app.root) as user:
+        await open_print(user)
+        widget(user, "print-numbers").value = 3
+        user.find(marker="print-send").click()
+        await user.should_see("Sent 3 labels to PT-D600")
+        await user.should_see("The printer choice cannot be saved")
+    assert printed(printing.jobs[0]) == ["SN 001043", "SN 001044", "SN 001045"]
+    assert session.document.variables[0].counter.next == 1046
+    assert container.load(saved).document.variables[0].counter.next == 1046
+
+
+async def test_a_failed_job_uses_no_numbers(printing, saved):
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    printing.fail = "The printer is offline."
+    async with user_simulation(root=app.root) as user:
+        await open_print(user)
+        widget(user, "print-numbers").value = 3
+        user.find(marker="print-send").click()
+        await user.should_see("The printer is offline.")
+    assert app._current_session().document.variables[0].counter.next == 1043
+    assert container.load(saved).document.variables[0].counter.next == 1043
+
+
+async def test_the_submitted_numbers_count_when_the_dialog_changes_during_the_job(printing, saved):
+    """Issue #189: the advances are those of the submitted labels, not of the controls
+    when the printer answers."""
+    import asyncio
+    import threading
+
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    release = threading.Event()
+    accept = printing.print
+
+    def slow_print(*args, **kwargs):
+        result = accept(*args, **kwargs)  # records the scenes
+        assert release.wait(10)
+        return result
+
+    printing.print = slow_print
+    session = app._current_session()
+    async with user_simulation(root=app.root) as user:
+        await open_print(user)
+        widget(user, "print-numbers").value = 3
+        user.find(marker="print-send").click()
+        for _ in range(200):
+            if printing.jobs:
+                break
+            await asyncio.sleep(0.01)
+        assert printed(printing.jobs[0]) == ["SN 001043", "SN 001044", "SN 001045"]
+        widget(user, "print-numbers").value = 1  # while the job is pending
+        release.set()
+        await user.should_see("Sent 3 labels to PT-D600")
+        assert session.document.variables[0].counter.next == 1046
+        assert container.load(saved).document.variables[0].counter.next == 1046
+        user.find(marker="label-canvas").trigger("shortcut", {"action": "print"})
+        await user.should_see(marker="print")
+        assert widget(user, "print-first-serial").value == 1046  # the next job

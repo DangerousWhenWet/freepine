@@ -156,10 +156,13 @@ class PrintDialog:
         values_for: Callable[[int], Mapping[str, Value]] = lambda _record: {},
         counters_printed: Callable[[dict[str, int]], None] = lambda _next: None,
         has_file: Callable[[], bool] = lambda: True,
+        bind_counters: Callable[[], Callable[[dict[str, int]], None]] | None = None,
     ) -> None:
         self.scene_for = scene_for
         self.values_for = values_for
         self.counters_printed = counters_printed
+        # At submission: where the counter advances of the job go when it is accepted.
+        self.bind_counters = bind_counters or (lambda: self.counters_printed)
         self.has_file = has_file
         self.first: dict[str, int] = {}  # the first number of each counter in this job
         self.job_time: datetime | None = None  # set while the labels of a job are made
@@ -525,18 +528,16 @@ class PrintDialog:
         self.send.set_enabled(self.blocked is None and not self.busy)
         self.test.set_enabled(self._can_test() and not self.busy)
 
-    def _numbers_used(self) -> None:
-        """The job was accepted: each counter's next value moves past its numbers, and
-        never goes down (ADR-0026)."""
+    def counter_advances(self) -> dict[str, int]:
+        """Each counter's next value after the job that the dialog shows now: past its
+        numbers, never lower than before (ADR-0026)."""
         count = len(self.printed_records())
         advanced = {}
         for variable in used_counters(self.document()):
             counter = variable.counter
             last_next = self.first.get(variable.id, counter.next) + count * counter.step
             advanced[variable.id] = max(counter.next, last_next)
-        if advanced:
-            self.counters_printed(advanced)
-        self.first = {}
+        return advanced
 
     def _can_test(self) -> bool:
         """A test print needs a printer, and a current record that is not skipped."""
@@ -559,7 +560,11 @@ class PrintDialog:
             return
         dpi = self.backend.resolution(self.queue)
         skipped = f" Skipped {record_list(self.skipped)}." if self.skipped else ""
-        await self._send(self.labels(dpi), self.title(), skipped)
+        # The numbers of the submitted labels, and the document they belong to. The
+        # dialog can change while the printer works on the job (#189).
+        advanced = self.counter_advances()
+        apply = self.bind_counters() if advanced else None
+        await self._send(self.labels(dpi), self.title(), skipped, advanced, apply)
 
     async def test_print(self) -> None:
         """One label of the current record, without a mark (ADR-0025). It does not count
@@ -571,7 +576,17 @@ class PrintDialog:
         scene = self.scene_for(self.current_record(), dpi, self.counter_values(0))
         await self._send([scene], f"{self.title()} (test)", "", test=True)
 
-    async def _send(self, scenes: list[Scene], title: str, note: str, test: bool = False) -> None:
+    async def _send(
+        self,
+        scenes: list[Scene],
+        title: str,
+        note: str,
+        advanced: dict[str, int] | None = None,
+        apply: Callable[[dict[str, int]], None] | None = None,
+        test: bool = False,
+    ) -> None:
+        """Submit the job. When the printer accepts it, apply the counter advances that
+        were captured with the scenes. A test print or a failed job uses no numbers."""
         assert self.queue is not None and self.profile is not None
         queue, profile, media = self.queue, self.profile, self.document().media
         self.busy = True
@@ -596,9 +611,13 @@ class PrintDialog:
             self.busy = False
             self.send.set_enabled(self.blocked is None)
             self.test.set_enabled(self._can_test())
-        self.settings.remember(media_key(media), queue)
-        if not test:
-            self._numbers_used()
+        if advanced and apply is not None and not test:
+            apply(advanced)
+            self.first = {}
+        try:  # a preference: it must not stop the counters or the report (#188)
+            self.settings.remember(media_key(media), queue)
+        except OSError as error:
+            ui.notify(f"The printer choice cannot be saved: {error}", type="warning")
         count = (
             "a test label"
             if test
