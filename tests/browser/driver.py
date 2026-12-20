@@ -4,7 +4,9 @@ Usage: python driver.py URL STEPS_JSON [WIDTH]
 
 STEPS_JSON is a list of JavaScript function bodies. Each runs as an async function with
 `canvas` (the label canvas component) in scope. Its return value, or its error, is
-recorded. Not a test module: tests/browser/test_*.py run it in a subprocess.
+recorded. A step {"width": N} instead resizes the window and loads the page again, with
+no result: one driver can test several widths (#277). Not a test module:
+tests/browser/test_*.py run it in a subprocess.
 
 Results come back as console messages. The runJavaScript result callback is not used:
 in PySide6 it sometimes never arrives.
@@ -24,6 +26,7 @@ READY_TIMEOUT_MS = 30000
 READY_ATTEMPTS = 2
 STEP_TIMEOUT_MS = 20000
 LOAD_ATTEMPTS = 4
+HEIGHT = 800
 
 url, steps = sys.argv[1], json.loads(sys.argv[2])
 results: list = []
@@ -61,7 +64,7 @@ class Page(QWebEnginePage):
 
 
 def run_next() -> None:
-    global index, watchdog
+    global index, watchdog, started
     if watchdog is not None:
         watchdog.stop()
     if index == len(steps):
@@ -69,6 +72,11 @@ def run_next() -> None:
         return
     body = steps[index]
     index += 1
+    if isinstance(body, dict):  # a new window width, and a new page: loaded() goes on
+        view.resize(QSize(int(body["width"]), HEIGHT))
+        started = False
+        view.reload()
+        return
     view.page().runJavaScript(
         "(async () => {"
         " const canvas = getElement(document.querySelector('.konvajs-content').parentElement);"
@@ -112,7 +120,7 @@ def loaded(ok: bool) -> None:
 app = QApplication(sys.argv)
 view = QWebEngineView()
 view.setPage(Page(view))
-view.resize(QSize(int(sys.argv[3]) if len(sys.argv) > 3 else 1280, 800))
+view.resize(QSize(int(sys.argv[3]) if len(sys.argv) > 3 else 1280, HEIGHT))
 view.show()
 view.loadFinished.connect(loaded)
 view.page().loadingChanged.connect(
