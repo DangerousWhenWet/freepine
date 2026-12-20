@@ -7,9 +7,9 @@ import pytest
 from nicegui.testing import User, user_simulation
 from pydantic import ValidationError
 
-from open_label import app
-from open_label.data.formats import apply
-from open_label.document.model import (
+from freepine import app
+from freepine.data.formats import apply
+from freepine.document.model import (
     Counter,
     DateFormat,
     NumberFormat,
@@ -54,9 +54,9 @@ def test_a_counter_has_no_format():
 
 @pytest.fixture
 def part_label(tmp_path):
-    for name in ("part-label.olabel", "parts.csv"):
+    for name in ("part-label.fpine", "parts.csv"):
         shutil.copy(EXAMPLES / name, tmp_path / name)
-    app.set_document(tmp_path / "part-label.olabel")
+    app.set_document(tmp_path / "part-label.fpine")
     yield app._current_session()
     app.set_document(None)
 

@@ -4,9 +4,9 @@ import pytest
 from nicegui.testing import User, user_simulation
 from pydantic import ValidationError
 
-from open_label import app
-from open_label.data.dataset import DataSet
-from open_label.document.model import (
+from freepine import app
+from freepine.data.dataset import DataSet
+from freepine.document.model import (
     Counter,
     LabelDocument,
     LiteralRun,
@@ -15,7 +15,7 @@ from open_label.document.model import (
     Variable,
     VariableRun,
 )
-from open_label.editing.commands import EditError, History, SetVariable
+from freepine.editing.commands import EditError, History, SetVariable
 
 
 def labelled(counter: Counter) -> LabelDocument:
@@ -63,10 +63,10 @@ def test_counter_settings_change_through_undoable_commands():
 
 @pytest.fixture
 def blank(tmp_path):
-    from open_label.document import container
-    from open_label.document.container import DocumentPackage
+    from freepine.document import container
+    from freepine.document.container import DocumentPackage
 
-    path = tmp_path / "blank.olabel"
+    path = tmp_path / "blank.fpine"
     text = TextElement(id="t", x=2, y=2, width=40, height=8, runs=[LiteralRun(text="SN ")])
     container.save(
         DocumentPackage(LabelDocument(media=Media(width=50, height=20), elements=[text])), path

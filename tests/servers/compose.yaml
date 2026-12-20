@@ -1,10 +1,10 @@
 # Database servers for the real-server SQL tests (ADR-0028). Local test data only.
 #
 #   docker compose -f tests/servers/compose.yaml up -d --wait
-#   OPEN_LABEL_TEST_POSTGRES=labels:labels@127.0.0.1:55432/stock \
-#   OPEN_LABEL_TEST_MYSQL=labels:labels@127.0.0.1:53306/stock .venv/bin/pytest tests/data
+#   FREEPINE_TEST_POSTGRES=labels:labels@127.0.0.1:55432/stock \
+#   FREEPINE_TEST_MYSQL=labels:labels@127.0.0.1:53306/stock .venv/bin/pytest tests/data
 #   docker compose -f tests/servers/compose.yaml down
-name: open-label-test
+name: freepine-test
 
 services:
   postgres:

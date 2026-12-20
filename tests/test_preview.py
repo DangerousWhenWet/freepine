@@ -9,10 +9,10 @@ import zxingcpp
 from nicegui import ui
 from nicegui.testing import User, user_simulation
 
-from open_label import app
-from open_label.render.skia_output import MM_TO_PT
+from freepine import app
+from freepine.render.skia_output import MM_TO_PT
 
-EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.olabel"
+EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.fpine"
 
 
 @pytest.fixture(autouse=True)

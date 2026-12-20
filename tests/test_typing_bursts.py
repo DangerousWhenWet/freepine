@@ -5,10 +5,10 @@ from pathlib import Path
 import pytest
 from nicegui.testing import user_simulation
 
-from open_label import app, properties
-from open_label.properties import TypingBurst
+from freepine import app, properties
+from freepine.properties import TypingBurst
 
-EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.olabel"
+EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.fpine"
 
 
 def feed(burst: TypingBurst, values: list[str], times: list[float] | None = None, field=1):

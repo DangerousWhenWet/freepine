@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Freepine
+Comment=Design and print labels
+Exec=freepine %f
+Icon=freepine
+Categories=Graphics;Office;
+Terminal=false

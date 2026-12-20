@@ -6,12 +6,12 @@ import pypdf
 import pytest
 from test_cups_printing import FONTS, PRINTER, box, render
 
-from open_label.document.model import LabelDocument, Media
-from open_label.printing import compose, cups, jobs
-from open_label.printing.check import preflight
-from open_label.printing.compose import ComposeError, JobSlots
-from open_label.printing.profiles import Profile
-from open_label.render.scene import build_scene
+from freepine.document.model import LabelDocument, Media
+from freepine.printing import compose, cups, jobs
+from freepine.printing.check import preflight
+from freepine.printing.compose import ComposeError, JobSlots
+from freepine.printing.profiles import Profile
+from freepine.render.scene import build_scene
 
 # 2 columns x 3 rows of 80 x 40 mm labels, gaps of 10 mm, on a 200 x 160 mm page
 SHEET = Media(

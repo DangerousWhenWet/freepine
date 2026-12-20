@@ -5,8 +5,8 @@ import pypdfium2 as pdfium
 import pytest
 import zxingcpp
 
-from open_label.data.dataset import Value
-from open_label.document.model import (
+from freepine.data.dataset import Value
+from freepine.document.model import (
     BarcodeElement,
     LabelDocument,
     LiteralPart,
@@ -14,9 +14,9 @@ from open_label.document.model import (
     Variable,
     VariablePart,
 )
-from open_label.render.scene import build_scene, canvas_data
-from open_label.render.skia_output import to_pdf, to_png
-from open_label.text.fonts import FontLibrary
+from freepine.render.scene import build_scene, canvas_data
+from freepine.render.skia_output import to_pdf, to_png
+from freepine.text.fonts import FontLibrary
 
 
 @pytest.fixture(scope="module")

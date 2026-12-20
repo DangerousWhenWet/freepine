@@ -10,13 +10,13 @@ from pathlib import Path
 import pytest
 from nicegui.testing import user_simulation
 
-from open_label import app, recovery
-from open_label.document import to_json
-from open_label.document.model import Media, TextElement
-from open_label.editing.commands import InsertElement
-from open_label.session import DocumentSession
+from freepine import app, recovery
+from freepine.document import to_json
+from freepine.document.model import Media, TextElement
+from freepine.editing.commands import InsertElement
+from freepine.session import DocumentSession
 
-EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.olabel"
+EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.fpine"
 
 
 class Dialogs:
@@ -69,8 +69,8 @@ def test_data_dir_default_is_per_user(monkeypatch, tmp_path):
     monkeypatch.delenv(recovery.DATA_DIR_ENV)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     if sys.platform.startswith("linux"):
-        assert recovery.data_dir() == tmp_path / "open-label"
-    assert recovery.data_dir().name == "open-label"
+        assert recovery.data_dir() == tmp_path / "freepine"
+    assert recovery.data_dir().name == "freepine"
 
 
 def test_writer_follows_the_modified_state(tmp_path):
@@ -85,10 +85,10 @@ def test_writer_follows_the_modified_state(tmp_path):
     info = json.loads(writer.meta.read_text())
     assert info["path"] is None and isinstance(info["pid"], int) and info["time"]
 
-    session.save(tmp_path / "saved.olabel")
+    session.save(tmp_path / "saved.fpine")
     writer.update(session)
     assert not writer.package.exists() and not writer.meta.exists()
-    assert (tmp_path / "saved.olabel").exists()  # the user's file is the only one left
+    assert (tmp_path / "saved.fpine").exists()  # the user's file is the only one left
 
 
 def test_drop_stops_copies_for_that_session(tmp_path):
@@ -117,13 +117,13 @@ def test_broken_files_are_skipped(tmp_path):
 
 
 def test_restore_keeps_the_path_and_is_modified(tmp_path):
-    original = tmp_path / "part-label.olabel"
+    original = tmp_path / "part-label.fpine"
     shutil.copy(EXAMPLE, original)
     shutil.copy(EXAMPLE.with_name("parts.csv"), tmp_path)
     session = edited_session(original)
     make_leftover(tmp_path, session)
     (leftover,) = recovery.leftovers(tmp_path)
-    assert leftover.name == "part-label.olabel" and leftover.original == original
+    assert leftover.name == "part-label.fpine" and leftover.original == original
 
     restored = leftover.restore()
     assert to_json(restored.document) == to_json(session.document)
@@ -159,7 +159,7 @@ async def test_app_writes_and_removes_the_copy(recovering, tmp_path):
         session.history.execute(InsertElement(TextElement(width=10, height=5)))
         await until(copy.exists)
 
-        recovering.answers.append(tmp_path / "label.olabel")
+        recovering.answers.append(tmp_path / "label.fpine")
         user.find(marker="save").click()
         await until(lambda: not copy.exists())
         session.history.execute(InsertElement(TextElement(width=10, height=5)))
@@ -184,33 +184,33 @@ async def test_exit_keeps_unsaved_changes(recovering):
 
 
 async def test_start_offers_leftovers(recovering, app_data, tmp_path):
-    original = tmp_path / "part-label.olabel"
+    original = tmp_path / "part-label.fpine"
     shutil.copy(EXAMPLE, original)
     shutil.copy(EXAMPLE.with_name("parts.csv"), tmp_path)
     make_leftover(recovery.recovery_dir(), edited_session(original))
     make_leftover(recovery.recovery_dir(), edited_session())
     async with user_simulation(root=app.root) as user:
         await user.open("/")
-        await user.should_see("OpenLabel did not close normally")
-        await user.should_see("part-label.olabel")
+        await user.should_see("Freepine did not close normally")
+        await user.should_see("part-label.fpine")
         (later,) = user.find(marker="recovery-later").elements
         assert later.props["autofocus"]
         assert len(user.find(marker="recovery-restore").elements) == 2
         names = [leftover.name for leftover in recovery.leftovers()]  # the dialog's order
         user.find(marker=f"recovery-discard-{names.index('Untitled')}").click()
         await until(lambda: len(recovery.leftovers()) == 1)
-        await user.should_see("OpenLabel did not close normally")  # one row left
+        await user.should_see("Freepine did not close normally")  # one row left
 
-        user.find(marker=f"recovery-restore-{names.index('part-label.olabel')}").click()
-        await user.should_not_see("OpenLabel did not close normally")
+        user.find(marker=f"recovery-restore-{names.index('part-label.fpine')}").click()
+        await user.should_not_see("Freepine did not close normally")
         session = app._current_session()
         assert session.path == original
         assert session.history.modified and not session.history.can_undo
         assert session.document.find("new-text") is not None
-        await user.should_see("part-label.olabel \u2022")
+        await user.should_see("part-label.fpine \u2022")
         assert recovery.leftovers() == []  # the old copy is gone ...
         assert app._recovery.package.exists()  # ... after this process wrote its own
 
     async with user_simulation(root=app.root) as user:
         await user.open("/")
-        await user.should_not_see("OpenLabel did not close normally")  # offered once
+        await user.should_not_see("Freepine did not close normally")  # offered once

@@ -20,7 +20,7 @@ def tag(name: str) -> str:
 
 @pytest.mark.parametrize("name", ["test", "package"])
 def test_ci_yml_uses_the_image_of_the_current_dockerfile(name):
-    used = re.findall(rf"open-label-ci:({name}-[0-9a-f]+)", CI.read_text(encoding="utf-8"))
+    used = re.findall(rf"freepine-ci:({name}-[0-9a-f]+)", CI.read_text(encoding="utf-8"))
     assert used == [tag(name)], (
         f"{name}.Dockerfile changed: build and push its image with .gitea/ci-images/build.sh"
         f" (docs/ci-setup.md, CI images), then use the tag {tag(name)} in ci.yml."

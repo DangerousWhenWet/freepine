@@ -1,6 +1,6 @@
 # Spike #8: barcode encoder libraries
 
-Issue: jbechen/open-label#8. Date: 2026-12-17. Result: [ADR-0014](../../docs/adr/0014-zint-encodes-barcodes.md) (proposed).
+Issue: jbechen/freepine#8. Date: 2026-12-17. Result: [ADR-0014](../../docs/adr/0014-zint-encodes-barcodes.md) (proposed).
 
 ## Question
 

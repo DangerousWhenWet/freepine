@@ -1,8 +1,8 @@
 """Issue #46 in a real browser engine: pointer gestures on the canvas reach the document
 and come back as a new scene."""
 
-from open_label.document import container
-from open_label.document.model import (
+from freepine.document import container
+from freepine.document.model import (
     GroupElement,
     LabelDocument,
     LiteralRun,
@@ -126,7 +126,7 @@ def test_double_click_enters_a_group(serve, run_steps, tmp_path):
         media=Media(width=40, height=20),
         elements=[GroupElement(id="g", x=5, y=5, children=[text("t1", 0), text("t2", 12)])],
     )
-    path = tmp_path / "group.olabel"
+    path = tmp_path / "group.fpine"
     container.save(container.DocumentPackage(document), path)
     click = """
         const p = canvas.stagePoint("t1", 5, 2.5);
@@ -234,7 +234,7 @@ def test_resizing_a_group_resizes_its_children(serve, run_steps, tmp_path):
         media=Media(width=40, height=20),
         elements=[GroupElement(id="g", x=5, y=5, children=[text("t1", 0), text("t2", 12)])],
     )
-    path = tmp_path / "group.olabel"
+    path = tmp_path / "group.fpine"
     container.save(container.DocumentPackage(document), path)
     results = run_steps(
         serve(path),

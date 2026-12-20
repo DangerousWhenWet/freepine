@@ -81,14 +81,14 @@ the field's value as text after its format (ADR-0027), without letter case.
 
 ### Operator mode
 
-- `open-label run FILE` opens the label in a print-only window. The window can also be
+- `freepine run FILE` opens the label in a print-only window. The window can also be
   opened from the editor's File menu.
 - The window has the prompted fields' form (#233), the record choice (modes and filter),
   the copies or quantity, the preview, **Print** and **Test print**, the printer choice,
   and the label's print history with **Reprint** (ADR-0036).
 - It has no editing, no Data panel changes and no Save. The data sources can be read
   again.
-- Operator mode is a convenience, not access control. A user who can start OpenLabel can
+- Operator mode is a convenience, not access control. A user who can start Freepine can
   also open the editor. The documentation says so.
 
 ### Command line

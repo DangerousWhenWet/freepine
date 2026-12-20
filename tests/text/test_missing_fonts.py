@@ -6,8 +6,8 @@ import pytest
 import skia
 from nicegui.testing import User, user_simulation
 
-from open_label import app
-from open_label.document.model import (
+from freepine import app
+from freepine.document.model import (
     GroupElement,
     LabelDocument,
     LiteralRun,
@@ -16,12 +16,12 @@ from open_label.document.model import (
     TextElement,
     TextStyle,
 )
-from open_label.printing.check import missing_font_problems
-from open_label.render.scene import build_scene, canvas_data
-from open_label.text.fonts import FontLibrary, default_library
-from open_label.text.missing import missing_fonts, missing_message
+from freepine.printing.check import missing_font_problems
+from freepine.render.scene import build_scene, canvas_data
+from freepine.text.fonts import FontLibrary, default_library
+from freepine.text.missing import missing_fonts, missing_message
 
-EXAMPLE = Path(__file__).parent.parent.parent / "examples" / "part-label.olabel"
+EXAMPLE = Path(__file__).parent.parent.parent / "examples" / "part-label.fpine"
 NOWHERE = "No Such Font 7f3a"
 
 

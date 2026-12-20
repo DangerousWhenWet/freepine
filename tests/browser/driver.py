@@ -20,8 +20,8 @@ from PySide6.QtWebEngineCore import QWebEnginePage
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication
 
-MARK = "__open_label_step__"
-READY = "__open_label_ready__"
+MARK = "__freepine_step__"
+READY = "__freepine_ready__"
 READY_TIMEOUT_MS = 30000
 READY_ATTEMPTS = 2
 STEP_TIMEOUT_MS = 20000

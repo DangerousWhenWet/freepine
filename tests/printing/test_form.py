@@ -7,8 +7,8 @@ import sys
 
 import pytest
 
-from open_label.data.dataset import Value
-from open_label.document.model import (
+from freepine.data.dataset import Value
+from freepine.document.model import (
     Choice,
     CsvSource,
     Expression,
@@ -20,8 +20,8 @@ from open_label.document.model import (
     Variable,
     VariableRun,
 )
-from open_label.printing import planner
-from open_label.printing.form import (
+from freepine.printing import planner
+from freepine.printing.form import (
     Form,
     FormState,
     LabelSteps,
@@ -32,8 +32,8 @@ from open_label.printing.form import (
     form,
     needs_steps,
 )
-from open_label.printing.planner import Check, Choices
-from open_label.printing.selection import Snapshot
+from freepine.printing.planner import Check, Choices
+from freepine.printing.selection import Snapshot
 
 
 def prompted(variable_id, name, **prompt) -> Variable:
@@ -297,7 +297,7 @@ class NoNiceGUI:
             raise ImportError("NiceGUI is not available")
 
 sys.meta_path.insert(0, NoNiceGUI())
-from open_label.printing import form
+from freepine.printing import form
 assert "nicegui" not in sys.modules
 """
     result = subprocess.run(

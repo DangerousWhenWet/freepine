@@ -41,7 +41,7 @@ write access while the runner is on this host.
   ENABLED = true
   ```
 
-- The open-label repository already has Actions turned on
+- The freepine repository already has Actions turned on
   (**Settings → Repository → Actions**).
 
 ### 2. Get a registration token
@@ -49,7 +49,7 @@ write access while the runner is on this host.
 1. Open the repository, then **Settings → Actions → Runners**.
 2. Click **Create new runner** and copy the token.
 
-A repository runner takes jobs only from open-label. To share it with other
+A repository runner takes jobs only from freepine. To share it with other
 repositories later, make the token in **Site Administration → Actions → Runners**
 instead.
 
@@ -84,7 +84,7 @@ container:
 
 A label is a name that a workflow asks for with `runs-on`. The part after the name
 says how the runner runs the job: here in a Docker container with the image
-`gitea/runner-images:ubuntu-latest`. The open-label workflow chooses its own image
+`gitea/runner-images:ubuntu-latest`. The freepine workflow chooses its own image
 with `container:`, but it still needs a runner with the `ubuntu-latest` label.
 
 ### 5. Your CA certificate (if needed)
@@ -210,7 +210,7 @@ A rebuild of an unchanged Dockerfile keeps its tag: jobs then pull the newer ima
 ### 8. Check
 
 Push any commit, or re-run the latest workflow on the **Actions** tab. The `CI`
-workflow installs OpenLabel, runs ruff, and runs pytest with Postgres and MariaDB. The
+workflow installs Freepine, runs ruff, and runs pytest with Postgres and MariaDB. The
 first run is slow because it downloads the images and the Python packages.
 
 If a job fails, open it on the Actions tab. Each step has its own log.
@@ -245,7 +245,7 @@ Do this when you want the source to be public.
    every commit. Run `git log --format='%an <%ae>' | sort -u` in the repository. If an
    address must not be public, ask before you mirror: the history must be rewritten
    first.
-2. Make an empty public repository on GitHub, for example `open-label`. Do not add a
+2. Make an empty public repository on GitHub, for example `freepine`. Do not add a
    README or a license file there.
 3. On GitHub, make a fine-grained personal access token: **Settings → Developer
    settings → Fine-grained tokens**. Give it access to only that repository, with
@@ -253,7 +253,7 @@ Do this when you want the source to be public.
    expires.
 4. In Gitea, open the repository, then **Settings → Repository → Mirror settings →
    Push mirror**:
-   - Git remote repository URL: `https://github.com/YOUR-NAME/open-label.git`
+   - Git remote repository URL: `https://github.com/YOUR-NAME/freepine.git`
    - Username: your GitHub name. Password: the token.
    - Turn on **Sync when commits are pushed**.
 5. Click **Synchronize now** and check the GitHub repository.
@@ -356,7 +356,7 @@ folders that only the builds use. Keep real-time protection on for the rest of t
 | Folder | What is in it |
 | --- | --- |
 | `C:\Users\runner\.cache\act` | The job folders: checkout, `build`, `dist`, the test installation |
-| `C:\Users\runner\AppData\Local\open-label-ci` | The venvs that the `windows` job reuses (`packaging/ci_venv.py`) |
+| `C:\Users\runner\AppData\Local\freepine-ci` | The venvs that the `windows` job reuses (`packaging/ci_venv.py`) |
 | `C:\Users\runner\AppData\Local\pip\Cache` | pip's download cache |
 | `C:\Program Files\Python313` | Python and its standard library |
 
@@ -365,7 +365,7 @@ As an administrator (the `runner` user is a standard user), in PowerShell:
 ```powershell
 Add-MpPreference -ExclusionPath `
   "C:\Users\runner\.cache\act", `
-  "C:\Users\runner\AppData\Local\open-label-ci", `
+  "C:\Users\runner\AppData\Local\freepine-ci", `
   "C:\Users\runner\AppData\Local\pip\Cache", `
   "C:\Program Files\Python313"
 Get-MpPreference | Select-Object -ExpandProperty ExclusionPath
@@ -419,7 +419,7 @@ release tag `vX.Y.Z` refuses a self-signed certificate; a pre-release tag accept
 
    ```powershell
    $cert = New-SelfSignedCertificate -Type CodeSigningCert `
-     -Subject "CN=OpenLabel Test Signing" -CertStoreLocation Cert:\CurrentUser\My
+     -Subject "CN=Freepine Test Signing" -CertStoreLocation Cert:\CurrentUser\My
    Export-Certificate -Cert $cert -FilePath C:\Users\Public\test-signing.cer
    $cert.Thumbprint
    ```
@@ -444,7 +444,7 @@ release tag `vX.Y.Z` refuses a self-signed certificate; a pre-release tag accept
 4. In Gitea, open the repository, then **Settings → Actions → Variables**. Add the
    variable `WINDOWS_SIGNING_SHA1` with the thumbprint. A thumbprint is not secret.
 5. Push a pre-release tag ([`release.md`](release.md)). The `windows` job signs
-   `OpenLabel.exe`, the installer and its uninstaller, and checks each signature and its
+   `Freepine.exe`, the installer and its uninstaller, and checks each signature and its
    timestamp. Remove the variable to build unsigned files again.
 6. When the card arrives, change the variable to the thumbprint of the Certum
    certificate. The PIN is the one part that this rehearsal cannot test.

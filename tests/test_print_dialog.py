@@ -6,11 +6,11 @@ from pathlib import Path
 import pytest
 from nicegui.testing import User, user_simulation
 
-from open_label import app
-from open_label.document import container
-from open_label.printing.settings import PrintSettings
+from freepine import app
+from freepine.document import container
+from freepine.printing.settings import PrintSettings
 
-EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.olabel"  # 12 mm tape, 4 records
+EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.fpine"  # 12 mm tape, 4 records
 
 
 @pytest.fixture(autouse=True)
@@ -128,7 +128,7 @@ async def test_preview_moved_to_ctrl_shift_p():
 
 
 def use_media(**values) -> None:
-    from open_label.document.model import Media
+    from freepine.document.model import Media
 
     app._current_session().document.media = Media(**values)
 
@@ -195,7 +195,7 @@ async def test_tape_has_no_start_slot(printing):
 
 
 async def test_calibrate_prints_the_label_and_saves_your_values(printing):
-    from open_label.printing.profiles import ProfileStore
+    from freepine.printing.profiles import ProfileStore
 
     printing.states = type(printing)(printers=["PT-D600"]).states
     printing._profile = dict(margin_left=0, margin_top=3.4, margin_right=0, margin_bottom=3.6)
@@ -210,7 +210,7 @@ async def test_calibrate_prints_the_label_and_saves_your_values(printing):
         user.find(marker="cal-print").click()
         await user.should_see("Sent the calibration label to PT-D600")
         job = printing.jobs[-1]
-        assert (job["title"], job["pages"][0].height) == ("OpenLabel calibration", 100)
+        assert (job["title"], job["pages"][0].height) == ("Freepine calibration", 100)
 
         assert not widget(user, "cal-save").enabled
         widget(user, "cal-start-top").value = 3.5
@@ -233,7 +233,7 @@ async def test_the_preview_shows_the_dots_of_a_black_only_printer(printing, png_
 
     import numpy as np
 
-    from open_label.document.model import Fill, ShapeElement, Stroke
+    from freepine.document.model import Fill, ShapeElement, Stroke
 
     printing.states = type(printing)(printers=["PT-D600"]).states
     printing.black_only = True
@@ -284,7 +284,7 @@ async def test_test_print_needs_a_printer(printing):
 
 
 def prompt_example(printing, *, per_label=False):
-    from open_label.document.model import Prompt
+    from freepine.document.model import Prompt
 
     printing.states = type(printing)(printers=["Office"]).states
     doc = app._current_session().document
@@ -403,7 +403,7 @@ async def test_reopen_and_confirm_reprint(printing):
 
 
 async def test_two_prompt_levels_and_checked_rows(printing):
-    from open_label.document.model import Prompt, Variable
+    from freepine.document.model import Prompt, Variable
 
     doc = prompt_example(printing, per_label=True)
     doc.variables.append(Variable(name="Title", prompt=Prompt(input="text")))
@@ -433,7 +433,7 @@ async def test_two_prompt_levels_and_checked_rows(printing):
 
 
 async def test_quantity_zero_skip_and_label_defaults(printing):
-    from open_label.document.model import Prompt, Variable
+    from freepine.document.model import Prompt, Variable
 
     printing.states = type(printing)(printers=["Office"]).states
     doc = app._current_session().document
@@ -462,7 +462,7 @@ async def test_quantity_zero_skip_and_label_defaults(printing):
 
 
 async def test_enter_stops_for_approval(printing):
-    from open_label.document.model import PrintSettings
+    from freepine.document.model import PrintSettings
 
     doc = prompt_example(printing)
     doc.print = PrintSettings(print_when_complete=True)
@@ -477,7 +477,7 @@ async def test_enter_stops_for_approval(printing):
 
 async def test_background_preflight_and_large_job_cancel(printing, tmp_path):
 
-    from open_label.document.model import Variable
+    from freepine.document.model import Variable
 
     container.save(container.load(EXAMPLE), tmp_path / EXAMPLE.name)  # with an ID
     rows = ["PartNumber,Description,Bin"] + [f"P{i},Item,200" for i in range(51)]
@@ -502,7 +502,7 @@ async def test_background_preflight_and_large_job_cancel(printing, tmp_path):
 
 
 async def test_enter_on_valid_last_input_prints_only_if_configured(printing):
-    from open_label.document.model import PrintSettings
+    from freepine.document.model import PrintSettings
 
     doc = prompt_example(printing)
     printing._profile = dict(margin_left=0, margin_right=0, margin_top=0, margin_bottom=0)

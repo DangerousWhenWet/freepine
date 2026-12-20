@@ -16,11 +16,11 @@ A design file must never contain secrets such as database passwords.
 
 ### Container
 
-A document is one ZIP file with the extension `.olabel`.
+A document is one ZIP file with the extension `.fpine`.
 
 | Entry | Contents |
 | --- | --- |
-| `mimetype` | First entry, stored uncompressed: `application/vnd.open-label+zip`. Lets tools identify the file without parsing it, as in ODF and EPUB. |
+| `mimetype` | First entry, stored uncompressed: `application/vnd.freepine+zip`. Lets tools identify the file without parsing it, as in ODF and EPUB. |
 | `document.json` | The design: page and label geometry, elements, variables, data source references, counter definitions. |
 | `assets/<sha256>.<ext>` | Images, SVG files and embedded fonts. The name is the content hash, so the same file is stored once. |
 | `thumbnail.png` | Optional preview for file browsers. Never read as input. |
@@ -31,7 +31,7 @@ ignored on read and dropped on save.
 
 ### `document.json`
 
-- UTF-8 JSON. Top level: `"format": "open-label"` and `"format_version": <integer>`.
+- UTF-8 JSON. Top level: `"format": "freepine"` and `"format_version": <integer>`.
 - Units: millimetres for lengths, degrees for angles, points for font sizes.
 - Elements have stable IDs that never change after creation. Children are stored in their
   parent; sibling order is stacking order. Geometry is parent-relative (ADR-0013: no skew,
@@ -85,17 +85,17 @@ A ZIP file is binary, so `git diff` does not show changes by itself. The applica
 provides a command that prints a document as canonical text:
 
 ```sh
-open-label dump label.olabel   # document.json, then one line per asset: hash, type, size, name
+freepine dump label.fpine   # document.json, then one line per asset: hash, type, size, name
 ```
 
 Git uses it through a text conversion driver, documented in the user guide:
 
 ```
 # .gitattributes
-*.olabel diff=olabel
+*.fpine diff=fpine
 
 # git config
-git config diff.olabel.textconv "open-label dump"
+git config diff.fpine.textconv "freepine dump"
 ```
 
 Because the JSON is canonical, the diff shows only what changed: a moved element is a
@@ -107,7 +107,7 @@ changed `x` and `y`; a replaced image is a changed hash.
 - The file is safe to send: it contains no passwords. Opening it on another machine needs
   a one-time connection setup, not a password per print.
 - Version control works with readable diffs after a one-time Git setup. Merging two
-  branches that changed the same `.olabel` file still needs a manual step.
+  branches that changed the same `.fpine` file still needs a manual step.
 - The model code must write canonical JSON and keep IDs stable.
 - New work items: the `dump` command, the connection store (#22), migration tests.
 
@@ -115,7 +115,7 @@ changed `x` and `y`; a replaced image is a changed hash.
 
 - **One JSON file with assets embedded as base64.** Diffs work without Git setup, but an
   image or font becomes a large unreadable block, and every change to it rewrites that block.
-- **A folder (`label.olabel/` with `document.json` and `assets/`).** Diffs work without Git
+- **A folder (`label.fpine/` with `document.json` and `assets/`).** Diffs work without Git
   setup, but a folder is easy to break when it is emailed, attached or copied. Possible
   later as an additional "save as folder" form with the same contents.
 - **SQLite.** Robust, but binary, and it adds a second storage format for the same data.

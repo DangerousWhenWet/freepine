@@ -4,8 +4,8 @@ import math
 
 import pytest
 
-from open_label.document.model import Fill, Hatch, Stroke
-from open_label.render.geometry import (
+from freepine.document.model import Fill, Hatch, Stroke
+from freepine.render.geometry import (
     GeometryError,
     ellipse_path,
     hatch_op,

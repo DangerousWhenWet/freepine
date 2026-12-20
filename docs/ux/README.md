@@ -94,7 +94,7 @@ initial focus on a new literal. See [ADR-0004](../adr/0004-direct-editing-and-pe
 
 ## Compact B text inspector (#201)
 
-These captures show the first record of `examples/part-label.olabel` in Qt
+These captures show the first record of `examples/part-label.fpine` in Qt
 WebEngine. Select the part number to compare its literal prefix and linked
 field. Both versions include the Inspector button from #195.
 

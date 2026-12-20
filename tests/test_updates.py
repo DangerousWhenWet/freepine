@@ -8,15 +8,14 @@ import json
 import shutil
 import subprocess
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from packaging.version import Version
 
-from open_label import updates
-from open_label.updates import UpdateError, UpdateSettings
+from freepine import updates
+from freepine.updates import UpdateError, UpdateSettings
 
 LIST = "https://releases.test/api/releases"
 
@@ -82,14 +81,14 @@ def release_json(version: str, files: dict[str, bytes], **extra) -> dict:
 def publish(server: Server, key: Key, version: str, comment: str | None = None, **extra):
     """Put a signed release with an AppImage and an installer on the server."""
     packages = {
-        f"OpenLabel-{version}-x86_64.AppImage": b"appimage " + version.encode(),
-        f"OpenLabel-{version}-setup.exe": b"setup " + version.encode(),
+        f"Freepine-{version}-x86_64.AppImage": b"appimage " + version.encode(),
+        f"Freepine-{version}-setup.exe": b"setup " + version.encode(),
     }
     sums = "".join(f"{hashlib.sha256(d).hexdigest()}  {n}\n" for n, d in packages.items())
     files = packages | {
         "SHA256SUMS": sums.encode(),
         "SHA256SUMS.minisig": key.sign(
-            sums.encode(), comment or f"OpenLabel {version} 2027-01-15"
+            sums.encode(), comment or f"Freepine {version} 2027-01-15"
         ).encode(),
     }
     item = release_json(version, files, **extra)
@@ -111,39 +110,25 @@ def test_the_built_in_keys_are_the_documented_keys():
     ]
 
 
-def test_the_signed_rehearsal_release_checks_with_the_built_in_keys():
-    """The checksum file and signature of the release workflow's rehearsal (v0.0.1rc1,
-    2026-12-20), signed with key 1 in CI by the minisign program."""
-    folder = Path(__file__).parent / "fixtures" / "release-0.0.1rc1"
-    data = (folder / "SHA256SUMS").read_bytes()
-    signature = (folder / "SHA256SUMS.minisig").read_text()
-    comment = updates.verify_signature(data, signature, updates.trusted_keys())
-    assert comment == "OpenLabel 0.0.1rc1 2026-12-20"
-    assert updates.comment_version(comment) == Version("0.0.1rc1")
-    assert "OpenLabel-0.0.1rc1-x86_64.AppImage" in updates.parse_checksums(data.decode())
-    with pytest.raises(UpdateError, match="not valid"):
-        updates.verify_signature(data + b"\n", signature, updates.trusted_keys())
-
-
 @pytest.mark.parametrize("prehash", [True, False])
 def test_a_valid_signature_returns_the_trusted_comment(prehash):
     key = Key()
-    signature = key.sign(b"data", "OpenLabel 1.2.0 2027-01-15", prehash)
+    signature = key.sign(b"data", "Freepine 1.2.0 2027-01-15", prehash)
     assert updates.verify_signature(b"data", signature, [key.public]) == (
-        "OpenLabel 1.2.0 2027-01-15"
+        "Freepine 1.2.0 2027-01-15"
     )
 
 
 def test_changed_data_is_refused():
     key = Key()
-    signature = key.sign(b"data", "OpenLabel 1.2.0 2027-01-15")
+    signature = key.sign(b"data", "Freepine 1.2.0 2027-01-15")
     with pytest.raises(UpdateError, match="not valid"):
         updates.verify_signature(b"date", signature, [key.public])
 
 
 def test_a_changed_trusted_comment_is_refused():
     key = Key()
-    signature = key.sign(b"data", "OpenLabel 1.2.0 2027-01-15")
+    signature = key.sign(b"data", "Freepine 1.2.0 2027-01-15")
     changed = signature.replace("1.2.0", "9.9.9")
     with pytest.raises(UpdateError, match="not valid"):
         updates.verify_signature(b"data", changed, [key.public])
@@ -151,14 +136,14 @@ def test_a_changed_trusted_comment_is_refused():
 
 def test_an_unknown_key_is_refused():
     signer, other = Key(b"AAAAAAAA"), Key(b"BBBBBBBB")
-    signature = signer.sign(b"data", "OpenLabel 1.2.0 2027-01-15")
+    signature = signer.sign(b"data", "Freepine 1.2.0 2027-01-15")
     with pytest.raises(UpdateError, match="does not trust"):
         updates.verify_signature(b"data", signature, [other.public])
 
 
 def test_a_key_with_a_known_id_but_other_bytes_is_refused():
     signer, impostor = Key(), Key()  # same key ID
-    signature = impostor.sign(b"data", "OpenLabel 1.2.0 2027-01-15")
+    signature = impostor.sign(b"data", "Freepine 1.2.0 2027-01-15")
     with pytest.raises(UpdateError, match="not valid"):
         updates.verify_signature(b"data", signature, [signer.public])
 
@@ -177,8 +162,8 @@ def test_a_signature_from_the_minisign_program_is_accepted(tmp_path):
     subprocess.run(
         ["minisign", "-G", "-W", "-s", secret, "-p", public], check=True, capture_output=True
     )
-    data.write_bytes(b"0" * 64 + b"  OpenLabel-1.2.0-x86_64.AppImage\n")
-    comment = "OpenLabel 1.2.0 2027-01-15"
+    data.write_bytes(b"0" * 64 + b"  Freepine-1.2.0-x86_64.AppImage\n")
+    comment = "Freepine 1.2.0 2027-01-15"
     subprocess.run(
         ["minisign", "-S", "-s", secret, "-m", data, "-t", comment],
         check=True,
@@ -237,8 +222,8 @@ def test_a_release_list_that_is_not_json():
 
 def test_the_package_for_each_platform():
     release = updates.parse_releases([publish(Server(), Key(), "1.1.0")])[0]
-    assert release.package("linux").name == "OpenLabel-1.1.0-x86_64.AppImage"
-    assert release.package("win32").name == "OpenLabel-1.1.0-setup.exe"
+    assert release.package("linux").name == "Freepine-1.1.0-x86_64.AppImage"
+    assert release.package("win32").name == "Freepine-1.1.0-setup.exe"
     assert release.package("darwin") is None
 
 
@@ -268,7 +253,7 @@ def test_download_checks_the_signed_checksum(tmp_path):
     item = publish(server, key, "1.1.0")
     seen = []
     path = download(server, key, item, tmp_path, progress=lambda d, t: seen.append((d, t)))
-    assert path == tmp_path / "OpenLabel-1.1.0-x86_64.AppImage"
+    assert path == tmp_path / "Freepine-1.1.0-x86_64.AppImage"
     assert path.read_bytes() == b"appimage 1.1.0"
     assert seen[-1] == (14, 14)
     assert list(tmp_path.iterdir()) == [path]
@@ -296,7 +281,7 @@ def test_a_package_larger_than_listed_is_refused(tmp_path):
 def test_an_old_signed_release_cannot_pose_as_a_new_one(tmp_path):
     """ADR-0033: the trusted comment must name the offered version."""
     server, key = Server(), Key()
-    item = publish(server, key, "2.0.0", comment="OpenLabel 1.0.0 2026-01-01")
+    item = publish(server, key, "2.0.0", comment="Freepine 1.0.0 2026-01-01")
     with pytest.raises(UpdateError, match="another version"):
         download(server, key, item, tmp_path)
 

@@ -20,7 +20,7 @@ study demonstrates access to the rest of the returned rows.
 
 The audit covers 13 NiceGUI dialogs. It uses Qt WebEngine at 1366 × 768 and
 740 × 600 CSS pixels. The captures show commit `87e8a003` with
-`examples/part-label.olabel`. The proposed layouts use the editor from
+`examples/part-label.fpine`. The proposed layouts use the editor from
 `91c21dc9` in the background. The measurements below come from the rendered
 cards and buttons. The recommendations are design judgments. No user
 timings or preference scores were collected.
@@ -89,7 +89,7 @@ print safety checks. Test the actual PDF separately from the preview.
 ## Update UI handoff (#156)
 
 Use [ADR-0030](../adr/0030-packaging-installers-and-updates.md) and the
-settings and release functions in `src/open_label/updates.py`. The study
+settings and release functions in `src/freepine/updates.py`. The study
 does not change the update implementation.
 
 - Keep Check for updates accessible from the application menu even with

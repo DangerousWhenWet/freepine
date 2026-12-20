@@ -3,7 +3,7 @@
 import multiprocessing
 import sys
 
-from open_label.__main__ import main
+from freepine.__main__ import main
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()  # the native window runs in a child process

@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 from nicegui.testing import User, user_simulation
 
-from open_label import app
-from open_label.document import container
-from open_label.document.container import DocumentPackage
-from open_label.document.model import (
+from freepine import app
+from freepine.document import container
+from freepine.document.container import DocumentPackage
+from freepine.document.model import (
     Counter,
     LabelDocument,
     LiteralRun,
@@ -19,10 +19,10 @@ from open_label.document.model import (
     Variable,
     VariableRun,
 )
-from open_label.printing.check import reprinted_problems
-from open_label.printing.history import document_hash
-from open_label.printing.history import history as history_view
-from open_label.printing.state import StateFile, state_path
+from freepine.printing.check import reprinted_problems
+from freepine.printing.history import document_hash
+from freepine.printing.history import history as history_view
+from freepine.printing.state import StateFile, state_path
 
 EXAMPLES = Path(__file__).parent.parent.parent / "examples"
 
@@ -62,7 +62,7 @@ def test_numbers_printed_before_are_listed():
 @pytest.fixture
 def saved(tmp_path):
     """A label from before ADR-0036: its file keeps the next value 1043."""
-    path = tmp_path / "serial.olabel"
+    path = tmp_path / "serial.fpine"
     container.save(DocumentPackage(serial_label(Counter(start=1000, digits=6, next=1043))), path)
     app.set_document(path)
     yield path
@@ -107,7 +107,7 @@ async def test_the_first_print_asks_then_makes_the_state_file(printing, saved):
         await open_print(user)
         assert widget(user, "print-first-serial").value == 1043  # the old next value
         assert (
-            "No print history found for this label (serial.olabel-state). Numbers start at 1043."
+            "No print history found for this label (serial.fpine-state). Numbers start at 1043."
             in texts(user, "print-problem")
         )
         assert widget(user, "print-send").text == "Print anyway"
@@ -139,7 +139,7 @@ async def test_the_first_print_asks_then_makes_the_state_file(printing, saved):
 
 async def test_a_label_without_counters_starts_its_history_without_a_question(printing, tmp_path):
     printing.states = type(printing)(printers=["PT-D600"]).states
-    path = tmp_path / "plain.olabel"
+    path = tmp_path / "plain.fpine"
     text = TextElement(id="t", x=2, y=2, width=40, height=8, runs=[LiteralRun(text="Hello")])
     container.save(
         DocumentPackage(LabelDocument(media=Media(width=50, height=12), elements=[text])), path
@@ -234,7 +234,7 @@ async def test_save_leaves_out_the_old_next_value_and_save_as_starts_again(print
     assert stored.variables[0].counter.next is None  # the state file keeps it now
     assert next_value(saved) == 1044
 
-    copy = saved.with_name("copy.olabel")
+    copy = saved.with_name("copy.fpine")
     session.save(copy)
     assert session.document.document_id != first_id
     assert container.load(copy).document.document_id == session.document.document_id
@@ -278,11 +278,11 @@ async def test_a_state_file_of_another_label_blocks_until_a_new_history(printing
         assert "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" in blocked
         assert not widget(user, "print-send").enabled
         user.find(marker="print-new-history").click()
-        await user.should_see("The old print history is now serial.olabel-state.old.")
+        await user.should_see("The old print history is now serial.fpine-state.old.")
         await user.should_not_see(marker="print-blocked")
         user.find(marker="print-send").click()
         await user.should_see("Sent 1 label")
-    assert saved.with_name("serial.olabel-state.old").exists()
+    assert saved.with_name("serial.fpine-state.old").exists()
     assert printed(printing.jobs[0]) == ["SN 001043"]
 
 
@@ -300,24 +300,24 @@ async def test_a_label_without_a_document_id_is_saved_before_it_prints(printing,
 
 
 def test_a_file_without_a_document_id_gets_one_when_it_is_opened():
-    package = container.load(EXAMPLES / "part-label.olabel")
+    package = container.load(EXAMPLES / "part-label.fpine")
     assert not package.id_saved
     assert len(package.document.document_id) == 36
 
 
 async def test_with_a_data_source_each_printed_record_gets_the_next_number(printing, tmp_path):
     printing.states = type(printing)(printers=["PT-D600"]).states
-    for name in ("part-label.olabel", "parts.csv"):
+    for name in ("part-label.fpine", "parts.csv"):
         shutil.copy(EXAMPLES / name, tmp_path / name)
-    package = container.load(tmp_path / "part-label.olabel")
+    package = container.load(tmp_path / "part-label.fpine")
     package.document.variables.append(
         Variable(id="serial", name="Serial", counter=Counter(next=50))
     )
     package.document.elements.append(
         TextElement(id="t", x=1, y=1, width=10, height=4, runs=[VariableRun(variable="serial")])
     )
-    container.save(package, tmp_path / "part-label.olabel")
-    app.set_document(tmp_path / "part-label.olabel")
+    container.save(package, tmp_path / "part-label.fpine")
+    app.set_document(tmp_path / "part-label.fpine")
     try:
         async with user_simulation(root=app.root) as user:
             await user.open("/")
@@ -335,7 +335,7 @@ async def test_with_a_data_source_each_printed_record_gets_the_next_number(print
             user.find(marker="print-send").click()
             await user.should_see("Sent 4 labels")
         assert printed(printing.jobs[1]) == ["51", "52", "53", "54"]
-        assert next_value(tmp_path / "part-label.olabel") == 55
+        assert next_value(tmp_path / "part-label.fpine") == 55
     finally:
         app.set_document(None)
 
@@ -344,7 +344,7 @@ async def test_counters_advance_when_the_printer_choice_cannot_be_saved(
     printing, saved, monkeypatch
 ):
     """Issue #188: the preference is independent of the counters and of the report."""
-    from open_label.printing.settings import PrintSettings
+    from freepine.printing.settings import PrintSettings
 
     def fail(self):
         raise IsADirectoryError(21, "Is a directory", str(self.path))
@@ -391,7 +391,7 @@ async def test_a_state_file_that_cannot_be_written_prints_nothing(printing, save
         await open_print(user)
         user.find(marker="print-send").click()
         await user.should_see(
-            "Nothing was printed. Cannot write serial.olabel-state: No space left on device."
+            "Nothing was printed. Cannot write serial.fpine-state: No space left on device."
         )
     assert printing.jobs == []
 
@@ -402,7 +402,7 @@ async def test_a_state_file_that_cannot_be_read_blocks_printing(printing, saved)
     async with user_simulation(root=app.root) as user:
         await open_print(user)
         (blocked,) = texts(user, "print-blocked")
-        assert blocked.startswith("Cannot read serial.olabel-state:")
+        assert blocked.startswith("Cannot read serial.fpine-state:")
 
 
 async def test_the_submitted_numbers_count_when_the_dialog_changes_during_the_job(printing, saved):
@@ -443,11 +443,11 @@ async def test_the_submitted_numbers_count_when_the_dialog_changes_during_the_jo
 def stepped(printing, tmp_path):
     """The example with a per-label input and a counter: operator mode prints one label
     at a time (#251)."""
-    from open_label.document.model import Prompt
+    from freepine.document.model import Prompt
 
     printing.states = type(printing)(printers=["PT-D600"]).states
     shutil.copy(EXAMPLES / "parts.csv", tmp_path)
-    package = container.load(EXAMPLES / "part-label.olabel")
+    package = container.load(EXAMPLES / "part-label.fpine")
     document = package.document
     field = next(v for v in document.variables if v.id == "part-number")
     field.source = field.column = None
@@ -456,7 +456,7 @@ def stepped(printing, tmp_path):
     document.elements.append(
         TextElement(id="t", x=1, y=1, width=10, height=4, runs=[VariableRun(variable="serial")])
     )
-    path = tmp_path / "part-label.olabel"
+    path = tmp_path / "part-label.fpine"
     container.save(package, path)
     app.set_document(path)
     yield path
@@ -515,7 +515,7 @@ async def test_a_step_whose_number_was_taken_meanwhile_prints_nothing(printing, 
 async def test_the_history_lists_jobs_and_a_reprint_uses_the_stored_numbers(
     printing, saved, monkeypatch
 ):
-    from open_label.print_dialog import PrintDialog
+    from freepine.print_dialog import PrintDialog
 
     opened = []
     original = PrintDialog.open
@@ -553,8 +553,8 @@ async def test_the_history_lists_jobs_and_a_reprint_uses_the_stored_numbers(
 
 
 def test_a_reprint_warns_when_the_design_changed_and_refuses_failed_jobs(saved):
-    from open_label.printing.history import CHANGED, ReprintError, reprint
-    from open_label.printing.state import JobRecord
+    from freepine.printing.history import CHANGED, ReprintError, reprint
+    from freepine.printing.state import JobRecord
 
     document = container.load(saved).document
     labels = [{"record": 2, "copies": 3, "values": {"x": "A"}, "serials": {"serial": "7"}}]

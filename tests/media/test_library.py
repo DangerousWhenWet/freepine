@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from open_label import app
-from open_label.document.model import Media
-from open_label.media.library import (
+from freepine import app
+from freepine.document.model import Media
+from freepine.media.library import (
     LibraryError,
     MediaLibrary,
     builtin_entries,
@@ -14,7 +14,7 @@ from open_label.media.library import (
     same_stock,
     use_entry,
 )
-from open_label.media_dialog import NEW_MEDIA_ID
+from freepine.media_dialog import NEW_MEDIA_ID
 
 TAPE_12 = Media(kind="tape", width=80, height=12)
 

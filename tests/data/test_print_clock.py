@@ -6,11 +6,11 @@ import pytest
 from nicegui.testing import User, user_simulation
 from pydantic import ValidationError
 
-from open_label import app
-from open_label.data.dataset import DataSet
-from open_label.document import container
-from open_label.document.container import DocumentPackage
-from open_label.document.model import (
+from freepine import app
+from freepine.data.dataset import DataSet
+from freepine.document import container
+from freepine.document.container import DocumentPackage
+from freepine.document.model import (
     Counter,
     DateFormat,
     LabelDocument,
@@ -21,7 +21,7 @@ from open_label.document.model import (
     Variable,
     VariableRun,
 )
-from open_label.printing import planner
+from freepine.printing import planner
 
 MOMENT = datetime(2026, 12, 18, 9, 5, 30)
 
@@ -73,7 +73,7 @@ def test_invalid_print_date_and_time(changes):
 
 @pytest.fixture
 def saved(tmp_path):
-    path = tmp_path / "clock.olabel"
+    path = tmp_path / "clock.fpine"
     container.save(DocumentPackage(clock_label()), path)
     app.set_document(path)
     yield path

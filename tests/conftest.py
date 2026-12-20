@@ -35,7 +35,7 @@ def memory_keyring():
 def app_data(tmp_path, monkeypatch):
     """Tests never write to the real app data folder (recovery copies, media)."""
     folder = tmp_path / "app-data"
-    monkeypatch.setenv("OPEN_LABEL_DATA_DIR", str(folder))
+    monkeypatch.setenv("FREEPINE_DATA_DIR", str(folder))
     return folder
 
 
@@ -63,7 +63,7 @@ class FakePrinting:
     name = "fake"
 
     def __init__(self, printers=None, default=None, unavailable=None, profile=None, dpi=180):
-        from open_label.printing.cups import PrinterState
+        from freepine.printing.cups import PrinterState
 
         self.unavailable = unavailable
         self.states = [PrinterState(q, "idle", True) for q in (printers or [])]
@@ -87,7 +87,7 @@ class FakePrinting:
         return self.dpi
 
     def profile(self, queue, media, store):
-        from open_label.printing.profiles import PrinterIdentity, ProfileValues, resolve
+        from freepine.printing.profiles import PrinterIdentity, ProfileValues, resolve
 
         printer = PrinterIdentity(queue, "Fake", "fake", "linux")
         driver = ProfileValues(**self._profile) if self._profile else None
@@ -99,9 +99,9 @@ class FakePrinting:
         return None
 
     def print(self, queue, scenes, media, fonts, title, profile, slots=None):
-        from open_label.printing import compose
-        from open_label.printing.cups import PrintError
-        from open_label.printing.jobs import JobResult
+        from freepine.printing import compose
+        from freepine.printing.cups import PrintError
+        from freepine.printing.jobs import JobResult
 
         if self.fail:
             raise PrintError(self.fail)
@@ -132,12 +132,12 @@ def patient_should_see(monkeypatch):
 @pytest.fixture(autouse=True)
 def quick_state_files(monkeypatch):
     """Label state files are not flushed to the disk in tests: it is slow on Windows."""
-    monkeypatch.setattr("open_label.printing.state.DURABLE", False)
+    monkeypatch.setattr("freepine.printing.state.DURABLE", False)
 
 
 @pytest.fixture(autouse=True)
 def printing(monkeypatch):
     """The app never reaches the real printing system in tests. Tests can replace it."""
     fake = FakePrinting()
-    monkeypatch.setattr("open_label.printing.jobs.make_backend", lambda: fake)
+    monkeypatch.setattr("freepine.printing.jobs.make_backend", lambda: fake)
     return fake

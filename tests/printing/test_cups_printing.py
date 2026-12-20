@@ -5,11 +5,11 @@ import pypdf
 import pypdfium2 as pdfium
 import pytest
 
-from open_label.document.model import Fill, LabelDocument, Media, ShapeElement, Stroke, new_id
-from open_label.printing import compose, cups, jobs
-from open_label.printing.profiles import PrinterIdentity, Profile
-from open_label.render.scene import build_scene
-from open_label.text.fonts import default_library
+from freepine.document.model import Fill, LabelDocument, Media, ShapeElement, Stroke, new_id
+from freepine.printing import compose, cups, jobs
+from freepine.printing.profiles import PrinterIdentity, Profile
+from freepine.render.scene import build_scene
+from freepine.text.fonts import default_library
 
 PX_PER_MM = 10
 FONTS = default_library()

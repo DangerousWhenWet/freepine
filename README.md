@@ -1,4 +1,4 @@
-# open-label
+# Freepine
 
 An open-source desktop application to design and print labels.
 
@@ -42,7 +42,7 @@ Set up a development environment as described in
 [docs/development.md](docs/development.md). Then open the sample label:
 
 ```sh
-.venv/bin/python -m open_label examples/part-label.olabel
+.venv/bin/python -m freepine examples/part-label.fpine
 ```
 
 ## Print with a form
@@ -57,7 +57,7 @@ for each selected record. A zero quantity prints no label. **Print anyway**
 accepts warnings and skips invalid records.
 
 Choose **File → Operator** for the print-only view. You can also start it
-directly with `open-label run FILE.olabel`. Operator mode simplifies the
+directly with `freepine run FILE.fpine`. Operator mode simplifies the
 interface. It does not restrict access to the editor. The History tab shows
 jobs saved for this label. Choose **Reprint** to review the destination printer
 and send the saved values and numbers with the current design. The confirmation
@@ -77,7 +77,7 @@ warns you if the design changed. **Test print** sends a real label to the printe
 Apache License 2.0. See [LICENSE](LICENSE).
 
 The shipped Noto Sans font is under the SIL Open Font License 1.1. See
-[src/open_label/fonts/](src/open_label/fonts/README.md).
+[src/freepine/fonts/](src/freepine/fonts/README.md).
 
 The packages also contain third-party components under their own licences. Each
 package lists them, with the licence texts, in `THIRD-PARTY-NOTICES.txt`.

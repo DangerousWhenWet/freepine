@@ -67,7 +67,7 @@ def serve():
             [
                 sys.executable,
                 "-m",
-                "open_label",
+                "freepine",
                 "--browser",
                 "--no-show",
                 "--port",
@@ -76,7 +76,7 @@ def serve():
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            env={**_clean_env(), "OPEN_LABEL_UI_TOKEN": TOKEN, "CUPS_SERVER": NO_CUPS_SERVER},
+            env={**_clean_env(), "FREEPINE_UI_TOKEN": TOKEN, "CUPS_SERVER": NO_CUPS_SERVER},
         )
         servers.append(server)
         url = f"http://127.0.0.1:{port}/?token={TOKEN}"  # the window's address (#229)
@@ -103,9 +103,9 @@ def serve():
 @pytest.fixture
 def example(tmp_path) -> Path:
     """A copy of the example document and its CSV."""
-    for name in ("part-label.olabel", "parts.csv"):
+    for name in ("part-label.fpine", "parts.csv"):
         shutil.copy(ROOT / "examples" / name, tmp_path / name)
-    return tmp_path / "part-label.olabel"
+    return tmp_path / "part-label.fpine"
 
 
 @pytest.fixture

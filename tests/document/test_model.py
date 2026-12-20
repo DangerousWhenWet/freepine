@@ -3,8 +3,8 @@ import math
 import pytest
 from pydantic import ValidationError
 
-from open_label.document import LabelDocument, new_id
-from open_label.document.model import (
+from freepine.document import LabelDocument, new_id
+from freepine.document.model import (
     GroupElement,
     ImageElement,
     Media,

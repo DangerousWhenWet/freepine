@@ -1,7 +1,7 @@
 """Make the Linux AppImage from the PyInstaller folder (ADR-0030).
 
 Usage: python packaging/build.py && python packaging/appimage.py
-The result is dist/OpenLabel-<version>-x86_64.AppImage. The tools are downloaded once to
+The result is dist/Freepine-<version>-x86_64.AppImage. The tools are downloaded once to
 build/tools and checked against their SHA-256.
 """
 
@@ -13,7 +13,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from open_label import __version__
+from freepine import __version__
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -30,7 +30,7 @@ TOOLS = {
 }
 APPRUN = """#!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
-exec "$HERE/usr/lib/open-label/open-label" "$@"
+exec "$HERE/usr/lib/freepine/freepine" "$@"
 """
 
 
@@ -49,25 +49,25 @@ def tool(name: str) -> Path:
 
 
 def main() -> int:
-    folder = ROOT / "dist" / "open-label"
+    folder = ROOT / "dist" / "freepine"
     if not folder.is_dir():
-        raise SystemExit("dist/open-label is missing: run packaging/build.py first")
+        raise SystemExit("dist/freepine is missing: run packaging/build.py first")
     appdir = ROOT / "build" / "AppDir"
     shutil.rmtree(appdir, ignore_errors=True)
-    shutil.copytree(folder, appdir / "usr" / "lib" / "open-label", symlinks=True)
-    icon = ROOT / "src" / "open_label" / "assets" / "open-label.png"
+    shutil.copytree(folder, appdir / "usr" / "lib" / "freepine", symlinks=True)
+    icon = ROOT / "src" / "freepine" / "assets" / "freepine.png"
     icons = appdir / "usr" / "share" / "icons" / "hicolor" / "256x256" / "apps"
     icons.mkdir(parents=True)
-    shutil.copy(icon, icons / "open-label.png")
-    shutil.copy(icon, appdir / "open-label.png")
-    shutil.copy(HERE / "open-label.desktop", appdir / "open-label.desktop")
+    shutil.copy(icon, icons / "freepine.png")
+    shutil.copy(icon, appdir / "freepine.png")
+    shutil.copy(HERE / "freepine.desktop", appdir / "freepine.desktop")
     applications = appdir / "usr" / "share" / "applications"
     applications.mkdir(parents=True)
-    shutil.copy(HERE / "open-label.desktop", applications / "open-label.desktop")
+    shutil.copy(HERE / "freepine.desktop", applications / "freepine.desktop")
     (appdir / "AppRun").write_text(APPRUN)
     (appdir / "AppRun").chmod(0o755)
 
-    output = ROOT / "dist" / f"OpenLabel-{__version__}-x86_64.AppImage"
+    output = ROOT / "dist" / f"Freepine-{__version__}-x86_64.AppImage"
     environment = {**os.environ, "ARCH": "x86_64", "APPIMAGE_EXTRACT_AND_RUN": "1"}
     subprocess.run(
         [

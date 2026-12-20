@@ -6,8 +6,8 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from open_label.data.dataset import Value
-from open_label.document.model import (
+from freepine.data.dataset import Value
+from freepine.document.model import (
     BarcodeElement,
     Counter,
     CsvSource,
@@ -21,9 +21,9 @@ from open_label.document.model import (
     VariablePart,
     VariableRun,
 )
-from open_label.printing import planner
-from open_label.printing.compose import ComposeError, JobSlots
-from open_label.printing.planner import MAX_COPIES, Choices, clamp, select
+from freepine.printing import planner
+from freepine.printing.compose import ComposeError, JobSlots
+from freepine.printing.planner import MAX_COPIES, Choices, clamp, select
 
 MOMENT = datetime(2026, 12, 18, 9, 5, 30)
 
@@ -210,9 +210,9 @@ class NoNiceGUI:
             raise ImportError("NiceGUI is not available")
 
 sys.meta_path.insert(0, NoNiceGUI())
-from open_label.document.model import Counter, LabelDocument, Media, TextElement, Variable
-from open_label.document.model import VariableRun
-from open_label.printing import planner
+from freepine.document.model import Counter, LabelDocument, Media, TextElement, Variable
+from freepine.document.model import VariableRun
+from freepine.printing import planner
 
 serial = Variable(id="s", name="S", counter=Counter(next=3))
 text = TextElement(id="t", x=1, y=1, width=20, height=5, runs=[VariableRun(variable="s")])

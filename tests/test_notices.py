@@ -41,20 +41,20 @@ def test_gpl_only(licence, expected):
 
 def test_own_files_have_no_component():
     c = collector()
-    c.add("open_label/__init__.py", str(ROOT / "src/open_label/__init__.py"), "PYMODULE")
+    c.add("freepine/__init__.py", str(ROOT / "src/freepine/__init__.py"), "PYMODULE")
     c.add("launcher.py", str(ROOT / "packaging/launcher.py"), "PYSOURCE")
-    c.add("qt.conf", str(ROOT / "build/pyinstaller/open-label/qt.conf"), "DATA")
+    c.add("qt.conf", str(ROOT / "build/pyinstaller/freepine/qt.conf"), "DATA")
     assert c.components == {}
     assert c.unknown == []
 
 
-def test_parts_of_openlabel_from_others():
+def test_parts_of_freepine_from_others():
     c = collector()
-    konva = ROOT / "src/open_label/canvas/vendor/konva"
+    konva = ROOT / "src/freepine/canvas/vendor/konva"
     for file in sorted(konva.iterdir())[:2]:
-        c.add(f"open_label/canvas/vendor/konva/{file.name}", str(file), "DATA")
-    font = next((ROOT / "src/open_label/fonts/noto-sans").glob("*.ttf"))
-    c.add(f"open_label/fonts/noto-sans/{font.name}", str(font), "DATA")
+        c.add(f"freepine/canvas/vendor/konva/{file.name}", str(file), "DATA")
+    font = next((ROOT / "src/freepine/fonts/noto-sans").glob("*.ttf"))
+    c.add(f"freepine/fonts/noto-sans/{font.name}", str(font), "DATA")
     names = {component.name for component in c.components.values()}
     assert names == {"Konva", "Noto Sans"}
     assert all(component.texts for component in c.components.values())
@@ -137,12 +137,12 @@ def test_pyinstaller_bootloader_is_allowed_but_not_pyinstaller():
     from PyInstaller import loader
 
     c = collector()
-    c.add_bootloader("open-label")
+    c.add_bootloader("freepine")
     loader_file = Path(loader.__file__).parent / "pyiboot01_bootstrap.py"
     c.add("pyiboot01_bootstrap", str(loader_file), "PYSOURCE")
     (component,) = c.components.values()
     assert component.gpl_exception
-    assert component.files == {"open-label", "pyiboot01_bootstrap"}
+    assert component.files == {"freepine", "pyiboot01_bootstrap"}
     assert c.check() == []
 
     c.add("PyInstaller", module_file(pyinstaller), "PYMODULE")
@@ -189,7 +189,7 @@ def test_written_notices(tmp_path):
         "1.2.0",
     )
     text = output.read_text(encoding="utf-8")
-    assert text.startswith("OpenLabel 1.2.0: third-party notices")
+    assert text.startswith("Freepine 1.2.0: third-party notices")
     assert "- packaging " in text and "- Python " in text
     assert "--- LICENSE" in text
     windows = notices.render([], "1.2.0", windows=True)
@@ -198,7 +198,7 @@ def test_written_notices(tmp_path):
 
 
 def test_the_spec_writes_the_notices_and_the_licence():
-    spec = (ROOT / "packaging/open-label.spec").read_text(encoding="utf-8")
+    spec = (ROOT / "packaging/freepine.spec").read_text(encoding="utf-8")
     assert "notices.write(" in spec
     assert '"LICENSE.txt"' in spec
     for name in ("PyInstaller", "docutils", "readline"):

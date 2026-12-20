@@ -4,15 +4,15 @@ This file is for coding agents (Claude Code, Codex). `CLAUDE.md` imports it.
 
 ## Project
 
-open-label: an open-source desktop label designer and printing tool. Read
+Freepine: an open-source desktop label designer and printing tool. Read
 [`README.md`](README.md) and [`docs/adr/`](docs/adr/README.md) first.
 
 - ADRs in `docs/adr/` are the current decisions. They can change: propose a new ADR
   that supersedes the old one. Do not treat them as fixed.
 - `docs/handoff/` is the frozen record of the first design interview. It contains
   proposals, not commitments.
-- The `.olabel` format version stays 1 until the first release (ADR-0016).
-- The program's name in the UI, dialogs and messages is "OpenLabel". Use `open-label`
+- The `.fpine` format version stays 1 until the first release (ADR-0016).
+- The program's name in the UI, dialogs and messages is "Freepine" (ADR-0046). Use `freepine`
   only for the command, the repository, the package and the file-format identifiers.
 
 ## Tooling
@@ -98,7 +98,7 @@ open-label: an open-source desktop label designer and printing tool. Read
 ## Testing and local machines
 
 - Tests must never touch the real OS keyring.
-- When you run the program by hand, set `OPEN_LABEL_DATA_DIR` to a scratch folder.
+- When you run the program by hand, set `FREEPINE_DATA_DIR` to a scratch folder.
 - Stop only the processes and containers that you started.
 - Synthetic UI tests must send mouse compatibility events after pointer events. Konva
   listens to `window` mouse events.

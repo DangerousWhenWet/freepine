@@ -8,10 +8,10 @@ import pypdfium2 as pdfium
 import pytest
 import skia
 
-from open_label.document.model import LabelDocument, LiteralRun, Media, TextElement, TextStyle
-from open_label.render.scene import build_scene
-from open_label.render.skia_output import to_pdf
-from open_label.text.embedding import (
+from freepine.document.model import LabelDocument, LiteralRun, Media, TextElement, TextStyle
+from freepine.render.scene import build_scene
+from freepine.render.skia_output import to_pdf
+from freepine.text.embedding import (
     BITMAP_ONLY,
     EDITABLE,
     NO_SUBSETTING,
@@ -19,7 +19,7 @@ from open_label.text.embedding import (
     RESTRICTED,
     pdf_refusal,
 )
-from open_label.text.fonts import FontLibrary
+from freepine.text.fonts import FontLibrary
 
 CASES = {  # family: (fsType, embedded as a font subset)
     "OL Installable": (0, True),

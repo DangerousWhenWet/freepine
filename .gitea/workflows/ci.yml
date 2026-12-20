@@ -52,14 +52,14 @@ jobs:
           fi
         env:
           PACKAGE_PATHS: >-
-            ^(packaging/|\.gitea/workflows/|\.gitea/ci-images/|pyproject\.toml$|src/open_label/(selftest|__main__|revision)\.py$)
+            ^(packaging/|\.gitea/workflows/|\.gitea/ci-images/|pyproject\.toml$|src/freepine/(selftest|__main__|revision)\.py$)
 
   test:
     runs-on: ubuntu-latest
     container:
       # Debian 13 with the system packages: .gitea/ci-images/test.Dockerfile (#278).
       # CI_IMAGES (an Actions variable) is the registry host and owner.
-      image: ${{ vars.CI_IMAGES }}/open-label-ci:test-e7da9901138a
+      image: ${{ vars.CI_IMAGES }}/freepine-ci:test-e7da9901138a
       # 4x the CPU share of other job containers. Package and appimage jobs can run at
       # the same time; with equal shares the browser tests starved and timed out.
       options: --cpu-shares 4096
@@ -78,12 +78,12 @@ jobs:
           MARIADB_DATABASE: stock
           MARIADB_RANDOM_ROOT_PASSWORD: "1"
     env:
-      OPEN_LABEL_TEST_POSTGRES: labels:labels@postgres:5432/stock
-      OPEN_LABEL_TEST_MYSQL: labels:labels@mariadb:3306/stock
+      FREEPINE_TEST_POSTGRES: labels:labels@postgres:5432/stock
+      FREEPINE_TEST_MYSQL: labels:labels@mariadb:3306/stock
       # The browser tests run Qt WebEngine; its sandbox does not run as root.
       QTWEBENGINE_DISABLE_SANDBOX: "1"
       # The driver test (issue #159) prints to this queue; see the step below.
-      OPEN_LABEL_TEST_PTOUCH_QUEUE: PT-D600-test
+      FREEPINE_TEST_PTOUCH_QUEUE: PT-D600-test
     steps:
       - name: Trust the runner's CA
         run: |
@@ -94,7 +94,7 @@ jobs:
 
       - uses: actions/checkout@v4
 
-      - name: Install OpenLabel
+      - name: Install Freepine
         run: |
           python -m venv .venv
           .venv/bin/pip install --upgrade pip
@@ -122,7 +122,7 @@ jobs:
       - name: Driver test queue
         # A queue that looks like a USB PT-D600 and writes each job to a file. The other
         # tests use a fake printing system and do not see it.
-        run: tests/printing/driver/setup-queue.sh "$OPEN_LABEL_TEST_PTOUCH_QUEUE"
+        run: tests/printing/driver/setup-queue.sh "$FREEPINE_TEST_PTOUCH_QUEUE"
 
       - name: Pytest
         # 4 workers on the 6-vCPU VM: one runs the browser tests, three the rest. Other
@@ -137,7 +137,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       # Debian 12 with the system packages: .gitea/ci-images/package.Dockerfile (#278).
-      image: ${{ vars.CI_IMAGES }}/open-label-ci:package-7f9e535840f7
+      image: ${{ vars.CI_IMAGES }}/freepine-ci:package-7f9e535840f7
     steps:
       - name: Trust the runner's CA
         run: |
@@ -148,7 +148,7 @@ jobs:
 
       - uses: actions/checkout@v4
 
-      - name: Install OpenLabel and PyInstaller (pinned)
+      - name: Install Freepine and PyInstaller (pinned)
         run: |
           python -m venv .venv
           .venv/bin/python packaging/lock.py install
@@ -195,8 +195,8 @@ jobs:
 
       - name: Self-test
         run: |
-          chmod +x OpenLabel-*-x86_64.AppImage
-          APPIMAGE_EXTRACT_AND_RUN=1 ./OpenLabel-*-x86_64.AppImage --self-test
+          chmod +x Freepine-*-x86_64.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 ./Freepine-*-x86_64.AppImage --self-test
 
   windows:
     # pytest, the PyInstaller folder, the installer and the zip on the Windows runner, and
@@ -219,29 +219,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install OpenLabel and PyInstaller
+      - name: Install Freepine and PyInstaller
         # A venv outside the job folder, made again only when the pins change. It sets
-        # OPEN_LABEL_VENV for the steps below.
+        # FREEPINE_VENV for the steps below.
         run: python packaging\ci_venv.py
 
       - name: Pytest
-        run: '"%OPEN_LABEL_VENV%\Scripts\python" -m pytest -n auto --dist loadgroup'
+        run: '"%FREEPINE_VENV%\Scripts\python" -m pytest -n auto --dist loadgroup'
 
       - name: Build and self-test
         if: success() || failure()  # also when a test fails: one run shows both results
-        run: '"%OPEN_LABEL_VENV%\Scripts\python" packaging\build.py'
+        run: '"%FREEPINE_VENV%\Scripts\python" packaging\build.py'
 
       - name: Installer and zip
         # Fast compression: a larger installer, made in seconds. Releases use the maximum.
-        run: '"%OPEN_LABEL_VENV%\Scripts\python" packaging\installer.py --fast'
+        run: '"%FREEPINE_VENV%\Scripts\python" packaging\installer.py --fast'
 
       - name: Install, self-test and uninstall
-        run: '"%OPEN_LABEL_VENV%\Scripts\python" packaging\installer.py --test'
+        run: '"%FREEPINE_VENV%\Scripts\python" packaging\installer.py --test'
 
       - uses: actions/upload-artifact@v3
         with:
           name: windows
           path: |
-            dist/OpenLabel-*-setup.exe
-            dist/OpenLabel-*-windows-x64.zip
+            dist/Freepine-*-setup.exe
+            dist/Freepine-*-windows-x64.zip
           retention-days: 3

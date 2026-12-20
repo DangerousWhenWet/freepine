@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OpenLabel · Production printing</title>
+<title>Freepine · Production printing</title>
 <style>
 *{box-sizing:border-box}
 :root{--ink:#20344d;--navy:#223953;--muted:#526980;--line:#c2cfdd;--blue:#155da5;--wash:#e4effb;--paper:#fff;--work:#e8edf3;--warn:#824511}
@@ -155,7 +155,7 @@ input.prompt+small{font-size:11px}
 @media(max-width:850px){#tasks .group{font-size:10px}#tasks .group:not(:first-child){padding-left:4px}}
 </style>
 <main>
-<header><b>OpenLabel</b><small>Design study · 05</small><span class=fill></span><a href="dialogs.html">Dialog study</a> <small>Offline simulation</small></header>
+<header><b>Freepine</b><small>Design study · 05</small><span class=fill></span><a href="dialogs.html">Dialog study</a> <small>Offline simulation</small></header>
 <h1 id=role></h1>
 <nav id=tasks aria-label="Task"></nav>
 <div id=bar></div>
@@ -390,7 +390,7 @@ function render(focusId){
  const single=s.done||s.history
  const op=task===2
  $('surface').className=op?'operator':''
- $('surface').innerHTML=`<div class=title><b>${s.history?'Print history':tasks[task]}</b><small>${prompts()||task===5?'badges':'parts'}.olabel</small>${gap}${op&&!s.done&&mode?btn(s.history?'Back':'History','history'):''}<small>Studio · Simulation</small></div>
+ $('surface').innerHTML=`<div class=title><b>${s.history?'Print history':tasks[task]}</b><small>${prompts()||task===5?'badges':'parts'}.fpine</small>${gap}${op&&!s.done&&mode?btn(s.history?'Back':'History','history'):''}<small>Studio · Simulation</small></div>
  <div class="content ${single?'single':op&&!mode?'operatorGrid':''}">${body()}</div>
  <div id=feedback role=status></div>
  ${single||task===5?'':`<div class=actions><b id=total class=fill></b>${task===4?btn('Edit records','task1'):btn(s.series?'Stop':'Cancel','cancel')}${btn('Test print','test','', 'id=test')}${btn('Print','send','primary','id=send')}</div>`}`

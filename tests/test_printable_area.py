@@ -5,13 +5,13 @@ from pathlib import Path
 import pytest
 from nicegui.testing import User, user_simulation
 
-from open_label import app
-from open_label.document.model import Media
-from open_label.printing.compose import safe_area
-from open_label.printing.profiles import PrinterIdentity, Profile
-from open_label.printing.settings import PrintSettings
+from freepine import app
+from freepine.document.model import Media
+from freepine.printing.compose import safe_area
+from freepine.printing.profiles import PrinterIdentity, Profile
+from freepine.printing.settings import PrintSettings
 
-EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label-24mm.olabel"
+EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label-24mm.fpine"
 PRINTER = PrinterIdentity("PT-D600", "Brother PT-D600", "ptouch", "linux")
 TAPE = Media(kind="tape", width=70, height=24)
 

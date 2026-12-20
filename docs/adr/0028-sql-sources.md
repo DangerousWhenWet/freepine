@@ -27,16 +27,16 @@ run before the user agrees.
 - The file stores the connection details: driver, host, port, database and user name.
   A SQLite path is stored like a CSV path: relative to the document when possible.
 - The password is never stored in the file. It is kept in the system keyring
-  (`keyring`). On a computer that does not have it, OpenLabel asks for it once.
+  (`keyring`). On a computer that does not have it, Freepine asks for it once.
 
 ### Trust
 
-- A query in a received file does not run when the file opens. OpenLabel shows the
+- A query in a received file does not run when the file opens. Freepine shows the
   server and the query and offers **Run once**, **Always for this query** and **Not
   now**. Until the query runs, the label uses provisional values (ADR-0025).
 - Trust is stored on this computer only. It covers the exact connection details and
-  query text: when either changes, OpenLabel asks again.
-- A query that the user writes or changes in OpenLabel is trusted.
+  query text: when either changes, Freepine asks again.
+- A query that the user writes or changes in Freepine is trusted.
 
 ### Running a query
 

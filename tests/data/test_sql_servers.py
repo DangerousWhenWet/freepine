@@ -1,7 +1,7 @@
 """Issue #135, ADR-0028: PostgreSQL, MySQL and ODBC sources, with keyring passwords.
 
 The drivers are tested with fake connections. Real servers are used only when these
-are set: OPEN_LABEL_TEST_POSTGRES and OPEN_LABEL_TEST_MYSQL as user:password@host:port/db.
+are set: FREEPINE_TEST_POSTGRES and FREEPINE_TEST_MYSQL as user:password@host:port/db.
 """
 
 import os
@@ -15,15 +15,15 @@ import pytest
 from keyring.errors import KeyringError
 from nicegui.testing import User, user_simulation
 
-from open_label import app
-from open_label.data import credentials, sql_source
-from open_label.data.csv_source import SourceUnavailable, Table
-from open_label.data.dataset import NO_PASSWORD, READING, DataSet
-from open_label.data.sql_source import Result, convert, odbc_connection_string
-from open_label.data.trust import TrustStore
-from open_label.document import container
-from open_label.document.container import DocumentPackage
-from open_label.document.model import (
+from freepine import app
+from freepine.data import credentials, sql_source
+from freepine.data.csv_source import SourceUnavailable, Table
+from freepine.data.dataset import NO_PASSWORD, READING, DataSet
+from freepine.data.sql_source import Result, convert, odbc_connection_string
+from freepine.data.trust import TrustStore
+from freepine.document import container
+from freepine.document.container import DocumentPackage
+from freepine.document.model import (
     LabelDocument,
     Media,
     SqlParameter,
@@ -237,7 +237,7 @@ def test_the_keyring_entry_names_the_connection_not_the_query(memory_keyring):
     assert credentials.account(source) == "postgresql://labels@db.lan:5432/stock"
     assert credentials.get(source) is None
     credentials.store(source, "secret")
-    assert memory_keyring.passwords == {("OpenLabel", credentials.account(source)): "secret"}
+    assert memory_keyring.passwords == {("Freepine", credentials.account(source)): "secret"}
     assert credentials.get(server(query="SELECT 1")) == "secret"  # same connection
     assert credentials.needs_password(source)
     assert not credentials.needs_password(server(user=None))
@@ -257,10 +257,10 @@ def test_keyring_errors(memory_keyring, monkeypatch):
 def test_a_password_is_never_in_the_file(tmp_path, memory_keyring):
     credentials.store(server(), "secret")
     document = LabelDocument(media=Media(kind="tape", width=50, height=12), sources=[server()])
-    container.save(DocumentPackage(document), tmp_path / "a.olabel")
+    container.save(DocumentPackage(document), tmp_path / "a.fpine")
     import zipfile
 
-    with zipfile.ZipFile(tmp_path / "a.olabel") as package:
+    with zipfile.ZipFile(tmp_path / "a.fpine") as package:
         assert b"secret" not in package.read("document.json")
 
 
@@ -321,7 +321,7 @@ def widget(user: User, marker: str):
 async def test_opening_asks_for_the_password_then_reads_in_the_background(
     fake_postgresql, memory_keyring, tmp_path
 ):
-    path = tmp_path / "stock.olabel"
+    path = tmp_path / "stock.fpine"
     container.save(DocumentPackage(label(server())), path)
     TrustStore().add(server())  # trusted, but this computer has no password
     app.set_document(path)
@@ -395,14 +395,14 @@ def server_only(monkeypatch):
 
 
 needs_postgres = pytest.mark.skipif(
-    "OPEN_LABEL_TEST_POSTGRES" not in os.environ,
+    "FREEPINE_TEST_POSTGRES" not in os.environ,
     reason="no PostgreSQL server: see tests/servers/compose.yaml",
 )
 
 
 @pytest.fixture
 def postgres() -> tuple[SqlSource, str]:
-    return from_url("OPEN_LABEL_TEST_POSTGRES", "postgresql")
+    return from_url("FREEPINE_TEST_POSTGRES", "postgresql")
 
 
 def with_query(source: SqlSource, query: str, **values: str) -> SqlSource:
@@ -420,7 +420,7 @@ def test_real_postgresql(postgres):
 @pytest.mark.parametrize(
     "query",
     [
-        "CREATE TABLE open_label_test (a int)",
+        "CREATE TABLE freepine_test (a int)",
         "INSERT INTO parts (pn, description) VALUES ('X', 'x')",
         "UPDATE parts SET bin = 'Z'",
         "SELECT pn FROM parts FOR UPDATE",
@@ -492,14 +492,14 @@ def test_real_postgresql_through_the_data_layer(postgres, memory_keyring):
 
 
 needs_mysql = pytest.mark.skipif(
-    "OPEN_LABEL_TEST_MYSQL" not in os.environ,
+    "FREEPINE_TEST_MYSQL" not in os.environ,
     reason="no MySQL or MariaDB server: see tests/servers/compose.yaml",
 )
 
 
 @pytest.fixture
 def mysql() -> tuple[SqlSource, str]:
-    return from_url("OPEN_LABEL_TEST_MYSQL", "mysql")
+    return from_url("FREEPINE_TEST_MYSQL", "mysql")
 
 
 def mysql_count(source: SqlSource, password: str) -> str:
@@ -520,7 +520,7 @@ def test_real_mysql(mysql):
         "INSERT INTO parts (pn, description) VALUES ('X', 'x')",
         "UPDATE parts SET bin = 'Z'",
         "DELETE FROM parts",
-        "CREATE TABLE open_label_test (a int)",  # DDL commits the transaction first
+        "CREATE TABLE freepine_test (a int)",  # DDL commits the transaction first
         "DROP TABLE parts",
     ],
 )

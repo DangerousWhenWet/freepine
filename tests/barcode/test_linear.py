@@ -5,12 +5,12 @@ import pytest
 import zxingcpp
 from nicegui.testing import User, user_simulation
 
-from open_label import app
-from open_label.barcode.encode import BarcodeError, encode
-from open_label.document.model import BarcodeElement, LabelDocument, LiteralPart, Media
-from open_label.render.scene import build_scene, canvas_data
-from open_label.render.skia_output import to_pdf, to_png
-from open_label.text.fonts import FontLibrary
+from freepine import app
+from freepine.barcode.encode import BarcodeError, encode
+from freepine.document.model import BarcodeElement, LabelDocument, LiteralPart, Media
+from freepine.render.scene import build_scene, canvas_data
+from freepine.render.skia_output import to_pdf, to_png
+from freepine.text.fonts import FontLibrary
 
 F = zxingcpp.BarcodeFormat
 CASES = [  # symbology, data, decoded text, format
@@ -127,8 +127,8 @@ def widget(user: User, marker: str):
 
 
 async def test_switch_a_barcode_to_code_128_in_the_properties(tmp_path):
-    from open_label.document import container
-    from open_label.document.container import DocumentPackage
+    from freepine.document import container
+    from freepine.document.container import DocumentPackage
 
     document = LabelDocument(
         media=Media(kind="tape", width=60, height=24),
@@ -136,7 +136,7 @@ async def test_switch_a_barcode_to_code_128_in_the_properties(tmp_path):
             BarcodeElement(id="code", x=2, y=2, symbology="qr", data=[LiteralPart(text="A1")])
         ],
     )
-    path = tmp_path / "code.olabel"
+    path = tmp_path / "code.fpine"
     container.save(DocumentPackage(document), path)
     app.set_document(path)
     try:

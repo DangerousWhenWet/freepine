@@ -9,9 +9,9 @@ from datetime import datetime
 
 import pytest
 
-from open_label.document.model import Counter, LabelDocument, Media, Variable
-from open_label.printing import state as state_module
-from open_label.printing.state import (
+from freepine.document.model import Counter, LabelDocument, Media, Variable
+from freepine.printing import state as state_module
+from freepine.printing.state import (
     FORMAT_VERSION,
     ForeignState,
     LabelState,
@@ -30,7 +30,7 @@ COUNTERS = {"serial": Counter(start=1001, step=1, digits=4), "box": Counter(star
 
 @pytest.fixture
 def label(tmp_path):
-    return tmp_path / "part-label.olabel"
+    return tmp_path / "part-label.fpine"
 
 
 def lines(path):
@@ -38,7 +38,7 @@ def lines(path):
 
 
 def test_the_state_file_sits_next_to_the_label(label):
-    assert state_path(label).name == "part-label.olabel-state"
+    assert state_path(label).name == "part-label.fpine-state"
 
 
 def test_a_missing_file_is_an_empty_state(label):
@@ -54,7 +54,7 @@ def test_the_first_write_makes_the_header(label):
     header, test = lines(state_path(label))
     assert header == {
         "type": "header",
-        "format": "open-label-state",
+        "format": "freepine-state",
         "format_version": FORMAT_VERSION,
         "document_id": DOC,
     }
@@ -128,7 +128,7 @@ def test_start_new_history_keeps_the_old_file(label):
     StateFile(label, OTHER).reserve(COUNTERS, {"serial": 4})
     states = StateFile(label, DOC)
     old = states.start_new_history()
-    assert old.name == "part-label.olabel-state.old"
+    assert old.name == "part-label.fpine-state.old"
     assert states.read().next_values(COUNTERS)["serial"] == 1001
     states.test("p")
     assert lines(state_path(label))[0]["document_id"] == DOC
@@ -137,7 +137,7 @@ def test_start_new_history_keeps_the_old_file(label):
 def test_a_newer_format_is_refused(label):
     header = {
         "type": "header",
-        "format": "open-label-state",
+        "format": "freepine-state",
         "format_version": 2,
         "document_id": DOC,
     }
@@ -148,7 +148,7 @@ def test_a_newer_format_is_refused(label):
 
 def test_a_file_that_is_not_a_state_file_is_refused(label):
     state_path(label).write_text('{"type": "reserve"}\n')
-    with pytest.raises(StateError, match="not an OpenLabel state file"):
+    with pytest.raises(StateError, match="not a Freepine state file"):
         StateFile(label, DOC).read()
 
 
@@ -207,8 +207,8 @@ def test_a_stale_lock_is_removed_with_a_note(label):
 def test_two_processes_never_reserve_the_same_number(label):
     code = f"""
 import sys
-from open_label.document.model import Counter
-from open_label.printing.state import StateFile
+from freepine.document.model import Counter
+from freepine.printing.state import StateFile
 states = StateFile(sys.argv[1], "{DOC}")
 for _ in range(25):
     states.reserve({{"serial": Counter(start=1)}}, {{"serial": 2}})

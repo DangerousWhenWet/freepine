@@ -5,7 +5,7 @@ Usage: python examples/build_examples.py
 
 from pathlib import Path
 
-from open_label.document.model import (
+from freepine.document.model import (
     BarcodeElement,
     LiteralRun,
     Media,
@@ -15,7 +15,7 @@ from open_label.document.model import (
     VariablePart,
     VariableRun,
 )
-from open_label.session import DocumentSession
+from freepine.session import DocumentSession
 
 HERE = Path(__file__).parent
 
@@ -24,7 +24,7 @@ def part_label() -> None:
     """The vertical-slice label on 12 mm tape: "**Part Number:** {PartNumber}", the
     description, and a QR code with the part number."""
     session = DocumentSession.new(Media(kind="tape", width=50, height=12, name="12 mm tape"))
-    session.save(HERE / "part-label.olabel")
+    session.save(HERE / "part-label.fpine")
     parts = session.link_csv(HERE / "parts.csv", name="Parts")
     # Fixed IDs, and no absolute path: the file is the same on every machine.
     parts.id, parts.absolute_path = "parts", None
@@ -77,7 +77,7 @@ def part_label_24mm() -> None:
     (issue #85: 4.0 to 20.5 mm across the tape). The QR code's quiet zone may lie outside it.
     """
     session = DocumentSession.new(Media(kind="tape", width=70, height=24, name="24 mm tape"))
-    session.save(HERE / "part-label-24mm.olabel")
+    session.save(HERE / "part-label-24mm.fpine")
     parts = session.link_csv(HERE / "parts.csv", name="Parts")
     parts.id, parts.absolute_path = "parts", None
     session.refresh()

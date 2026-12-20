@@ -5,7 +5,7 @@ import itertools
 import numpy as np
 import pytest
 
-from open_label.document.model import (
+from freepine.document.model import (
     BarcodeElement,
     Fill,
     Hatch,
@@ -17,12 +17,12 @@ from open_label.document.model import (
     Stroke,
     new_id,
 )
-from open_label.printing import compose
-from open_label.printing.calibration import calibration_label
-from open_label.printing.profiles import PrinterIdentity, resolve
-from open_label.render.dots import page_dots
-from open_label.render.scene import build_scene
-from open_label.text.fonts import default_library
+from freepine.printing import compose
+from freepine.printing.calibration import calibration_label
+from freepine.printing.profiles import PrinterIdentity, resolve
+from freepine.render.dots import page_dots
+from freepine.render.scene import build_scene
+from freepine.text.fonts import default_library
 
 FONTS = default_library()
 TAPE = Media(kind="tape", width=70, height=24)
@@ -134,7 +134,7 @@ def test_fine_hatch_dots_print():
 
 def test_barcode_bars_are_whole_dots():
     code = BarcodeElement(
-        id=new_id(), symbology="qr", data=[LiteralPart(text="OPEN-LABEL")], x=5, y=5,
+        id=new_id(), symbology="qr", data=[LiteralPart(text="FREEPINE")], x=5, y=5,
         module_size=0.3,
     )  # fmt: skip
     bitmap = printed([code])

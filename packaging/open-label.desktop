@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=OpenLabel
-Comment=Design and print labels
-Exec=open-label %f
-Icon=open-label
-Categories=Graphics;Office;
-Terminal=false

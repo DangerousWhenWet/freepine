@@ -1,7 +1,7 @@
 """Pinned Python packages for the package builds (issue #193).
 
 packaging/requirements/<platform>.txt pins every package that a package build installs:
-the build tools (pip, setuptools), OpenLabel's dependencies and the [build] extra, with
+the build tools (pip, setuptools), Freepine's dependencies and the [build] extra, with
 their dependencies. Each pin has the hash of its file. CI and the release install from
 it, so the tag decides the versions. pip resolves for the platform and Python version it
 runs on, so each platform has its own file, made on that platform.
@@ -9,7 +9,7 @@ runs on, so each platform has its own file, made on that platform.
 Usage, in a virtual environment with the Python of the builds:
 
   python packaging/lock.py update   # resolve again: newest versions in pyproject's ranges
-  python packaging/lock.py install  # install the pins, then OpenLabel without dependencies
+  python packaging/lock.py install  # install the pins, then Freepine without dependencies
   python packaging/lock.py check    # the installed packages are exactly the pins
 
 Stdlib only: `install` runs before anything else is installed.
@@ -29,7 +29,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-PROJECT = "open-label"
+PROJECT = "freepine"
 EXTRAS = "build"
 TOOLS = ("pip", "setuptools")  # installed first: setuptools builds the sdists
 PLATFORMS = {"linux": "linux", "win32": "windows"}
@@ -62,7 +62,7 @@ def build_requires(pyproject: Path = ROOT / "pyproject.toml") -> list[str]:
 def pins_from_report(report: dict) -> dict[str, tuple[str, str, str]]:
     """{canonical name: (name, version, sha256)} of a `pip install --report`.
 
-    OpenLabel itself (a local folder, no archive) is left out.
+    Freepine itself (a local folder, no archive) is left out.
     """
     pins = {}
     for item in report["install"]:

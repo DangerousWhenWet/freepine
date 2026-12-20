@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from open_label.document.model import Media, PageSize
-from open_label.printing import cups, windows
-from open_label.printing.profiles import (
+from freepine.document.model import Media, PageSize
+from freepine.printing import cups, windows
+from freepine.printing.profiles import (
     BuiltinProfile,
     PrinterIdentity,
     ProfileError,

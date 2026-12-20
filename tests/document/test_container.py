@@ -4,8 +4,8 @@ import zipfile
 
 import pytest
 
-from open_label.document import DocumentError, container, load, save
-from open_label.document.container import MIMETYPE, from_bytes, to_bytes
+from freepine.document import DocumentError, container, load, save
+from freepine.document.container import MIMETYPE, from_bytes, to_bytes
 
 
 def entries(data: bytes) -> list[zipfile.ZipInfo]:
@@ -34,7 +34,7 @@ def rezip(data: bytes, change=None, add=(), first=None) -> bytes:
 
 
 def test_save_and_load_round_trip(tmp_path, package):
-    path = tmp_path / "label.olabel"
+    path = tmp_path / "label.fpine"
     save(package, path)
     loaded = load(path)
     assert loaded.document == package.document
@@ -72,7 +72,7 @@ def test_thumbnail_and_unknown_entries_are_ignored_and_dropped(package):
 
 
 def test_save_replaces_the_file_atomically(tmp_path, package, monkeypatch):
-    path = tmp_path / "label.olabel"
+    path = tmp_path / "label.fpine"
     save(package, path)
     if os.name == "posix":
         os.chmod(path, 0o600)
@@ -86,7 +86,7 @@ def test_save_replaces_the_file_atomically(tmp_path, package, monkeypatch):
     with pytest.raises(OSError, match="disk full"):
         save(package, path)
     assert path.read_bytes() == before
-    assert os.listdir(tmp_path) == ["label.olabel"]  # no temporary file left
+    assert os.listdir(tmp_path) == ["label.fpine"]  # no temporary file left
 
     monkeypatch.undo()
     save(package, path)
@@ -99,14 +99,14 @@ def test_save_replaces_the_file_atomically(tmp_path, package, monkeypatch):
 def test_new_file_gets_the_mode_for_the_umask(tmp_path, package):
     umask = os.umask(0o022)
     try:
-        save(package, tmp_path / "new.olabel")
+        save(package, tmp_path / "new.fpine")
     finally:
         os.umask(umask)
-    assert os.stat(tmp_path / "new.olabel").st_mode & 0o777 == 0o644
+    assert os.stat(tmp_path / "new.fpine").st_mode & 0o777 == 0o644
 
 
 def test_invalid_document_is_not_saved(tmp_path, package):
-    path = tmp_path / "label.olabel"
+    path = tmp_path / "label.fpine"
     package.document.elements.append(package.document.elements[0])
     with pytest.raises(ValueError, match="duplicate ID"):
         save(package, path)

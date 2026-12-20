@@ -12,10 +12,10 @@ os.environ.setdefault("QT_API", "pyside6")
 
 import webview
 
-from open_label.window_guard import guard_window
+from freepine.window_guard import guard_window
 
-PAGE = """<html><head><title>label.olabel • - OpenLabel</title></head><body>
-<script>window.asked = 0; window.addEventListener('openlabel-close', () => window.asked++);</script>
+PAGE = """<html><head><title>label.fpine • - Freepine</title></head><body>
+<script>window.asked = 0; window.addEventListener('freepine-close', () => window.asked++);</script>
 </body></html>"""
 
 result: dict = {}
@@ -27,11 +27,11 @@ def scenario(window) -> None:
     window.destroy()  # unsaved: the guard cancels this close
     time.sleep(1.0)
     result["asked"] = window.evaluate_js("window.asked")
-    window.set_title("label.olabel - OpenLabel")  # what the app does after Save / Don't save
+    window.set_title("label.fpine - Freepine")  # what the app does after Save / Don't save
     window.destroy()
 
 
-window = webview.create_window("label.olabel • - OpenLabel", html=PAGE)
+window = webview.create_window("label.fpine • - Freepine", html=PAGE)
 start = time.monotonic()
 webview.start(scenario, window, gui="qt")
 result["closed"] = True

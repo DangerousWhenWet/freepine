@@ -9,14 +9,14 @@ import os
 import sys
 import time
 
-TITLE = "label.olabel • - OpenLabel"  # unsaved changes: the guard must not hold the close
+TITLE = "label.fpine • - Freepine"  # unsaved changes: the guard must not hold the close
 
 
 def open_window(ready) -> None:
     os.environ.setdefault("QT_API", "pyside6")
     import webview
 
-    from open_label.window_guard import guard_window
+    from freepine.window_guard import guard_window
 
     def started() -> None:
         guard_window()

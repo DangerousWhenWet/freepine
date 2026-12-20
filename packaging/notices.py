@@ -3,7 +3,7 @@
 The PyInstaller spec calls `write()` with every file it puts in the package. Each file
 is traced to the component it comes from:
 
-- OpenLabel's own files, and the parts of them that come from others (APP_PARTS);
+- Freepine's own files, and the parts of them that come from others (APP_PARTS);
 - a Python distribution, through the RECORD file of its installed metadata;
 - Python itself: the interpreter and the standard library;
 - a library that a wheel bundles in its `<name>.libs` folder (VENDORED);
@@ -73,17 +73,17 @@ class Known:
     source: str = ""
 
 
-# Parts of OpenLabel's own package that come from others: (path prefix, component).
+# Parts of Freepine's own package that come from others: (path prefix, component).
 APP_PARTS = (
     (
-        "open_label/canvas/vendor/konva/",
+        "freepine/canvas/vendor/konva/",
         Known("Konva", (), "MIT", "https://konvajs.org/", ()),
-        "src/open_label/canvas/vendor/konva/LICENSE",
+        "src/freepine/canvas/vendor/konva/LICENSE",
     ),
     (
-        "open_label/fonts/noto-sans/",
+        "freepine/fonts/noto-sans/",
         Known("Noto Sans", (), "OFL-1.1", "https://notofonts.github.io/", ()),
-        "src/open_label/fonts/noto-sans/OFL.txt",
+        "src/freepine/fonts/noto-sans/OFL.txt",
     ),
 )
 
@@ -231,7 +231,7 @@ EMBEDDED = {
         ),
         "PyInstaller bootloader and run-time files",
         "GPL-2.0-or-later WITH Bootloader-exception; run-time hooks: Apache-2.0",
-        "Only the bootloader (the program file that starts OpenLabel), its loader modules "
+        "Only the bootloader (the program file that starts Freepine), its loader modules "
         "and the run-time hooks. The bootloader exception allows this use.",
     ),
     "pyinstaller-hooks-contrib": (
@@ -404,7 +404,7 @@ class Collector:
         path = Path(src).resolve()
         name = path.name.lower()
         if self.is_own(path):
-            return  # OpenLabel's own file, under LICENSE: the launcher, a file the build made
+            return  # Freepine's own file, under LICENSE: the launcher, a file the build made
         try:
             relative = path.relative_to(self.root / "src").as_posix()
         except ValueError:
@@ -417,7 +417,7 @@ class Collector:
                         part.texts = [(Path(text).name, (self.root / text).read_text("utf-8"))]
                     part.files.add(dest)
                     return
-            return  # OpenLabel's own file, under LICENSE
+            return  # Freepine's own file, under LICENSE
         if owner := self.owners.get(str(path)):
             dist, file = owner
             embedded = EMBEDDED.get(dist.metadata["Name"].lower())
@@ -602,9 +602,9 @@ class Collector:
 def render(components: list[Component], version: str, windows: bool = False) -> str:
     rule = "=" * 78
     lines = [
-        f"OpenLabel {version}: third-party notices",
+        f"Freepine {version}: third-party notices",
         "",
-        "OpenLabel is licensed under the Apache License 2.0 (LICENSE.txt). This package also",
+        "Freepine is licensed under the Apache License 2.0 (LICENSE.txt). This package also",
         "contains the components below. Each component keeps its own licence.",
         "",
         "LGPL components are separate files in the package. You can replace them with",

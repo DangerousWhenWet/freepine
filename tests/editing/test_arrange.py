@@ -1,6 +1,6 @@
 import pytest
 
-from open_label.document.model import (
+from freepine.document.model import (
     BarcodeElement,
     GroupElement,
     LabelDocument,
@@ -8,10 +8,10 @@ from open_label.document.model import (
     Media,
     TextElement,
 )
-from open_label.editing import arrange
-from open_label.editing.commands import EditError, History
-from open_label.render.scene import build_scene, provisional_values
-from open_label.text.fonts import default_library
+from freepine.editing import arrange
+from freepine.editing.commands import EditError, History
+from freepine.render.scene import build_scene, provisional_values
+from freepine.text.fonts import default_library
 
 
 @pytest.fixture(scope="module")
@@ -126,7 +126,7 @@ def stack():
     ],
 )
 def test_restack(stack, ids, how, expected):
-    from open_label.document import to_json
+    from freepine.document import to_json
 
     before = to_json(stack)
     history = History(stack)

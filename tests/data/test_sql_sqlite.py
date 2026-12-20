@@ -7,11 +7,11 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
-from open_label.data import sql_source
-from open_label.data.csv_source import SourceUnavailable
-from open_label.data.dataset import DataSet
-from open_label.document import from_json, to_json
-from open_label.document.model import (
+from freepine.data import sql_source
+from freepine.data.csv_source import SourceUnavailable
+from freepine.data.dataset import DataSet
+from freepine.document import from_json, to_json
+from freepine.document.model import (
     LabelDocument,
     Media,
     SqlParameter,

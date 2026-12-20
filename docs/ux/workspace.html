@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OpenLabel · Workspace study</title>
+<title>Freepine · Workspace study</title>
 <style>
 *{box-sizing:border-box}
 :root{--ink:#172c44;--muted:#48617c;--line:#c6d2df;--navy:#223953;--blue:#185ea6;--wash:#e2edfb;--gold:#ffc36d}
@@ -98,7 +98,7 @@ figcaption{padding:8px 12px;font-weight:600;background:#dce7f4}
 figure img{width:100%;display:block}
 @media(max-width:860px){header small,nav .fill{display:none}nav button{font-size:12px;padding:0 6px}}
 </style>
-<header><strong>OpenLabel</strong><small>DESIGN STUDY / 03</small><span class="fill"></span><a href="compact.html">Compact B study</a><a href="#evidence">Inspector gallery</a></header>
+<header><strong>Freepine</strong><small>DESIGN STUDY / 03</small><span class="fill"></span><a href="compact.html">Compact B study</a><a href="#evidence">Inspector gallery</a></header>
 <h1>Where should the tools live?</h1>
 <p class="intro">Compare three ways to organize the same editor. Select the part number or QR code, change records, then try the same task in a narrower window. Your selection follows you between layouts.</p>
 <nav aria-label="Study controls">
@@ -179,14 +179,14 @@ function topBar(){
   const files=button('new','New','new',null,narrow())+button('open','Open','open',null,narrow())+
     button('save','Save','save',null,narrow());
   const undo=ico('undo','Undo')+'<button disabled title="Redo" aria-label="Redo">'+svg('redo')+'</button>';
-  const name='<span class="title">part-label.olabel</span>';
+  const name='<span class="title">part-label.fpine</span>';
   const output=button('preview','Preview / PDF','eye')+'<button class="print" data-action="print">'+svg('print')+'Print…</button>';
   let content;
   if(mode===0) content=files+sep+undo+fill+name+fill+records()+sep+output;
   if(mode===1) content=menuButton('file','File')+ico('save','Save')+sep+undo+fill+name+fill+output;
   if(mode===2) content=['File','Edit','Insert','Arrange','View'].map(v=>menuButton(v.toLowerCase(),v)).join('')+
     fill+name+fill+ico('toggle','Inspector (F4)','panel',panel)+output;
-  return '<div class="row top"><b class="brand">'+svg('label')+'OpenLabel</b>'+sep+content+'</div>';
+  return '<div class="row top"><b class="brand">'+svg('label')+'Freepine</b>'+sep+content+'</div>';
 }
 function tools(){
   const checks=button('snap','Snap','snap',snap,narrow())+ico('grid','Grid','grid',grid);

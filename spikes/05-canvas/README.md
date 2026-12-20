@@ -1,6 +1,6 @@
 # Spike #5: canvas library (Konva vs Fabric) inside NiceGUI
 
-Issue: jbechen/open-label#5. Date: 2026-12-17. Result: [ADR-0012](../../docs/adr/0012-konva-for-the-editor-canvas.md) (proposed).
+Issue: jbechen/freepine#5. Date: 2026-12-17. Result: [ADR-0012](../../docs/adr/0012-konva-for-the-editor-canvas.md) (proposed).
 
 ## Question
 

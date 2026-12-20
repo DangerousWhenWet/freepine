@@ -7,12 +7,12 @@ import pypdf
 import pytest
 import skia
 
-from open_label.document.container import DocumentPackage
-from open_label.document.model import ImageElement, LabelDocument, Media
-from open_label.render import images
-from open_label.render.scene import build_scene, canvas_data
-from open_label.render.skia_output import to_pdf, to_png
-from open_label.text.fonts import FontLibrary
+from freepine.document.container import DocumentPackage
+from freepine.document.model import ImageElement, LabelDocument, Media
+from freepine.render import images
+from freepine.render.scene import build_scene, canvas_data
+from freepine.render.skia_output import to_pdf, to_png
+from freepine.text.fonts import FontLibrary
 
 SVG = b"""<?xml version="1.0"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10">
@@ -133,7 +133,7 @@ def test_canvas_gets_urls(fonts):
     package = document_with((png(), "image/png", 20, 10), (SVG, "image/svg+xml", 20, 5))
     data, _ = canvas_data(build_scene(package.document, None, fonts, None, package.assets), fonts)
     raster, vector = data["nodes"]
-    assert raster["src"] == f"/_openlabel/image/{hashlib.sha256(png()).hexdigest()}"
+    assert raster["src"] == f"/_freepine/image/{hashlib.sha256(png()).hexdigest()}"
     assert vector["src"].endswith(".png?w=20&h=5")
 
 

@@ -17,7 +17,7 @@ So the expression language cannot be Python `eval`, and it cannot rely on a sand
 has had escapes.
 
 The maintainer chose Python expression syntax, with filters in the style of Jinja,
-evaluated by OpenLabel's own interpreter.
+evaluated by Freepine's own interpreter.
 
 ## Decision
 
@@ -25,7 +25,7 @@ evaluated by OpenLabel's own interpreter.
 
 - An expression is one Python expression: `'CE' if market == 'EU' else ''`,
   `lot | upper`, `f"{line}-{lot | upper}"`.
-- OpenLabel parses it with Python's `ast` module in `eval` mode and walks the tree itself.
+- Freepine parses it with Python's `ast` module in `eval` mode and walks the tree itself.
   It never calls `eval`, `exec` or `compile` on it. Any node that is not in the list below
   is an error.
 
@@ -71,7 +71,7 @@ evaluated by OpenLabel's own interpreter.
 | Dates | `date(x)` (from ISO), `add_days(d, n)`, `add_months(d, n)`, `format_date(d, pattern)` |
 
 `format_date` uses the directives of D3's time format (d3-time-format), a form of the
-`strftime` directives. OpenLabel implements them itself, so they work the same on every
+`strftime` directives. Freepine implements them itself, so they work the same on every
 system. Example: `format_date(d, '%Y-%m-%d')`, `format_date(d, '%y%j')` (a Julian lot code).
 
 | Directive | Meaning |
@@ -107,7 +107,7 @@ Functions are added only by a later decision. There are no user-defined function
   {"text": "'CE' if market == 'EU' else ''", "refs": {"market": "f-market"}}
   ```
 
-- When a field is renamed, OpenLabel rewrites the names in the text, using the positions
+- When a field is renamed, Freepine rewrites the names in the text, using the positions
   from `ast`. When it loads a file, the IDs decide, so a stale name cannot point to another
   field.
 

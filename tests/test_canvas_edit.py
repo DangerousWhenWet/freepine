@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 from nicegui.testing import User, user_simulation
 
-from open_label import app
+from freepine import app
 
-EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.olabel"
+EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.fpine"
 
 
 @pytest.fixture(autouse=True)
@@ -47,7 +47,7 @@ async def test_move_is_one_undo_step():
         assert (text.x, qr.x, qr.y) == (4.1235, 30, 2)
         assert history().undo_label == "Move"
         assert canvas_node(user, "part-number-qr")["x"] == 30  # the canvas got a new scene
-        await user.should_see("part-label.olabel •")
+        await user.should_see("part-label.fpine •")
 
         user.find(marker="undo").click()
         assert (text.x, qr.x) == (2, 40.8)

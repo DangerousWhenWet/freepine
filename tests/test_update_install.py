@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from open_label import update_install
-from open_label.update_install import Installer
-from open_label.updates import UpdateError
+from freepine import update_install
+from freepine.update_install import Installer
+from freepine.updates import UpdateError
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="WinVerifyTrust is Windows")
 
@@ -24,41 +24,41 @@ def test_a_python_install_does_not_update_itself():
 
 
 def test_windows_installed_for_the_current_user(tmp_path):
-    folder = tmp_path / "Programs" / "OpenLabel"
+    folder = tmp_path / "Programs" / "Freepine"
     folder.mkdir(parents=True)
     (folder / "unins000.exe").write_bytes(b"")
     found = update_install.installer(
-        "win32", str(folder / "OpenLabel.exe"), True, {"ProgramFiles": str(tmp_path / "PF")}
+        "win32", str(folder / "Freepine.exe"), True, {"ProgramFiles": str(tmp_path / "PF")}
     )
     assert found == Installer("windows", folder, all_users=False)
 
 
 def test_windows_installed_for_all_users(tmp_path):
-    folder = tmp_path / "PF" / "OpenLabel"
+    folder = tmp_path / "PF" / "Freepine"
     folder.mkdir(parents=True)
     (folder / "unins000.exe").write_bytes(b"")
     found = update_install.installer(
-        "win32", str(folder / "OpenLabel.exe"), True, {"ProgramFiles": str(tmp_path / "PF")}
+        "win32", str(folder / "Freepine.exe"), True, {"ProgramFiles": str(tmp_path / "PF")}
     )
     assert found.all_users
 
 
 def test_the_portable_zip_does_not_update_itself(tmp_path):
-    assert update_install.installer("win32", str(tmp_path / "OpenLabel.exe"), True, {}) is None
+    assert update_install.installer("win32", str(tmp_path / "Freepine.exe"), True, {}) is None
 
 
 def test_an_appimage_updates_itself(tmp_path):
-    appimage = tmp_path / "OpenLabel.AppImage"
+    appimage = tmp_path / "Freepine.AppImage"
     appimage.write_bytes(b"old")
     found = update_install.installer(
-        "linux", "/tmp/.mount_x/OpenLabel", True, {"APPIMAGE": str(appimage)}
+        "linux", "/tmp/.mount_x/Freepine", True, {"APPIMAGE": str(appimage)}
     )
     assert found == Installer("appimage", appimage)
     assert found.download_folder() == tmp_path
 
 
 def test_linux_without_an_appimage_and_macos_do_not_update_themselves(tmp_path):
-    assert update_install.installer("linux", "/opt/OpenLabel/OpenLabel", True, {}) is None
+    assert update_install.installer("linux", "/opt/Freepine/Freepine", True, {}) is None
     missing = {"APPIMAGE": str(tmp_path / "gone.AppImage")}
     assert update_install.installer("linux", "/x", True, missing) is None
     assert update_install.installer("darwin", "/x", True, {}) is None
@@ -73,10 +73,10 @@ def test_windows_downloads_into_the_app_data_folder(app_data, tmp_path):
 
 @pytest.mark.skipif(sys.platform == "win32", reason="file modes")
 def test_the_new_appimage_replaces_the_old_one(tmp_path):
-    old = tmp_path / "OpenLabel.AppImage"
+    old = tmp_path / "Freepine.AppImage"
     old.write_bytes(b"old")
     old.chmod(0o750)
-    new = tmp_path / "OpenLabel-1.1.0-x86_64.AppImage"
+    new = tmp_path / "Freepine-1.1.0-x86_64.AppImage"
     new.write_bytes(b"new")
     new.chmod(0o600)
     update_install.replace_appimage(new, old)
@@ -87,7 +87,7 @@ def test_the_new_appimage_replaces_the_old_one(tmp_path):
 
 def test_the_new_appimage_must_be_beside_the_old_one(tmp_path):
     (tmp_path / "a").mkdir()
-    old, new = tmp_path / "OpenLabel.AppImage", tmp_path / "a" / "new.AppImage"
+    old, new = tmp_path / "Freepine.AppImage", tmp_path / "a" / "new.AppImage"
     old.write_bytes(b"old")
     new.write_bytes(b"new")
     with pytest.raises(UpdateError, match="folder of the old one"):
@@ -118,7 +118,7 @@ def test_an_invalid_signature_is_refused(code, message):
 
 def test_the_installer_runs_silently_in_the_same_mode(tmp_path):
     calls = []
-    setup = tmp_path / "OpenLabel-1.1.0-setup.exe"
+    setup = tmp_path / "Freepine-1.1.0-setup.exe"
     target = Installer("windows", tmp_path, all_users=True)
     update_install.start_windows_installer(
         setup, target, verify=lambda p: 0, popen=lambda args, **kw: calls.append(args)
@@ -150,7 +150,7 @@ def test_an_unsigned_installer_is_not_started(tmp_path):
 
 
 def test_the_installer_script_starts_the_app_again():
-    script = (Path(__file__).parent.parent / "packaging" / "open-label.iss").read_text()
+    script = (Path(__file__).parent.parent / "packaging" / "freepine.iss").read_text()
     assert "Check: RelaunchRequested" in script
     assert "{param:relaunch|0}" in script
 

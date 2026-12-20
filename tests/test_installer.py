@@ -50,8 +50,8 @@ def test_icon_has_every_size_as_png(tmp_path):
 
 
 def test_inno_setup_script_gets_every_define():
-    """installer.py passes each define that open-label.iss uses."""
-    script = (ROOT / "packaging" / "open-label.iss").read_text(encoding="utf-8")
+    """installer.py passes each define that freepine.iss uses."""
+    script = (ROOT / "packaging" / "freepine.iss").read_text(encoding="utf-8")
     source = (ROOT / "packaging" / "installer.py").read_text(encoding="utf-8")
     used = set(re.findall(r"\{#(\w+)\}", script))
     assert used == {
@@ -79,14 +79,14 @@ def test_thumbprint_is_normalized_and_checked():
     spaced = "01 23 45 67 89 ab cd ef 01 23 45 67 89 ab cd ef 01 23 45 67"
     assert signing.thumbprint({"WINDOWS_SIGNING_SHA1": spaced}) == THUMB
     with pytest.raises(SystemExit, match="not a SHA-1 thumbprint"):
-        signing.thumbprint({"WINDOWS_SIGNING_SHA1": "CN=OpenLabel"})
+        signing.thumbprint({"WINDOWS_SIGNING_SHA1": "CN=Freepine"})
 
 
 def test_sign_command_uses_sha256_and_a_timestamp():
-    command = signing.sign_command("signtool", THUMB, "OpenLabel.exe")
+    command = signing.sign_command("signtool", THUMB, "Freepine.exe")
     assert command == [
         "signtool", "sign", "/fd", "SHA256", "/tr", "http://time.certum.pl", "/td", "SHA256",
-        "/sha1", THUMB, "OpenLabel.exe",
+        "/sha1", THUMB, "Freepine.exe",
     ]  # fmt: skip
 
 
@@ -100,7 +100,7 @@ def test_iscc_sign_tool_quotes_with_dollar_q():
 
 
 def test_self_signed_certificate_only_for_prereleases():
-    test_cert = "CN=OpenLabel Test Signing"
+    test_cert = "CN=Freepine Test Signing"
     signing.refuse_self_signed(test_cert, test_cert, "v1.0.0rc1")
     signing.refuse_self_signed(test_cert, test_cert, None)
     signing.refuse_self_signed("CN=Open Source Developer", "CN=Certum Code Signing CA", "v1.0.0")
@@ -109,7 +109,7 @@ def test_self_signed_certificate_only_for_prereleases():
 
 
 def test_inno_setup_signs_only_when_asked():
-    script = (ROOT / "packaging" / "open-label.iss").read_text(encoding="utf-8")
+    script = (ROOT / "packaging" / "freepine.iss").read_text(encoding="utf-8")
     start = script.index("#ifdef Sign")
     block = script[start : script.index("#endif", start)]
     assert "SignTool=signtool" in block

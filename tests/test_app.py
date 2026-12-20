@@ -4,10 +4,10 @@ from pathlib import Path
 import pytest
 from nicegui.testing import User, user_simulation
 
-from open_label import app
-from open_label.canvas import LabelCanvas
+from freepine import app
+from freepine.canvas import LabelCanvas
 
-EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.olabel"
+EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.fpine"
 
 
 @pytest.fixture(autouse=True)
@@ -30,7 +30,7 @@ async def test_main_page_layout():
     async with user_simulation(root=app.root) as user:
         await user.open("/")
         await user.should_see(marker="app-title")
-        await user.should_see("OpenLabel")
+        await user.should_see("Freepine")
         await user.should_see(marker="canvas-area")
         await user.should_see("Properties")
         await user.should_see("Select an element to edit it.")
@@ -45,7 +45,7 @@ async def test_document_with_records():
     app.set_document(EXAMPLE)
     async with user_simulation(root=app.root) as user:
         await user.open("/")
-        await user.should_see("part-label.olabel")
+        await user.should_see("part-label.fpine")
         await user.should_see("1 / 4")
         canvas = canvas_of(user)
         assert (canvas.scene["w"], canvas.scene["h"]) == (50, 12)
@@ -74,8 +74,8 @@ async def test_document_with_records():
 
 
 async def test_missing_data_file_shows_provisional_values(tmp_path):
-    shutil.copy(EXAMPLE, tmp_path / "label.olabel")
-    app.set_document(tmp_path / "label.olabel")
+    shutil.copy(EXAMPLE, tmp_path / "label.fpine")
+    app.set_document(tmp_path / "label.fpine")
     async with user_simulation(root=app.root) as user:
         await user.open("/")
         await user.should_see("Provisional values")
@@ -92,9 +92,9 @@ async def test_missing_data_file_shows_provisional_values(tmp_path):
 
 
 async def test_unreadable_document_opens_an_empty_label(tmp_path):
-    (tmp_path / "bad.olabel").write_bytes(b"nope")
-    app.set_document(tmp_path / "bad.olabel")
+    (tmp_path / "bad.fpine").write_bytes(b"nope")
+    app.set_document(tmp_path / "bad.fpine")
     async with user_simulation(root=app.root) as user:
         await user.open("/")
-        await user.should_see("bad.olabel cannot be opened")
+        await user.should_see("bad.fpine cannot be opened")
         assert canvas_of(user).scene["nodes"] == []

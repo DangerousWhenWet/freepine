@@ -29,7 +29,7 @@ sizes round to printer dots. The editor supports QR Code and Data Matrix.
   (serial), 30 and 37 (counts), 310n (net weight in kg), 400 (order number), 410 to 414
   (GLN), 420 (ship-to postal code), and others of the same kind.
 - Any other AI can be entered by its number. zint checks the complete data last.
-- GTIN, SSCC and GLN: when the value is one digit short, OpenLabel adds the check digit.
+- GTIN, SSCC and GLN: when the value is one digit short, Freepine adds the check digit.
   A full-length value must have the right check digit.
 - GS1-128 shows the readable line, such as `(01) 09501101530003 (17) 270101`. The user
   can turn it off.

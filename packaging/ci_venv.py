@@ -6,8 +6,8 @@ in the runner user's local app data, and reuses it while the pins stay the same.
 
 Usage: python packaging/ci_venv.py
 
-It prints the venv's folder. In a workflow it also writes OPEN_LABEL_VENV=<folder> to
-$GITHUB_ENV, so later steps can run %OPEN_LABEL_VENV%\\Scripts\\python.
+It prints the venv's folder. In a workflow it also writes FREEPINE_VENV=<folder> to
+$GITHUB_ENV, so later steps can run %FREEPINE_VENV%\\Scripts\\python.
 
 The package itself is installed again (editable, without dependencies) on each run: the
 job folder changes. Release builds do not use this: they make a new venv.
@@ -33,10 +33,10 @@ KEEP = 3  # venvs kept, newest first: branches with other pins can alternate
 
 
 def home() -> Path:
-    base = os.environ.get("OPEN_LABEL_CI_VENVS")
+    base = os.environ.get("FREEPINE_CI_VENVS")
     if base:
         return Path(base)
-    return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "open-label-ci"
+    return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "freepine-ci"
 
 
 def key() -> str:
@@ -88,7 +88,7 @@ def main() -> int:
     tidy(venv)
     if env := os.environ.get("GITHUB_ENV"):
         with open(env, "a", encoding="utf-8") as stream:
-            stream.write(f"OPEN_LABEL_VENV={venv}\n")
+            stream.write(f"FREEPINE_VENV={venv}\n")
     print(venv)
     return 0
 

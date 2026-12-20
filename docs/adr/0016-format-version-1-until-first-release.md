@@ -8,7 +8,7 @@
 
 ADR-0015 increments `format_version` for every change to the stored structure and adds
 one migration per step. Before the first release (milestone M5, static labels), no user
-has `.olabel` files. The structure changes often in M2 to M4. A migration per change adds
+has `.fpine` files. The structure changes often in M2 to M4. A migration per change adds
 code and tests that protect no real files.
 
 ## Decision

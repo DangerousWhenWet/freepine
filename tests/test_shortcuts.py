@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 from nicegui.testing import User, user_simulation
 
-from open_label import app
+from freepine import app
 
-EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.olabel"
+EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.fpine"
 
 
 @pytest.fixture(autouse=True)
@@ -82,15 +82,15 @@ async def test_nudges_close_together_are_one_step():
 
 
 async def test_save_shortcut(monkeypatch, tmp_path):
-    from open_label import files
+    from freepine import files
 
     async def ask(kind, suggested):
-        return tmp_path / "saved.olabel"
+        return tmp_path / "saved.fpine"
 
     monkeypatch.setattr(files, "make_files", lambda: files.DocumentFiles(ask))
     app.set_document(None)
     async with user_simulation(root=app.root) as user:
         await user.open("/")
         press(user, "save")
-        await user.should_see("saved.olabel")
-        assert (tmp_path / "saved.olabel").exists()
+        await user.should_see("saved.fpine")
+        assert (tmp_path / "saved.fpine").exists()

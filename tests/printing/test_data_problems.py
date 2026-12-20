@@ -5,10 +5,10 @@ from pathlib import Path
 import pytest
 from nicegui.testing import User, user_simulation
 
-from open_label import app
-from open_label.data.dataset import Value
-from open_label.document import load, save
-from open_label.printing.check import data_problems, record_list
+from freepine import app
+from freepine.data.dataset import Value
+from freepine.document import load, save
+from freepine.printing.check import data_problems, record_list
 
 EXAMPLES = Path(__file__).parent.parent.parent / "examples"
 
@@ -21,7 +21,7 @@ def test_record_lists_read_naturally():
 
 
 def test_provisional_and_empty_values_are_problems():
-    document = load(EXAMPLES / "part-label.olabel").document
+    document = load(EXAMPLES / "part-label.fpine").document
     rows = {
         0: {"part-number": Value("PN-1"), "description": Value("Bolt")},
         1: {"part-number": Value(" "), "description": Value("Nut")},
@@ -50,7 +50,7 @@ def test_provisional_and_empty_values_are_problems():
 @pytest.fixture
 def folder(tmp_path):
     # Saved once: the example has no document ID yet, and printing needs one (ADR-0036)
-    save(load(EXAMPLES / "part-label.olabel"), tmp_path / "part-label.olabel")
+    save(load(EXAMPLES / "part-label.fpine"), tmp_path / "part-label.fpine")
     yield tmp_path
     app.set_document(None)
 
@@ -75,7 +75,7 @@ async def test_the_dialog_lists_empty_values_of_the_records_that_print(printing,
     rows = (EXAMPLES / "parts.csv").read_text().splitlines()
     rows[3] = ",Washer 6.4 mm,A-03"  # record 3 has no part number
     (folder / "parts.csv").write_text("\n".join(rows) + "\n")
-    app.set_document(folder / "part-label.olabel")
+    app.set_document(folder / "part-label.fpine")
     async with user_simulation(root=app.root) as user:
         await open_print(user)
         assert not any("empty" in p for p in texts(user, "print-problem"))  # record 1 only
@@ -89,7 +89,7 @@ async def test_the_dialog_lists_empty_values_of_the_records_that_print(printing,
 
 async def test_the_dialog_lists_provisional_values(printing, folder):
     printing.states = type(printing)(printers=["PT-D600"]).states
-    app.set_document(folder / "part-label.olabel")  # without parts.csv
+    app.set_document(folder / "part-label.fpine")  # without parts.csv
     async with user_simulation(root=app.root) as user:
         await open_print(user)
         problems = texts(user, "print-problem")
@@ -103,9 +103,9 @@ async def test_the_dialog_lists_provisional_values(printing, folder):
 
 
 def test_barcode_failures_name_the_records():
-    from open_label.printing.check import barcode_failures
+    from freepine.printing.check import barcode_failures
 
-    document = load(EXAMPLES / "part-label.olabel").document
+    document = load(EXAMPLES / "part-label.fpine").document
     rows = {r: {"part-number": Value(f"PN-{r}"), "description": Value("x")} for r in range(5)}
     rows[2] = {"part-number": Value(""), "description": Value("x")}
     rows[4] = {"part-number": Value(""), "description": Value("x")}
@@ -127,7 +127,7 @@ def empty_record_3(folder: Path) -> None:
 async def test_print_anyway_skips_the_records_and_says_so(printing, folder):
     printing.states = type(printing)(printers=["PT-D600"]).states
     empty_record_3(folder)
-    app.set_document(folder / "part-label.olabel")
+    app.set_document(folder / "part-label.fpine")
     async with user_simulation(root=app.root) as user:
         await open_print(user)
         widget(user, "print-records").value = True
@@ -143,7 +143,7 @@ async def test_print_anyway_skips_the_records_and_says_so(printing, folder):
 async def test_a_record_that_cannot_print_blocks_printing(printing, folder):
     printing.states = type(printing)(printers=["PT-D600"]).states
     empty_record_3(folder)
-    app.set_document(folder / "part-label.olabel")
+    app.set_document(folder / "part-label.fpine")
     async with user_simulation(root=app.root) as user:
         await user.open("/")
         user.find(marker="next-record").click()

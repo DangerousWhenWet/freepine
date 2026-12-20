@@ -6,9 +6,9 @@ import pytest
 from nicegui import ui
 from nicegui.testing import User, user_simulation
 
-from open_label import app
+from freepine import app
 
-EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.olabel"
+EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.fpine"
 
 
 @pytest.fixture(autouse=True)

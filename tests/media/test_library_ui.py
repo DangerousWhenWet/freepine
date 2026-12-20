@@ -5,8 +5,8 @@ import asyncio
 import pytest
 from nicegui.testing import User, user_simulation
 
-from open_label import app
-from open_label.media.library import MediaLibrary
+from freepine import app
+from freepine.media.library import MediaLibrary
 
 
 @pytest.fixture(autouse=True)
@@ -56,7 +56,7 @@ async def test_new_label_with_media_from_the_library():
         assert widget(user, "new-media").value == "builtin:tape-24"  # the last choice
 
 
-async def test_choose_library_media_for_the_open_label_and_undo():
+async def test_choose_library_media_for_the_freepine_and_undo():
     async with user_simulation(root=app.root) as user:
         await user.open("/")
         widget(user, "media-library").value = "builtin:avery-5160"

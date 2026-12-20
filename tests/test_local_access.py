@@ -1,4 +1,4 @@
-"""Issue #229: only OpenLabel's own window may use its local UI server."""
+"""Issue #229: only Freepine's own window may use its local UI server."""
 
 import asyncio
 import os
@@ -13,8 +13,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from open_label import local_access
-from open_label.local_access import COOKIE, LocalAccess
+from freepine import local_access
+from freepine.local_access import COOKIE, LocalAccess
 
 PORT = 8123
 TOKEN = "secret-token"
@@ -174,13 +174,13 @@ def test_the_running_app_refuses_other_pages(tmp_path):
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
-    env |= {"OPEN_LABEL_DATA_DIR": str(tmp_path), "OPEN_LABEL_UI_TOKEN": TOKEN}
-    example = Path(__file__).parent.parent / "examples" / "part-label.olabel"
+    env |= {"FREEPINE_DATA_DIR": str(tmp_path), "FREEPINE_UI_TOKEN": TOKEN}
+    example = Path(__file__).parent.parent / "examples" / "part-label.fpine"
     server = subprocess.Popen(
         [
             sys.executable,
             "-m",
-            "open_label",
+            "freepine",
             "--browser",
             "--no-show",
             "--port",
