@@ -4,20 +4,20 @@ import sys
 
 import pytest
 
-from open_label.__main__ import main
-from open_label.document import save
+from freepine.__main__ import main
+from freepine.document import save
 
 
 @pytest.fixture
 def saved(tmp_path):
-    from open_label.document import DocumentPackage, LabelDocument
-    from open_label.document.model import Asset, ImageElement, Media
+    from freepine.document import DocumentPackage, LabelDocument
+    from freepine.document.model import Asset, ImageElement, Media
 
     package = DocumentPackage(LabelDocument(media=Media(width=62, height=29)))
     asset = package.add_asset(b"<svg/>", "image/svg+xml", "logo.svg")
     package.document.elements.append(ImageElement(id="img", width=5, height=5, asset=asset.sha256))
     assert isinstance(asset, Asset)
-    path = tmp_path / "label.olabel"
+    path = tmp_path / "label.fpine"
     save(package, path)
     return path, asset
 
@@ -32,17 +32,17 @@ def test_dump_prints_document_and_assets(saved, capsys):
 
 
 def test_dump_reports_a_bad_file(tmp_path, capsys):
-    path = tmp_path / "bad.olabel"
+    path = tmp_path / "bad.fpine"
     path.write_bytes(b"nope")
     assert main(["dump", str(path)]) == 1
     assert "not a ZIP" in capsys.readouterr().err
 
 
 def test_dump_does_not_start_the_ui(saved):
-    """Git runs `open-label dump` for every diff, so it must stay light."""
+    """Git runs `freepine dump` for every diff, so it must stay light."""
     path, _ = saved
     code = (
-        "import sys; from open_label.__main__ import main; main(['dump', sys.argv[1]]); "
+        "import sys; from freepine.__main__ import main; main(['dump', sys.argv[1]]); "
         "assert 'nicegui' not in sys.modules, 'nicegui imported'"
     )
     result = subprocess.run(

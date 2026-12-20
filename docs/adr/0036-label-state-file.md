@@ -7,11 +7,11 @@
 
 ## Context
 
-ADR-0026 writes the next counter values into the `.olabel` file after each accepted job.
+ADR-0026 writes the next counter values into the `.fpine` file after each accepted job.
 That has three problems:
 
 - Every print changes the label file. When labels are kept in Git, each print is a change
-  to commit, and `open-label dump` diffs show print noise instead of design changes.
+  to commit, and `freepine dump` diffs show print noise instead of design changes.
 - Two app instances, or two computers on one shared folder, read the next value at
   different times. They can print the same number.
 - A failed write after an accepted job is only a warning. After a restart, the same
@@ -43,15 +43,15 @@ The maintainer decided on 2026-12-20:
 
 ### The state file
 
-- Name: the label file name plus `-state`, in the same folder: `part-label.olabel` has
-  `part-label.olabel-state`. It sorts next to the label.
+- Name: the label file name plus `-state`, in the same folder: `part-label.fpine` has
+  `part-label.fpine-state`. It sorts next to the label.
 - It is made at the first print of a saved label. An unsaved label has no state file: its
   counters stay in memory, as in ADR-0026, and it has no history.
 - Format: UTF-8 JSON Lines. Each line is one JSON object, an event. Lines are only
   appended, never changed. The first line is a header:
 
   ```json
-  {"type": "header", "format": "open-label-state", "format_version": 1, "document_id": "…"}
+  {"type": "header", "format": "freepine-state", "format_version": 1, "document_id": "…"}
   ```
 
 - `format_version` follows the rules of the label format (ADR-0015, ADR-0016). It stays 1
@@ -93,7 +93,7 @@ that a later version adds (for example counter resets) are new types.
 
 ### Lock
 
-- A writer creates `part-label.olabel-state.lock` with exclusive create (`O_CREAT |
+- A writer creates `part-label.fpine-state.lock` with exclusive create (`O_CREAT |
   O_EXCL`). It contains the computer name, the process ID, the user name and the time.
 - The lock is held only while the writer reads the new lines and appends one event:
   normally less than a second.
@@ -106,13 +106,13 @@ that a later version adds (for example counter resets) are new types.
 ### Missing or wrong state file
 
 - **Missing, and the label has counters:** before the first print, the print dialog asks
-  "No print history found for this label (part-label.olabel-state). Numbers start at
+  "No print history found for this label (part-label.fpine-state). Numbers start at
   1001." Printing needs **Print anyway**. Then the state file is made. A label without
   counters starts a new state file without a question.
 - **Another document ID:** the state file belongs to another label (for example a copy
   renamed in the file manager). The app does not use it and does not print numbers. The
   message names both IDs and the two ways out: rename the file, or choose **Start new
-  history**, which renames the old file to `….olabel-state.old` first.
+  history**, which renames the old file to `….fpine-state.old` first.
 - **Newer `format_version`:** the app does not print numbers or write to it. It says which
   version is needed.
 
@@ -136,7 +136,7 @@ that a later version adds (for example counter resets) are new types.
 
 ### Git
 
-- The development docs explain both choices: commit `*.olabel-state` to keep the history
+- The development docs explain both choices: commit `*.fpine-state` to keep the history
   with the label, or add it to `.gitignore` to keep only the design in Git.
 - The state file changes on each print. The label file does not.
 

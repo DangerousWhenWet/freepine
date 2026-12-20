@@ -16,7 +16,7 @@ here=$(dirname "$0")
 for name in "$@"; do
   file="$here/$name.Dockerfile"
   tag="$name-$(tr -d '\r' < "$file" | sha256sum | cut -c1-12)"
-  docker build --pull -t "$prefix/open-label-ci:$tag" -f "$file" "$here"
-  docker push "$prefix/open-label-ci:$tag"
-  echo "pushed $prefix/open-label-ci:$tag"
+  docker build --pull -t "$prefix/freepine-ci:$tag" -f "$file" "$here"
+  docker push "$prefix/freepine-ci:$tag"
+  echo "pushed $prefix/freepine-ci:$tag"
 done

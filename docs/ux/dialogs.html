@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OpenLabel · Dialog lab</title>
+<title>Freepine · Dialog lab</title>
 <style>
 *{box-sizing:border-box}
 :root{--ink:#20344d;--navy:#223953;--muted:#526980;--line:#c2cfdd;--blue:#155da5;--wash:#e4effb;--paper:#fff;--work:#e8edf3;--warn:#824511}
@@ -80,7 +80,7 @@ tr:last-child td{border:0}
 td:first-child{width:48px;color:var(--muted)}
 </style>
 <main>
-<header><b>OpenLabel</b><small>Design study / 04</small><span class="fill"></span><a href="#survey">Audit · 13 dialogs</a></header>
+<header><b>Freepine</b><small>Design study / 04</small><span class="fill"></span><a href="#survey">Audit · 13 dialogs</a></header>
 <h1>From a blank label to a printed batch</h1>
 <p class="muted">✓ marks the chosen layout for each task. All actions are simulated. Nothing is saved, printed, downloaded or sent.</p>
 <nav id="tasks"></nav>
@@ -125,7 +125,7 @@ const pick=(name,id,options,current)=>`<label>${name}<select id="${id}">${option
 const check=(text,id,on)=>`<label class="check"><input type="checkbox" id="${id}" ${on?'checked':''}>${text}</label>`;
 const space='<span class="fill"></span>';
 function panel(title,body,actions,size=660,cls=''){
- return `<section data-size="${size}" class="dialog ${cls}" aria-label="${title}"><div class="title"><strong>${title}</strong>${space}<small>OpenLabel</small>${btn('×','close')}</div><div class="content">${body}</div><div class="actions">${actions}</div></section>`
+ return `<section data-size="${size}" class="dialog ${cls}" aria-label="${title}"><div class="title"><strong>${title}</strong>${space}<small>Freepine</small>${btn('×','close')}</div><div class="content">${body}</div><div class="actions">${actions}</div></section>`
 }
 const stockIcons={
  Roll:'<ellipse cx="7" cy="11" rx="5" ry="8"/><ellipse cx="7" cy="11" rx="1.6" ry="3"/><path d="M7 3h8c3 0 5 4 5 8v4l2 4H7M12 13h8"/>',
@@ -224,15 +224,15 @@ FROM parts</textarea></label>`;
 }
 function decision(){
  const [title,copy,bad,good]={
- unsaved:['Save changes?','Save edits to part-label.olabel before closing?','Discard','Save'],
+ unsaved:['Save changes?','Save edits to part-label.fpine before closing?','Discard','Save'],
  remove:['Remove Parts?','This also removes PartNumber and Description from the text and barcode that use them.','Remove source','Keep source'],
- recovery:['Recover document?','part-label.olabel has unsaved changes from the previous session.','Discard copy','Restore']
+ recovery:['Recover document?','part-label.fpine has unsaved changes from the previous session.','Discard copy','Restore']
  }[confirm];
  const discard=btn(bad,'finish','danger');
  return panel(title,`<p>${copy}</p>`,(!mode?discard:'')+space+btn(confirm==='recovery'?'Later':'Cancel','close')+(mode?discard:'')+btn(good,'finish','primary'),490)
 }
 function updates(){
- if(phase==='install')return panel('Install update?', '<div class="box"><h2>OpenLabel 0.1.0</h2><p>Save open documents before closing the application. This example assumes platform verification succeeded.</p></div>',space+btn('Later','later')+btn('Install and close','finish','primary'),460);
+ if(phase==='install')return panel('Install update?', '<div class="box"><h2>Freepine 0.1.0</h2><p>Save open documents before closing the application. This example assumes platform verification succeeded.</p></div>',space+btn('Later','later')+btn('Install and close','finish','primary'),460);
  const settings=`<div class="form"><h3>Update preferences</h3>${check('Check at most once a day','automatic',automatic)}${check('Include pre-releases','pre',pre)}<label>Release list · sample<input value="${feed?'https://example.invalid/releases':''}" placeholder="No release address configured" readonly></label>${btn(feed?'Clear sample address':'Use sample address','feed')}<small>For this study only. No network requests.</small></div>`;
  const states={
  idle:['Check for updates',feed?'Check now to look for a newer version.':'Set a release address before checking. Automatic checks are off by default.'],

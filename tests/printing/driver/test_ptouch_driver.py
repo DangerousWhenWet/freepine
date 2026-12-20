@@ -1,6 +1,6 @@
 """Issue #159: print through CUPS and the real ptouch driver, without a printer.
 
-The test runs only where `OPEN_LABEL_TEST_PTOUCH_QUEUE` names a queue made by
+The test runs only where `FREEPINE_TEST_PTOUCH_QUEUE` names a queue made by
 `setup-queue.sh`: a throwaway container, as in CI. The queue looks like a USB PT-D600, so
 the app finds the built-in profile, but its backend writes the job to a file. The test
 decodes that PT raster and reads the barcodes back.
@@ -17,14 +17,14 @@ import skia
 import zxingcpp
 from ptraster import decode
 
-from open_label.document.model import BarcodeElement, LabelDocument, LiteralPart, Media
-from open_label.printing import jobs
-from open_label.render.scene import build_scene
-from open_label.render.skia_output import to_png
-from open_label.text.fonts import default_library
+from freepine.document.model import BarcodeElement, LabelDocument, LiteralPart, Media
+from freepine.printing import jobs
+from freepine.render.scene import build_scene
+from freepine.render.skia_output import to_png
+from freepine.text.fonts import default_library
 
-QUEUE = os.environ.get("OPEN_LABEL_TEST_PTOUCH_QUEUE", "")
-OUT = Path(os.environ.get("OPEN_LABEL_TEST_PTOUCH_OUT", "/var/spool/open-label-capture"))
+QUEUE = os.environ.get("FREEPINE_TEST_PTOUCH_QUEUE", "")
+OUT = Path(os.environ.get("FREEPINE_TEST_PTOUCH_OUT", "/var/spool/freepine-capture"))
 pytestmark = [
     pytest.mark.skipif(not QUEUE, reason="no ptouch test queue (issue #159)"),
     pytest.mark.xdist_group("ptouch-queue"),  # one queue, one output folder: one worker
@@ -45,7 +45,7 @@ def label() -> LabelDocument:
     return LabelDocument(
         media=TAPE,
         elements=[
-            code("qr", 2, 5, "qr", "OpenLabel #159", module_size=0.6),
+            code("qr", 2, 5, "qr", "Freepine #159", module_size=0.6),
             code("c128", 21, 5, "code128", "PT-159", module_size=0.3, bar_height=12),
             code("dm", 54, 6, "datamatrix", "OL-159", module_size=0.6),
         ],
@@ -96,7 +96,7 @@ def test_the_barcodes_read_back_from_the_raster(printed):
     image = np.ascontiguousarray(np.where(raster.lines.T, 0, 255).astype(np.uint8))
     found = sorted((str(r.format), r.text) for r in zxingcpp.read_barcodes(image))
     assert found == sorted(
-        [("QR Code", "OpenLabel #159"), ("Code 128", "PT-159"), ("Data Matrix", "OL-159")]
+        [("QR Code", "Freepine #159"), ("Code 128", "PT-159"), ("Data Matrix", "OL-159")]
     ), found
 
 

@@ -42,11 +42,11 @@ A higher layer overrides a lower one:
 
 1. **Driver report.** What the driver reports (for example `GetDeviceCaps` on Windows,
    the PPD imageable area on CUPS).
-2. **Built-in profile.** Shipped with open-label for known printer and driver
+2. **Built-in profile.** Shipped with freepine for known printer and driver
    combinations. Matched by printer model and driver name.
 3. **User values.** Entered by the user, usually from a calibration print.
 
-When no layer has data, open-label assumes the full label prints. The print dialog
+When no layer has data, freepine assumes the full label prints. The print dialog
 says that the printable area is unknown and offers a calibration print.
 
 ### Storage
@@ -69,7 +69,7 @@ be entered.
   shade the zones that do not print, off by default.)
 - **Print dialog.** A pre-print check lists the elements that are partly or fully
   outside the printable area. The user can print anyway.
-- **Tape ends.** Unprintable end margins are inside the label length. open-label does
+- **Tape ends.** Unprintable end margins are inside the label length. freepine does
   not add tape. An option to add tape so the whole design prints can come later.
 
 ## Consequences

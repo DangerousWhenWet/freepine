@@ -1,4 +1,4 @@
-"""Issue #153: `open-label --self-test` checks an installation without a window."""
+"""Issue #153: `freepine --self-test` checks an installation without a window."""
 
 import io
 import os
@@ -7,8 +7,8 @@ import sys
 
 import pytest
 
-from open_label import selftest
-from open_label.__main__ import main
+from freepine import selftest
+from freepine.__main__ import main
 
 
 def test_self_test_passes_and_keeps_its_output(tmp_path):
@@ -20,7 +20,7 @@ def test_self_test_passes_and_keeps_its_output(tmp_path):
         pytest.importorskip("PySide6.QtWebEngineWidgets")
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
     result = subprocess.run(
-        [sys.executable, "-m", "open_label", "--self-test", str(tmp_path / "out")],
+        [sys.executable, "-m", "freepine", "--self-test", str(tmp_path / "out")],
         capture_output=True,
         text=True,
         timeout=120,

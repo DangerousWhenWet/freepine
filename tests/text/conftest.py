@@ -5,8 +5,8 @@ import struct
 import pytest
 import skia
 
-from open_label.text.embedding import build_font, font_tables
-from open_label.text.fonts import SHIPPED_FONTS
+from freepine.text.embedding import build_font, font_tables
+from freepine.text.fonts import SHIPPED_FONTS
 
 
 def _name_table(family: str, style: str) -> bytes:

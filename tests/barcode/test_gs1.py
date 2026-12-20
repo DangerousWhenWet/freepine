@@ -5,13 +5,13 @@ import pytest
 import zxingcpp
 from nicegui.testing import user_simulation
 
-from open_label import app
-from open_label.barcode import gs1
-from open_label.barcode.encode import encode
-from open_label.data.dataset import Value
-from open_label.document import container, from_json, to_json
-from open_label.document.container import DocumentPackage
-from open_label.document.model import (
+from freepine import app
+from freepine.barcode import gs1
+from freepine.barcode.encode import encode
+from freepine.data.dataset import Value
+from freepine.document import container, from_json, to_json
+from freepine.document.container import DocumentPackage
+from freepine.document.model import (
     AiPart,
     BarcodeElement,
     LabelDocument,
@@ -20,10 +20,10 @@ from open_label.document.model import (
     Variable,
     VariablePart,
 )
-from open_label.printing.check import barcode_failures
-from open_label.render.scene import barcode_data, build_scene
-from open_label.render.skia_output import to_png
-from open_label.text.fonts import FontLibrary
+from freepine.printing.check import barcode_failures
+from freepine.render.scene import barcode_data, build_scene
+from freepine.render.skia_output import to_png
+from freepine.text.fonts import FontLibrary
 
 PRINTED = "(01)09501101530003(17)270131(10)LOT-7(21)SN0042"
 
@@ -167,7 +167,7 @@ def widget(user, marker):
 
 
 async def test_add_ai_parts_in_the_properties(tmp_path):
-    path = tmp_path / "gs1.olabel"
+    path = tmp_path / "gs1.fpine"
     container.save(DocumentPackage(label("gs1_datamatrix", [])), path)
     app.set_document(path)
     try:

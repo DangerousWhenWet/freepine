@@ -5,7 +5,7 @@
 # NEVER run it on a real system: it replaces the CUPS usb backend.
 set -eu
 QUEUE="${1:-PT-D600-test}"
-OUT="${2:-/var/spool/open-label-capture}"
+OUT="${2:-/var/spool/freepine-capture}"
 
 mkdir -p "$OUT"
 chmod 1777 "$OUT"

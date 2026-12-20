@@ -2,8 +2,8 @@
 
 import pytest
 
-from open_label.data.dataset import Value
-from open_label.document.model import (
+from freepine.data.dataset import Value
+from freepine.document.model import (
     Condition,
     Counter,
     CsvSource,
@@ -12,7 +12,7 @@ from open_label.document.model import (
     NumberFormat,
     Variable,
 )
-from open_label.printing.selection import (
+from freepine.printing.selection import (
     RangeError,
     Selection,
     Snapshot,

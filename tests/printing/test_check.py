@@ -1,4 +1,4 @@
-from open_label.document.model import (
+from freepine.document.model import (
     BarcodeElement,
     LabelDocument,
     LineElement,
@@ -8,11 +8,11 @@ from open_label.document.model import (
     ShapeElement,
     TextElement,
 )
-from open_label.printing.check import element_name, preflight
-from open_label.printing.profiles import PrinterIdentity, Profile
-from open_label.printing.settings import PrintSettings
-from open_label.render.scene import build_scene
-from open_label.text.fonts import default_library
+from freepine.printing.check import element_name, preflight
+from freepine.printing.profiles import PrinterIdentity, Profile
+from freepine.printing.settings import PrintSettings
+from freepine.render.scene import build_scene
+from freepine.text.fonts import default_library
 
 FONTS = default_library()
 PRINTER = PrinterIdentity("PT-D600", "Brother PT-D600", "ptouch", "linux")
@@ -91,13 +91,13 @@ def test_print_settings_remember_the_last_printer(tmp_path):
 
 
 def test_the_24mm_example_prints_whole_on_the_pt_d600():
-    """examples/part-label-24mm.olabel stays inside the measured band (#83), every record."""
+    """examples/part-label-24mm.fpine stays inside the measured band (#83), every record."""
     from pathlib import Path
 
-    from open_label.printing.profiles import resolve
-    from open_label.session import DocumentSession
+    from freepine.printing.profiles import resolve
+    from freepine.session import DocumentSession
 
-    path = Path(__file__).parents[2] / "examples" / "part-label-24mm.olabel"
+    path = Path(__file__).parents[2] / "examples" / "part-label-24mm.fpine"
     session = DocumentSession.open(path)
     profile = resolve(PRINTER, session.document.media, None, None)
     assert profile.known and profile.builtin is not None

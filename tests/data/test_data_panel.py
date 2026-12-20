@@ -6,16 +6,16 @@ from pathlib import Path
 import pytest
 from nicegui.testing import User, user_simulation
 
-from open_label import app, files
-from open_label.data.dataset import DataSet
-from open_label.document import load
-from open_label.editing.commands import AddSource, History, RemoveVariables
+from freepine import app, files
+from freepine.data.dataset import DataSet
+from freepine.document import load
+from freepine.editing.commands import AddSource, History, RemoveVariables
 
 EXAMPLES = Path(__file__).parent.parent.parent / "examples"
 
 
 def test_removing_a_source_removes_its_fields_from_the_label_and_undo_restores_them():
-    document = load(EXAMPLES / "part-label.olabel").document
+    document = load(EXAMPLES / "part-label.fpine").document
     before = document.model_copy(deep=True)
     history = History(document)
     source = document.sources[0]
@@ -34,7 +34,7 @@ def test_removing_a_source_removes_its_fields_from_the_label_and_undo_restores_t
 
 def test_sync_reads_new_sources_and_forgets_removed_ones(tmp_path):
     shutil.copy(EXAMPLES / "parts.csv", tmp_path)
-    document = load(EXAMPLES / "part-label.olabel").document
+    document = load(EXAMPLES / "part-label.fpine").document
     data = DataSet(document, tmp_path)
     data.refresh()
     source = document.sources[0]
@@ -60,7 +60,7 @@ class Dialogs:
 def folder(tmp_path, monkeypatch):
     dialogs = Dialogs()
     monkeypatch.setattr(files, "make_files", lambda: files.DocumentFiles(dialogs.ask))
-    for name in ("part-label.olabel", "parts.csv"):
+    for name in ("part-label.fpine", "parts.csv"):
         shutil.copy(EXAMPLES / name, tmp_path / name)
     yield tmp_path, dialogs
     app.set_document(None)
@@ -94,7 +94,7 @@ async def test_link_a_csv_file_then_undo(folder):
 
 async def test_read_again_and_a_missing_file(folder):
     tmp_path, _ = folder
-    app.set_document(tmp_path / "part-label.olabel")
+    app.set_document(tmp_path / "part-label.fpine")
     async with user_simulation(root=app.root) as user:
         await user.open("/")
         user.find(marker="tab-data").click()
@@ -112,7 +112,7 @@ async def test_read_again_and_a_missing_file(folder):
 
 async def test_remove_a_source_asks_first(folder):
     tmp_path, _ = folder
-    app.set_document(tmp_path / "part-label.olabel")
+    app.set_document(tmp_path / "part-label.fpine")
     session = app._current_session()
     async with user_simulation(root=app.root) as user:
         await user.open("/")

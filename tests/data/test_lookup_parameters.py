@@ -9,14 +9,14 @@ import pytest
 from nicegui.testing import user_simulation
 from pydantic import ValidationError
 
-from open_label import app, files
-from open_label.data import dataset, sql_source
-from open_label.data.csv_source import Table
-from open_label.data.dataset import TOO_MANY_KEYS, WAITING_KEY, DataSet
-from open_label.data.sql_source import Result
-from open_label.data.trust import TrustStore
-from open_label.document import container, load
-from open_label.document.model import (
+from freepine import app, files
+from freepine.data import dataset, sql_source
+from freepine.data.csv_source import Table
+from freepine.data.dataset import TOO_MANY_KEYS, WAITING_KEY, DataSet
+from freepine.data.sql_source import Result
+from freepine.data.trust import TrustStore
+from freepine.document import container, load
+from freepine.document.model import (
     CsvSource,
     LabelDocument,
     Lookup,
@@ -27,9 +27,9 @@ from open_label.document.model import (
     Variable,
     VariableRun,
 )
-from open_label.printing import planner
-from open_label.printing.planner import Choices
-from open_label.printing.selection import Snapshot
+from freepine.printing import planner
+from freepine.printing.planner import Choices
+from freepine.printing.selection import Snapshot
 
 EXAMPLES = Path(__file__).parent.parent.parent / "examples"
 QUERY = "SELECT weight FROM weights WHERE pn = :pn"
@@ -37,7 +37,7 @@ QUERY = "SELECT weight FROM weights WHERE pn = :pn"
 
 @pytest.fixture
 def folder(tmp_path):
-    for name in ("part-label.olabel", "parts.csv"):
+    for name in ("part-label.fpine", "parts.csv"):
         shutil.copy(EXAMPLES / name, tmp_path / name)
     with sqlite3.connect(tmp_path / "weights.db") as connection:
         connection.execute("CREATE TABLE weights (pn TEXT, weight TEXT)")
@@ -49,7 +49,7 @@ def folder(tmp_path):
 
 def with_query(folder: Path, source: SqlSource) -> tuple[LabelDocument, Variable]:
     """The example label with `source` as a lookup and its "Weight" field on the label."""
-    document = load(folder / "part-label.olabel").document
+    document = load(folder / "part-label.fpine").document
     document.sources.append(source)
     weight = Variable(name="Weight", source=source.id, column="weight", provisional="? g")
     document.variables.append(weight)
@@ -224,11 +224,11 @@ async def test_the_editor_reads_waiting_lookups_in_the_background(
 ):
     monkeypatch.setattr(files, "make_files", lambda: files.DocumentFiles(None))
     document, weight = with_query(folder, server_lookup())
-    package = load(folder / "part-label.olabel")
+    package = load(folder / "part-label.fpine")
     package.document = document
-    container.save(package, folder / "part-label.olabel")
+    container.save(package, folder / "part-label.fpine")
     TrustStore().add(server_lookup())
-    app.set_document(folder / "part-label.olabel")
+    app.set_document(folder / "part-label.fpine")
     try:
         async with user_simulation(root=app.root) as user:
             await user.open("/")
@@ -246,11 +246,11 @@ async def test_the_editor_reads_waiting_lookups_in_the_background(
 async def test_the_sql_dialog_sets_a_field_parameter_and_keeps_the_lookup(folder, monkeypatch):
     monkeypatch.setattr(files, "make_files", lambda: files.DocumentFiles(None))
     document, weight = with_query(folder, sqlite_lookup(parameters=[SqlParameter(name="pn")]))
-    package = load(folder / "part-label.olabel")
+    package = load(folder / "part-label.fpine")
     package.document = document
-    container.save(package, folder / "part-label.olabel")
+    container.save(package, folder / "part-label.fpine")
     TrustStore().add(document.sources[1])
-    app.set_document(folder / "part-label.olabel")
+    app.set_document(folder / "part-label.fpine")
     try:
         async with user_simulation(root=app.root) as user:
             await user.open("/")

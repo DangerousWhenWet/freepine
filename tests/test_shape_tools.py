@@ -5,20 +5,20 @@ from pathlib import Path
 import pytest
 from nicegui.testing import User, user_simulation
 
-from open_label import app
-from open_label.document.model import (
+from freepine import app
+from freepine.document.model import (
     GroupElement,
     LabelDocument,
     LineElement,
     Media,
     ShapeElement,
 )
-from open_label.editing import arrange, elements
-from open_label.editing.commands import History
-from open_label.render.scene import build_scene
-from open_label.text.fonts import default_library
+from freepine.editing import arrange, elements
+from freepine.editing.commands import History
+from freepine.render.scene import build_scene
+from freepine.text.fonts import default_library
 
-EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.olabel"
+EXAMPLE = Path(__file__).parent.parent / "examples" / "part-label.fpine"
 
 
 @pytest.fixture(autouse=True)
@@ -155,7 +155,7 @@ def test_group_resize_scales_shapes_and_lines():
         elements=[GroupElement(id="g", children=[shape, line])],
     )
     history = History(document)
-    from open_label.editing.commands import Compound
+    from freepine.editing.commands import Compound
 
     history.execute(Compound(elements.resize_group(document, "g", 2, 3), "Resize"))
     assert (shape.width, shape.height) == (8, 6)

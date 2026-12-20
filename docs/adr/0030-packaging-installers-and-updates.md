@@ -8,7 +8,7 @@
 
 The product goals make Windows and Linux first-class targets and macOS desirable. The
 app is Python with native libraries (Skia, zint, pywebview and its web view). Users must
-not need Python. Printer support must be verified before OpenLabel claims it (ADR-0010).
+not need Python. Printer support must be verified before Freepine claims it (ADR-0010).
 
 ## Decision
 
@@ -76,7 +76,7 @@ not need Python. Printer support must be verified before OpenLabel claims it (AD
 
 ## Consequences
 
-- Users install OpenLabel like other desktop apps, without Python.
+- Users install Freepine like other desktop apps, without Python.
 - The update check respects privacy, and the user stays in control of installs.
 - A CI system with a Linux and a Windows runner is needed. It is decided next, with
   code signing and the public release location.

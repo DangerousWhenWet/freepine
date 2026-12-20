@@ -5,9 +5,9 @@ import io
 import pytest
 import skia
 
-from open_label.document import container
-from open_label.document.container import DocumentPackage
-from open_label.document.model import (
+from freepine.document import container
+from freepine.document.container import DocumentPackage
+from freepine.document.model import (
     LabelDocument,
     LiteralRun,
     Media,
@@ -15,7 +15,7 @@ from open_label.document.model import (
     TextElement,
     TextStyle,
 )
-from open_label.text.embedding import (
+from freepine.text.embedding import (
     BITMAP_ONLY,
     EDITABLE,
     PREVIEW_PRINT,
@@ -29,7 +29,7 @@ from open_label.text.embedding import (
     update_package,
     variation,
 )
-from open_label.text.fonts import FontLibrary
+from freepine.text.fonts import FontLibrary
 
 FREE, PRINT_ONLY, LOCKED = "OL Test Free", "OL Test Print Only", "OL Test Restricted"
 
@@ -150,25 +150,25 @@ def test_turning_the_option_off_removes_the_fonts(installed):
 
 
 def test_a_session_saves_the_fonts_and_reports_what_it_left_out(installed, tmp_path, monkeypatch):
-    from open_label import session as session_module
-    from open_label.session import DocumentSession
+    from freepine import session as session_module
+    from freepine.session import DocumentSession
 
     monkeypatch.setattr(session_module, "default_library", lambda: installed)
     session = DocumentSession(DocumentPackage(label(FREE, PRINT_ONLY)))
-    session.save(tmp_path / "with-fonts.olabel")
+    session.save(tmp_path / "with-fonts.fpine")
     assert [c.face.family for c in session.left_out] == [PRINT_ONLY]
-    stored = container.load(tmp_path / "with-fonts.olabel").document
+    stored = container.load(tmp_path / "with-fonts.fpine").document
     assert [f.family for f in stored.fonts] == [FREE, FREE]
 
 
 async def test_the_option_in_the_label_panel(installed, tmp_path, monkeypatch):
     from nicegui.testing import user_simulation
 
-    from open_label import app
-    from open_label import properties as properties_module
+    from freepine import app
+    from freepine import properties as properties_module
 
     monkeypatch.setattr(properties_module, "default_library", lambda: installed)
-    path = tmp_path / "label.olabel"
+    path = tmp_path / "label.fpine"
     container.save(
         DocumentPackage(label(FREE, PRINT_ONLY).model_copy(update={"include_fonts": False})), path
     )

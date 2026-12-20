@@ -23,7 +23,7 @@ A barcode that cannot be encoded for a record printed without the barcode.
   `"Part number" is empty in records 3 and 7.` Printing then needs **Print anyway**.
 - **A record whose barcode cannot be encoded is skipped.** The print dialog lists the
   barcode and the records. **Print anyway** prints the other records. A label without
-  its barcode never prints. After printing, open-label says which records it skipped.
+  its barcode never prints. After printing, freepine says which records it skipped.
 - **Test print.** The print dialog has a **Test print** button. It prints one label of
   the current record. It does not consume counter values, when counters exist (#21). It
   adds no mark to the label: on small labels, a mark covers content.

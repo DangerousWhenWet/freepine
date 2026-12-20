@@ -2,8 +2,8 @@
 
 import pytest
 
-from open_label.data.dataset import Value
-from open_label.document.model import (
+from freepine.data.dataset import Value
+from freepine.document.model import (
     Counter,
     CsvSource,
     LabelDocument,
@@ -15,11 +15,11 @@ from open_label.document.model import (
     Variable,
     VariableRun,
 )
-from open_label.printing import check, planner
-from open_label.printing.check import text_fit
-from open_label.printing.planner import Check, Choices, Result
-from open_label.printing.selection import Snapshot
-from open_label.text.fonts import FontLibrary
+from freepine.printing import check, planner
+from freepine.printing.check import text_fit
+from freepine.printing.planner import Check, Choices, Result
+from freepine.printing.selection import Snapshot
+from freepine.text.fonts import FontLibrary
 
 
 @pytest.fixture(scope="module")

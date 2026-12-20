@@ -1,14 +1,14 @@
 import pytest
 
-from open_label.document import to_json
-from open_label.document.model import (
+from freepine.document import to_json
+from freepine.document.model import (
     GroupElement,
     LabelDocument,
     Media,
     TextElement,
     TextStyle,
 )
-from open_label.editing.commands import (
+from freepine.editing.commands import (
     Compound,
     EditError,
     History,
@@ -211,12 +211,12 @@ def test_listeners_are_told(document):
 
 
 def test_session_save_marks_the_history(tmp_path):
-    from open_label.session import DocumentSession
+    from freepine.session import DocumentSession
 
     session = DocumentSession.new(Media(width=20, height=10))
     session.history.execute(InsertElement(TextElement(id="t", width=5, height=5)))
     assert session.history.modified
-    session.save(tmp_path / "x.olabel")
+    session.save(tmp_path / "x.fpine")
     assert not session.history.modified
 
 
@@ -282,7 +282,7 @@ def test_ceiling_keeps_the_newest_step_and_counts_bytes(document):
 
 
 def test_default_ceiling_is_200_mb(document):
-    from open_label.editing.commands import HISTORY_BYTES
+    from freepine.editing.commands import HISTORY_BYTES
 
     assert History(document).max_bytes == HISTORY_BYTES == 200 * 1024 * 1024
 

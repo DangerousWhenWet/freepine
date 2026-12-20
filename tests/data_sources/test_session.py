@@ -2,8 +2,8 @@
 
 import pytest
 
-from open_label.document.model import Media, TextElement, VariableRun
-from open_label.session import DocumentSession
+from freepine.document.model import Media, TextElement, VariableRun
+from freepine.session import DocumentSession
 
 
 @pytest.fixture
@@ -16,7 +16,7 @@ def workspace(tmp_path):
 def linked(workspace):
     folder, csv = workspace
     session = DocumentSession.new(Media(width=62, height=29))
-    session.save(folder / "label.olabel")
+    session.save(folder / "label.fpine")
     source = session.link_csv(csv)
     part = session.bind("PartNumber", source, "PN")
     session.document.elements.append(
@@ -82,7 +82,7 @@ def test_missing_column_gives_a_provisional_value(workspace):
 
 
 def test_record_out_of_range_and_unbound_variable(workspace):
-    from open_label.document.model import Variable
+    from freepine.document.model import Variable
 
     session, _source, part = linked(workspace)
     fixed = Variable(name="Site", provisional="Plant 2")
@@ -97,9 +97,9 @@ def test_save_as_to_another_folder_keeps_the_link(workspace):
     session, source, part = linked(workspace)
     folder, _ = workspace
     (folder / "sub").mkdir()
-    session.save(folder / "sub" / "copy.olabel")
+    session.save(folder / "sub" / "copy.fpine")
     assert source.path == "../parts.csv"
-    reopened = DocumentSession.open(folder / "sub" / "copy.olabel")
+    reopened = DocumentSession.open(folder / "sub" / "copy.fpine")
     assert reopened.data.values()[part.id].text == "0001"
 
 
@@ -111,15 +111,15 @@ def test_a_failed_save_as_changes_nothing(tmp_path):
     _write(tmp_path / "parts.csv", "9999")  # what "../parts.csv" would find
     before = (source.path, source.absolute_path)
     with pytest.raises(OSError):
-        linked_session.save(original / "missing" / "label.olabel")
+        linked_session.save(original / "missing" / "label.fpine")
     assert (source.path, source.absolute_path) == before
-    assert linked_session.path == original / "label.olabel"
+    assert linked_session.path == original / "label.fpine"
     assert linked_session.data.document_dir == original
     linked_session.refresh()
     assert linked_session.data.values()[part.id].text == "0001"
     # The next save goes to the old file, with the old link.
     linked_session.save()
-    reopened = DocumentSession.open(original / "label.olabel")
+    reopened = DocumentSession.open(original / "label.fpine")
     assert reopened.document.sources[0].path == "parts.csv"
     assert reopened.data.values()[part.id].text == "0001"
 
@@ -134,7 +134,7 @@ def test_unsaved_document_links_with_an_absolute_path(workspace):
     session = DocumentSession.new(Media(width=62, height=29))
     source = session.link_csv(csv)
     assert source.path == str(csv)
-    session.save(folder / "label.olabel")
+    session.save(folder / "label.fpine")
     assert source.path == "parts.csv"
 
 

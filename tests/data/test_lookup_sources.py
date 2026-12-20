@@ -8,10 +8,10 @@ import pytest
 from nicegui.testing import user_simulation
 from pydantic import ValidationError
 
-from open_label import app, files
-from open_label.data.dataset import DataSet, Value
-from open_label.document import load
-from open_label.document.model import (
+from freepine import app, files
+from freepine.data.dataset import DataSet, Value
+from freepine.document import load
+from freepine.document.model import (
     CsvSource,
     LabelDocument,
     Lookup,
@@ -20,12 +20,12 @@ from open_label.document.model import (
     Variable,
     VariableRun,
 )
-from open_label.document.serialize import from_json, to_json
-from open_label.editing.commands import AddSource, History
-from open_label.printing import planner
-from open_label.printing.planner import Choices
-from open_label.printing.selection import Snapshot
-from open_label.session import DocumentSession
+from freepine.document.serialize import from_json, to_json
+from freepine.editing.commands import AddSource, History
+from freepine.printing import planner
+from freepine.printing.planner import Choices
+from freepine.printing.selection import Snapshot
+from freepine.session import DocumentSession
 
 EXAMPLES = Path(__file__).parent.parent.parent / "examples"
 WEIGHTS = "PN,Weight\nPN-0002,7 g\n pn-0001 ,5 g\nPN-0002,9 g\nPN-0003,\n"
@@ -33,7 +33,7 @@ WEIGHTS = "PN,Weight\nPN-0002,7 g\n pn-0001 ,5 g\nPN-0002,9 g\nPN-0003,\n"
 
 @pytest.fixture
 def folder(tmp_path):
-    for name in ("part-label.olabel", "parts.csv"):
+    for name in ("part-label.fpine", "parts.csv"):
         shutil.copy(EXAMPLES / name, tmp_path / name)
     (tmp_path / "weights.csv").write_text(WEIGHTS, encoding="utf-8")
     return tmp_path
@@ -41,7 +41,7 @@ def folder(tmp_path):
 
 def with_weights(folder: Path, lookup: Lookup | None) -> tuple[DocumentSession, Variable]:
     """The example label with weights.csv as a lookup source and a "Weight" field."""
-    session = DocumentSession.open(folder / "part-label.olabel")
+    session = DocumentSession.open(folder / "part-label.fpine")
     source = session.link_csv(folder / "weights.csv")
     if lookup is not None:
         source.lookup = lookup
@@ -53,7 +53,7 @@ def with_weights(folder: Path, lookup: Lookup | None) -> tuple[DocumentSession, 
 
 
 def test_a_second_linked_source_is_a_lookup_without_a_key(folder):
-    session = DocumentSession.open(folder / "part-label.olabel")
+    session = DocumentSession.open(folder / "part-label.fpine")
     session.link_csv(folder / "weights.csv")
     parts, weights = session.document.sources
     assert parts.lookup is None and weights.lookup == Lookup()
@@ -61,7 +61,7 @@ def test_a_second_linked_source_is_a_lookup_without_a_key(folder):
     assert session.document.incomplete_lookups() == [
         'Choose the key column and the key field of the lookup source "weights".'
     ]
-    history = History(load(folder / "part-label.olabel").document)
+    history = History(load(folder / "part-label.fpine").document)
     history.execute(AddSource(CsvSource(name="other", path="weights.csv")))
     assert history.document.sources[1].lookup == Lookup()
 
@@ -148,7 +148,7 @@ def test_the_model_checks_roles_keys_and_cycles():
 
 
 def test_an_old_file_with_two_sources_gets_a_lookup_without_a_key(folder):
-    data = json.loads(to_json(load(folder / "part-label.olabel").document))
+    data = json.loads(to_json(load(folder / "part-label.fpine").document))
     data["sources"].append({"type": "csv", "id": "w", "name": "weights", "path": "weights.csv"})
     document = from_json(json.dumps(data))
     assert document.sources[0].lookup is None
@@ -162,7 +162,7 @@ async def test_opening_a_label_with_a_lookup_without_a_key_lists_the_problem(fol
     monkeypatch.setattr(files, "make_files", lambda: files.DocumentFiles(None))
     session, _ = with_weights(folder, None)
     session.save()
-    app.set_document(folder / "part-label.olabel")
+    app.set_document(folder / "part-label.fpine")
     try:
         async with user_simulation(root=app.root) as user:
             await user.open("/")
@@ -172,7 +172,7 @@ async def test_opening_a_label_with_a_lookup_without_a_key_lists_the_problem(fol
 
 
 def test_removing_the_key_field_leaves_the_lookup_without_a_key(folder):
-    from open_label.editing.commands import RemoveVariables
+    from freepine.editing.commands import RemoveVariables
 
     session, _ = with_weights(folder, Lookup(key_column="PN", key_field="part-number"))
     parts = session.document.sources[0]
@@ -185,7 +185,7 @@ def test_removing_the_key_field_leaves_the_lookup_without_a_key(folder):
 
 
 def test_a_lookup_keyed_by_a_lookup_without_a_key_is_not_a_cycle():
-    from open_label.editing.commands import History, MakeDriving
+    from freepine.editing.commands import History, MakeDriving
 
     media = Media(width=50, height=20)
     a = CsvSource(name="a", path="a.csv")

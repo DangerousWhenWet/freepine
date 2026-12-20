@@ -1,6 +1,6 @@
 # Spike #4: one text layout engine
 
-Issue: jbechen/open-label#4. Date: 2026-12-17. Result: [ADR-0011](../../docs/adr/0011-python-is-the-text-layout-engine.md) (proposed).
+Issue: jbechen/freepine#4. Date: 2026-12-17. Result: [ADR-0011](../../docs/adr/0011-python-is-the-text-layout-engine.md) (proposed).
 
 ## Question
 

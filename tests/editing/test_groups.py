@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from open_label.document import to_json
-from open_label.document.model import (
+from freepine.document import to_json
+from freepine.document.model import (
     BarcodeElement,
     GroupElement,
     LabelDocument,
@@ -13,11 +13,11 @@ from open_label.document.model import (
     Media,
     TextElement,
 )
-from open_label.editing import elements
-from open_label.editing.commands import EditError, History, SetProperties
-from open_label.render.scene import build_scene, provisional_values
-from open_label.render.skia_output import to_png
-from open_label.text.fonts import default_library
+from freepine.editing import elements
+from freepine.editing.commands import EditError, History, SetProperties
+from freepine.render.scene import build_scene, provisional_values
+from freepine.render.skia_output import to_png
+from freepine.text.fonts import default_library
 
 
 def text(id: str, x: float, y: float, rotation: float = 0) -> TextElement:

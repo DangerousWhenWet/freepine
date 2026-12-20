@@ -9,14 +9,14 @@ from pathlib import Path
 
 import pytest
 
-from open_label.window_guard import EXIT_GRACE, has_unsaved_mark
+from freepine.window_guard import EXIT_GRACE, has_unsaved_mark
 
 CHECK = Path(__file__).parent / "window_guard_check.py"
 
 
 def test_unsaved_mark():
-    assert has_unsaved_mark("label.olabel • - OpenLabel")
-    assert not has_unsaved_mark("label.olabel - OpenLabel")
+    assert has_unsaved_mark("label.fpine • - Freepine")
+    assert not has_unsaved_mark("label.fpine - Freepine")
 
 
 def test_real_window_close_is_cancelled_then_allowed():

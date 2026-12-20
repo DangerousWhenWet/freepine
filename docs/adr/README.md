@@ -33,7 +33,7 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0020](0020-images-and-svg-drawing.md) | Images and SVG drawing | Accepted |
 | [0021](0021-printer-profiles.md) | Printer profiles: printable area and calibration | Accepted, partly superseded by 0022 |
 | [0022](0022-printable-area-in-the-editor.md) | The printable area in the editor | Accepted |
-| [0023](0023-dots-for-black-only-printers.md) | OpenLabel makes the dots for black-only printers | Accepted |
+| [0023](0023-dots-for-black-only-printers.md) | Freepine makes the dots for black-only printers | Accepted |
 | [0024](0024-font-embedding-and-packaging.md) | Font embedding and packaging | Accepted |
 | [0025](0025-provisional-values-test-prints-and-missing-data.md) | Provisional values, test prints and missing data | Accepted |
 | [0026](0026-counters.md) | Counters | Accepted, storage superseded by 0036 |
@@ -56,3 +56,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0043](0043-data-bound-images.md) | Images chosen by data | Accepted |
 | [0044](0044-compact-dialogs.md) | Compact dialogs | Accepted |
 | [0045](0045-print-forms.md) | Print forms and record review | Accepted |
+| [0046](0046-project-name-freepine.md) | Project name Freepine | Accepted |

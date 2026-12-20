@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-import open_label
+import freepine
 
 ROOT = Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("release", ROOT / "packaging" / "release.py")
@@ -24,7 +24,7 @@ TODAY = datetime.date(2027, 1, 15)
 
 
 def test_package_version_is_the_one_in_the_package():
-    assert release.package_version() == open_label.__version__
+    assert release.package_version() == freepine.__version__
 
 
 def test_tag_must_match_the_version():
@@ -109,7 +109,7 @@ def test_sign_with_a_key_and_passphrase(tmp_path):
         text=True,
         check=True,
     )
-    assert "Trusted comment: OpenLabel 1.0.0 2027-01-15" in result.stdout
+    assert "Trusted comment: Freepine 1.0.0 2027-01-15" in result.stdout
 
 
 @needs_minisign
@@ -193,11 +193,11 @@ def test_draft_replaces_an_earlier_draft_and_uploads_every_file(tmp_path, fake_g
     )
     folder = files(tmp_path)
     release.write_checksums(folder)
-    api = release.Gitea(gitea.url, "owner/open-label", "secret-token")
+    api = release.Gitea(gitea.url, "owner/freepine", "secret-token")
     assert release.draft(folder, "v1.0.0rc1", api) == 9
 
     calls = [(method, path) for method, path, _, _ in gitea.requests]
-    base = "/api/v1/repos/owner/open-label"
+    base = "/api/v1/repos/owner/freepine"
     assert calls == [
         ("GET", f"{base}/releases?limit=50"),
         ("DELETE", f"{base}/releases/7"),
@@ -209,7 +209,7 @@ def test_draft_replaces_an_earlier_draft_and_uploads_every_file(tmp_path, fake_g
     assert all(h["Authorization"] == "token secret-token" for _, _, h, _ in gitea.requests)
     created = json.loads(gitea.requests[2][3])
     assert created["tag_name"] == "v1.0.0rc1"
-    assert created["name"] == "OpenLabel 1.0.0rc1"
+    assert created["name"] == "Freepine 1.0.0rc1"
     assert created["draft"] is True
     assert created["prerelease"] is True
     assert "SHA256SUMS is not signed" in created["body"]

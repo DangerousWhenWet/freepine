@@ -5,20 +5,20 @@ import sqlite3
 import pytest
 from nicegui.testing import User, user_simulation
 
-from open_label import app
-from open_label.data import trust
-from open_label.data.dataset import UNTRUSTED
-from open_label.data.trust import TrustStore
-from open_label.document import container
-from open_label.document.container import DocumentPackage
-from open_label.document.model import (
+from freepine import app
+from freepine.data import trust
+from freepine.data.dataset import UNTRUSTED
+from freepine.data.trust import TrustStore
+from freepine.document import container
+from freepine.document.container import DocumentPackage
+from freepine.document.model import (
     LabelDocument,
     Media,
     SqlParameter,
     SqlSource,
     Variable,
 )
-from open_label.session import DocumentSession
+from freepine.session import DocumentSession
 
 
 def parts_source(**changes) -> SqlSource:
@@ -45,7 +45,7 @@ def received(tmp_path):
         sources=[parts_source()],
         variables=[Variable(id="pn", name="PN", source="parts", column="pn", provisional="?")],
     )
-    path = tmp_path / "received.olabel"
+    path = tmp_path / "received.fpine"
     container.save(DocumentPackage(document), path)
     return path
 

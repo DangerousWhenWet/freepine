@@ -6,16 +6,16 @@ from pathlib import Path
 import pytest
 from nicegui.testing import User, user_simulation
 
-from open_label import app
-from open_label.data_panel import free_name, uses_text
-from open_label.document import load
-from open_label.document.model import PrintSettings, TextElement, Variable
+from freepine import app
+from freepine.data_panel import free_name, uses_text
+from freepine.document import load
+from freepine.document.model import PrintSettings, TextElement, Variable
 
 EXAMPLES = Path(__file__).parent.parent.parent / "examples"
 
 
 def test_free_name_adds_a_number():
-    document = load(EXAMPLES / "part-label.olabel").document
+    document = load(EXAMPLES / "part-label.fpine").document
     assert free_name(document, "Bin") == "Bin"
     assert free_name(document, "PartNumber") == "PartNumber 2"
     document.variables.append(Variable(name="PartNumber 2"))
@@ -32,9 +32,9 @@ def test_uses_text_names_elements():
 
 @pytest.fixture
 def part_label(tmp_path):
-    for name in ("part-label.olabel", "parts.csv"):
+    for name in ("part-label.fpine", "parts.csv"):
         shutil.copy(EXAMPLES / name, tmp_path / name)
-    app.set_document(tmp_path / "part-label.olabel")
+    app.set_document(tmp_path / "part-label.fpine")
     yield app._current_session()
     app.set_document(None)
 

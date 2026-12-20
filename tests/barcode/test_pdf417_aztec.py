@@ -4,11 +4,11 @@ import numpy as np
 import pytest
 import zxingcpp
 
-from open_label.barcode.encode import encode
-from open_label.document.model import BarcodeElement, LabelDocument, LiteralPart, Media
-from open_label.render.scene import build_scene
-from open_label.render.skia_output import to_png
-from open_label.text.fonts import FontLibrary
+from freepine.barcode.encode import encode
+from freepine.document.model import BarcodeElement, LabelDocument, LiteralPart, Media
+from freepine.render.scene import build_scene
+from freepine.render.skia_output import to_png
+from freepine.text.fonts import FontLibrary
 
 F = zxingcpp.BarcodeFormat
 DATA = "PN-0042 Hex bolt M6 x 20 / Größe ½"
@@ -77,11 +77,11 @@ def test_aztec_error_correction_changes_the_size():
 async def test_properties_for_pdf417_and_aztec(tmp_path):
     from nicegui.testing import user_simulation
 
-    from open_label import app
-    from open_label.document import container
-    from open_label.document.container import DocumentPackage
+    from freepine import app
+    from freepine.document import container
+    from freepine.document.container import DocumentPackage
 
-    path = tmp_path / "code.olabel"
+    path = tmp_path / "code.fpine"
     container.save(DocumentPackage(label("qr", quiet_zone=4)), path)
     app.set_document(path)
 

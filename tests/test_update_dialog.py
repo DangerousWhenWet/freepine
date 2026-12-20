@@ -7,8 +7,8 @@ import pytest
 from nicegui.testing import user_simulation
 from packaging.version import Version
 
-from open_label import __version__, app, update_install, updates
-from open_label.update_dialog import UpdateDialog
+from freepine import __version__, app, update_install, updates
+from freepine.update_dialog import UpdateDialog
 
 
 @pytest.fixture(autouse=True)

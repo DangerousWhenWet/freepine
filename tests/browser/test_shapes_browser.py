@@ -1,8 +1,8 @@
 """Issue #67 in a real browser engine: the canvas draws shapes inside their boxes, Shift
 makes a circle, and a line is changed at its end handles."""
 
-from open_label.document import container
-from open_label.document.model import (
+from freepine.document import container
+from freepine.document.model import (
     LabelDocument,
     LineElement,
     Media,
@@ -33,7 +33,7 @@ def shapes_document(tmp_path):
             LineElement(id="line", x=5, y=22, dx=20, dy=0, stroke=Stroke(width=0.5)),
         ],
     )
-    path = tmp_path / "shapes.olabel"
+    path = tmp_path / "shapes.fpine"
     container.save(container.DocumentPackage(document), path)
     return path
 

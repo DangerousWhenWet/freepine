@@ -1,21 +1,21 @@
-# The `.olabel` file format
+# The `.fpine` file format
 
 This page describes format version 1. The decision and its reasons are in
 [ADR-0015](adr/0015-document-file-format.md). The model code is
-`src/open_label/document/model.py`; it is the authority when this page and the code differ.
+`src/freepine/document/model.py`; it is the authority when this page and the code differ.
 
 ## Container
 
-A `.olabel` file is a ZIP file with these entries:
+A `.fpine` file is a ZIP file with these entries:
 
 | Entry | Contents |
 | --- | --- |
-| `mimetype` | First entry, stored uncompressed: `application/vnd.open-label+zip` |
+| `mimetype` | First entry, stored uncompressed: `application/vnd.freepine+zip` |
 | `document.json` | The design |
 | `assets/<sha256>.<ext>` | Images, SVG files and fonts. `<ext>` is `png`, `jpg`, `svg`, `ttf` or `otf`. |
 | `thumbnail.png` | Optional preview. Never read. |
 
-open-label ignores other entries and does not write them back.
+freepine ignores other entries and does not write them back.
 
 ## `document.json`
 
@@ -23,7 +23,7 @@ Units: millimetres for lengths, degrees for angles, points for font sizes.
 
 ```json
 {
-  "format": "open-label",
+  "format": "freepine",
   "format_version": 1,
   "document_id": "2f7c0a3e-1b2d-4c5e-8f90-123456789abc",
   "media": {
@@ -61,8 +61,8 @@ Units: millimetres for lengths, degrees for angles, points for font sizes.
 | `elements` | Elements in stacking order, back to front |
 | `assets` | `sha256`, `media_type` and original file `name` of each asset |
 | `guides` | Editor guide lines in mm from the label's top-left corner: `vertical` (x positions) and `horizontal` (y positions). Not printed |
-| `include_fonts` | `true`: open-label saves the font faces that the label uses in the file, when their licence permits it (ADR-0024) |
-| `fonts` | The included faces: `family`, `weight`, `italic`, `asset` (SHA-256 of a `font/ttf` or `font/otf` entry in `assets`) and `variation` (the design position of a variable font: a list of `tag` and `value`; empty for a static font). open-label uses an included face only when the family is not installed |
+| `include_fonts` | `true`: freepine saves the font faces that the label uses in the file, when their licence permits it (ADR-0024) |
+| `fonts` | The included faces: `family`, `weight`, `italic`, `asset` (SHA-256 of a `font/ttf` or `font/otf` entry in `assets`) and `variation` (the design position of a variable font: a list of `tag` and `value`; empty for a static font). freepine uses an included face only when the family is not installed |
 | `print` | Optional, left out when not set (ADR-0039, ADR-0041): `quantity_field` (a field ID: each record prints as many copies as its value), `filter` (the default filter of a job: a list of `field`, `op` and `value`; `op` is `equals`, `not_equals`, `contains`, `empty` or `not_empty`, and the last two have no value), `form` (field IDs in form order; a listed field that is not prompted is skipped) and `print_when_complete` (`true`: Enter in the last valid input prints). The quantity field and filter fields cannot be asked for each label |
 
 ### Prompts
@@ -128,7 +128,7 @@ types, without `style`. A barcode's `x` and `y` are the top-left corner of its q
 
 GS1 barcodes can also have `{"type": "ai", "ai": "01"}` parts (2 to 4 digits). Each AI
 part starts a GS1 element string, and the parts after it, up to the next AI part, are
-its value. OpenLabel converts some values: a GTIN-8, -12 or -13 gets leading zeros, an
+its value. Freepine converts some values: a GTIN-8, -12 or -13 gets leading zeros, an
 SSCC or GLN without its check digit gets one, an ISO date (`2027-01-31`) becomes
 `YYMMDD`, and a decimal weight gets the decimals of its AI. Without AI parts, the text
 is the GS1 data, such as `(01)09501101530003(17)270131`. Other symbologies encode an
@@ -146,20 +146,20 @@ drawn without external resources (ADR-0020).
 
 ### Canonical form
 
-open-label writes the same text for the same document: keys in a fixed order, 2-space
+freepine writes the same text for the same document: keys in a fixed order, 2-space
 indentation, numbers rounded to 4 decimal places, and no keys whose value is empty
 (`null`). Two saves of an unchanged document give identical files.
 
 ## State file
 
 Counter numbers and the print history are not in the label. They are in the state file
-next to it (ADR-0036): `part-label.olabel` has `part-label.olabel-state`. It is made at the
+next to it (ADR-0036): `part-label.fpine` has `part-label.fpine-state`. It is made at the
 first print of a saved label.
 
 - UTF-8 JSON Lines. Lines are only appended. Readers ignore a last line that is not
   complete, lines that are not JSON, and event types that they do not know.
 - The first line is the header:
-  `{"type": "header", "format": "open-label-state", "format_version": 1, "document_id": "…"}`.
+  `{"type": "header", "format": "freepine-state", "format_version": 1, "document_id": "…"}`.
   A file with another document ID belongs to another label and is not used.
 - Events: `reserve` (before a job is sent: `job`, `time`, `computer`, `user`, and
   `counters`, each with `variable`, `first`, `last` and `step`), `result` (`job`, `outcome`
@@ -176,30 +176,30 @@ first print of a saved label.
   it differs, the History view says "The label changed since this job."
 - The `job` events hold the printed values, which can be personal or business data. Keep
   the state file with the same care as the data sources.
-- In Git, commit `*.olabel-state` to keep the history with the label, or add it to
+- In Git, commit `*.fpine-state` to keep the history with the label, or add it to
   `.gitignore` to keep only the design.
-- A writer holds `part-label.olabel-state.lock`, made with exclusive create, while it reads
+- A writer holds `part-label.fpine-state.lock`, made with exclusive create, while it reads
   the new lines and appends. A lock older than 60 seconds is removed, with a `note`.
 
 ## Versions
 
 The format version is 1. Until the first release, a change to the stored structure
 changes version 1 directly, without a migration (ADR-0016). From the first release on,
-every change increments `format_version`. open-label then converts older files when it
+every change increments `format_version`. freepine then converts older files when it
 opens them, and always writes the newest version. It never opens a file with a newer
 version than it knows.
 
 ## Readable diffs in Git
 
-`open-label dump FILE` prints `document.json` and one line per asset. To use it for
+`freepine dump FILE` prints `document.json` and one line per asset. To use it for
 `git diff`, add this to `.gitattributes` in your repository:
 
 ```
-*.olabel diff=olabel
+*.fpine diff=fpine
 ```
 
 Then run once:
 
 ```sh
-git config diff.olabel.textconv "open-label dump"
+git config diff.fpine.textconv "freepine dump"
 ```

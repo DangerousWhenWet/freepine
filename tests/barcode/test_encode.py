@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import zxingcpp
 
-from open_label.barcode.encode import BarcodeError, encode, snap_module
+from freepine.barcode.encode import BarcodeError, encode, snap_module
 
 FORMATS = {"qr": zxingcpp.BarcodeFormat.QRCode, "datamatrix": zxingcpp.BarcodeFormat.DataMatrix}
 

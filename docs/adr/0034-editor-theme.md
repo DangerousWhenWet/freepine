@@ -12,7 +12,7 @@ other panels need the same dimensions and visual cues.
 
 ## Decision
 
-Keep the editor theme in `src/open_label/theme.py`. Define CSS variables for
+Keep the editor theme in `src/freepine/theme.py`. Define CSS variables for
 roles such as text, border, focus and linked data. Keep those values separate
 from the rules that apply them to controls. Scope the rules to the inspector.
 Use the shared helpers for controls, section headings and field bindings.

@@ -1,8 +1,8 @@
 import pytest
 import uharfbuzz as hb
 
-from open_label.text.fonts import DEFAULT_FAMILY, FontLibrary
-from open_label.text.layout import Span, Style, layout
+from freepine.text.fonts import DEFAULT_FAMILY, FontLibrary
+from freepine.text.layout import Span, Style, layout
 
 BOLD = Style(weight=700)
 REGULAR = Style()

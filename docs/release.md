@@ -8,25 +8,25 @@ and [ADR-0033](adr/0033-release-signing-keys.md).
 ## Steps
 
 1. Make sure that CI passes on `main`.
-2. Set the version in `src/open_label/__init__.py`, for example
+2. Set the version in `src/freepine/__init__.py`, for example
    `__version__ = "1.2.0"`, and merge that change. Use the normalized PEP 440 form:
    `1.2.0rc1` or `1.2.0b1` for a pre-release, not `1.2.0-rc1`.
 3. Tag the merge commit on `main` and push the tag:
 
    ```sh
    git switch main && git pull
-   git tag -a v1.2.0 -m "OpenLabel 1.2.0"
+   git tag -a v1.2.0 -m "Freepine 1.2.0"
    git push origin v1.2.0
    ```
 
 4. Wait for the workflow (**Actions** in Gitea). It takes about as long as the
    `package` job of CI, plus the uploads.
-5. Open **Releases** in Gitea. The draft "OpenLabel 1.2.0" has the files. Check them:
+5. Open **Releases** in Gitea. The draft "Freepine 1.2.0" has the files. Check them:
    - Check the signature and the checksums as in
      [`release-keys.md`](release-keys.md#check-a-download). The trusted comment must
      show the version.
    - Start the AppImage on a desktop.
-   - Install the Windows installer on a real Windows 11 (ADR-0031). Open a `.olabel`
+   - Install the Windows installer on a real Windows 11 (ADR-0031). Open a `.fpine`
      file from Explorer.
 6. Write the release notes in the draft, then click **Publish**.
 7. Set the next development version, for example `1.3.0.dev0`, and merge it.
@@ -41,7 +41,7 @@ and [ADR-0033](adr/0033-release-signing-keys.md).
 | `publish` | Writes `SHA256SUMS`, signs it as `SHA256SUMS.minisig`, and makes the draft release with all files. |
 
 If the Actions variable `WINDOWS_SIGNING_SHA1` is set, the `windows` job signs
-`OpenLabel.exe`, the installer and its uninstaller with Authenticode
+`Freepine.exe`, the installer and its uninstaller with Authenticode
 ([`ci-setup.md`](ci-setup.md), part 5). Until the Certum card arrives (issue #161), only
 a self-signed test certificate exists, and a release tag refuses it. A copy of each
 published release to GitHub comes later (issue #184).
@@ -59,7 +59,7 @@ published release to GitHub comes later (issue #184).
 - The job writes `MINISIGN_KEY` to a temporary file that only its user can read, and
   gives `MINISIGN_PASSWORD` to minisign on standard input. Then it checks the signature
   with the key's own public key, and checks the trusted comment
-  `OpenLabel <version> <date>`.
+  `Freepine <version> <date>`.
 - The build jobs install the pinned packages of `packaging/requirements/`, so the tag
   decides the versions. See "Pinned build packages" in
   [development.md](development.md).

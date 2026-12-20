@@ -8,8 +8,8 @@
 ## Set up
 
 ```sh
-git clone REPOSITORY-URL open-label
-cd open-label
+git clone REPOSITORY-URL freepine
+cd freepine
 python3.13 -m venv .venv
 .venv/bin/pip install --upgrade pip
 .venv/bin/pip install -e ".[dev]"
@@ -33,16 +33,16 @@ Passwords are kept in the system keyring (`keyring`). The tests use a keyring in
 The tests use fake database connections. To also test against real servers, set these
 variables, in the form `user:password@host:port/database`:
 
-- `OPEN_LABEL_TEST_POSTGRES`
-- `OPEN_LABEL_TEST_MYSQL`
+- `FREEPINE_TEST_POSTGRES`
+- `FREEPINE_TEST_MYSQL`
 
 `tests/servers/compose.yaml` starts PostgreSQL and MariaDB servers with sample data,
 with Docker Compose. They listen on 127.0.0.1 only, and keep no data after they stop:
 
 ```sh
 docker compose -f tests/servers/compose.yaml up -d --wait
-OPEN_LABEL_TEST_POSTGRES=labels:labels@127.0.0.1:55432/stock \
-OPEN_LABEL_TEST_MYSQL=labels:labels@127.0.0.1:53306/stock .venv/bin/pytest tests/data
+FREEPINE_TEST_POSTGRES=labels:labels@127.0.0.1:55432/stock \
+FREEPINE_TEST_MYSQL=labels:labels@127.0.0.1:53306/stock .venv/bin/pytest tests/data
 docker compose -f tests/servers/compose.yaml down
 ```
 
@@ -78,18 +78,18 @@ are skipped on Windows, because PySide6 is installed on Linux only.
 ## Run the app
 
 ```sh
-.venv/bin/python -m open_label            # desktop window
-.venv/bin/python -m open_label --browser  # serve in the web browser, port 8080
-.venv/bin/python -m open_label --browser --no-show  # serve only, open no browser
+.venv/bin/python -m freepine            # desktop window
+.venv/bin/python -m freepine --browser  # serve in the web browser, port 8080
+.venv/bin/python -m freepine --browser --no-show  # serve only, open no browser
 ```
 
-The `open-label` command does the same after installation. To open a document, give
-its path, for example `open-label examples/part-label.olabel`.
+The `freepine` command does the same after installation. To open a document, give
+its path, for example `freepine examples/part-label.fpine`.
 
 The examples, built by `examples/build_examples.py`:
 
-- `part-label.olabel`: the vertical-slice label on 12 mm tape.
-- `part-label-24mm.olabel`: the same label on 24 mm tape, inside the printable band of the
+- `part-label.fpine`: the vertical-slice label on 12 mm tape.
+- `part-label-24mm.fpine`: the same label on 24 mm tape, inside the printable band of the
   PT-D600 on Linux. Use it for test prints.
 
 Both modes listen on 127.0.0.1 only, and only the window of this launch can use the
@@ -100,9 +100,9 @@ server (#229):
 - The Host header must be the server's own loopback address and port, and Socket.IO accepts
   only the app's own origin. This stops web pages that use DNS rebinding.
 - Browser mode prints the address with the token, for example
-  `OpenLabel is at http://127.0.0.1:8080/?token=…`, and opens it. With `--no-show`, open the
+  `Freepine is at http://127.0.0.1:8080/?token=…`, and opens it. With `--no-show`, open the
   printed address. `http://127.0.0.1:8080/` alone gets 403.
-- Tests set `OPEN_LABEL_UI_TOKEN` to a fixed token.
+- Tests set `FREEPINE_UI_TOKEN` to a fixed token.
 
 The desktop window uses pywebview:
 
@@ -118,13 +118,13 @@ restart and gives access to the browser developer tools.
 
 The app keeps per-user data, such as crash recovery copies, in an app data folder:
 
-- Linux: `$XDG_DATA_HOME/open-label`, or `~/.local/share/open-label`.
-- Windows: `%LOCALAPPDATA%\open-label`.
-- macOS: `~/Library/Application Support/open-label`.
+- Linux: `$XDG_DATA_HOME/freepine`, or `~/.local/share/freepine`.
+- Windows: `%LOCALAPPDATA%\freepine`.
+- macOS: `~/Library/Application Support/freepine`.
 
-Set `OPEN_LABEL_DATA_DIR` to use another folder. The tests set it to a temporary folder.
+Set `FREEPINE_DATA_DIR` to use another folder. The tests set it to a temporary folder.
 
-Recovery copies are in `recovery/`. Each running app writes one copy (`<id>.olabel`
+Recovery copies are in `recovery/`. Each running app writes one copy (`<id>.fpine`
 and `<id>.json`) a few seconds after a change. It removes the copy when the document
 has no unsaved changes, and when the user chooses "Don't save". If the app stops while
 changes are not saved, the copy stays. The next start offers to restore it.
@@ -134,30 +134,28 @@ do not open a window or a browser.
 
 ### Update check
 
-`src/open_label/updates.py` finds a newer release, checks the signed `SHA256SUMS` and
+`src/freepine/updates.py` finds a newer release, checks the signed `SHA256SUMS` and
 downloads the package (ADR-0030, ADR-0033). It reads a release list in the format of the
 Gitea and GitHub API: `https://SERVER/api/v1/repos/OWNER/REPO/releases` on Gitea,
 `https://api.github.com/repos/OWNER/REPO/releases` on GitHub. Only HTTPS is used. The
 system's certificate store is used, through truststore.
 
 There is no default release address yet: it will be the GitHub mirror (#184). To try the
-check against a server, set `OPEN_LABEL_UPDATE_URL` to its release list, or set
+check against a server, set `FREEPINE_UPDATE_URL` to its release list, or set
 `releases_url` in `update-settings.json` in the app data folder. The environment
 variable wins.
 
 The check trusts a release only when one of the two public keys in `TRUSTED_KEYS`
 signed `SHA256SUMS`, and the signed comment names the offered version. The keys are the
 same as in [release-keys.md](release-keys.md). Change both places together.
-`tests/fixtures/release-0.0.1rc1/` holds a checksum file that the release workflow signed
-with key 1.
 
-`src/open_label/update_install.py` installs a checked update:
+`src/freepine/update_install.py` installs a checked update:
 
 - Windows, installed with the installer (`unins000.exe` is in the program folder): the
   new installer must have a valid Authenticode signature (WinVerifyTrust). It runs with
   `/SILENT /CLOSEAPPLICATIONS`, in the same mode as the running copy (`/CURRENTUSER`, or
-  `/ALLUSERS` under Program Files), and with `/relaunch=1`, which starts OpenLabel again
-  at the end (`open-label.iss`). The app quits after it starts the installer.
+  `/ALLUSERS` under Program Files), and with `/relaunch=1`, which starts Freepine again
+  at the end (`freepine.iss`). The app quits after it starts the installer.
 - Linux, run as an AppImage (`$APPIMAGE`): the new AppImage is downloaded into the same
   folder and replaces the old file, under the same name, after all checks.
 - The portable zip, a Python install and other copies do not update themselves. The
@@ -176,13 +174,13 @@ structure, change the model, regenerate the files in `tests/data/format/v1/` and
 
 After the first release:
 
-1. Increment `FORMAT_VERSION` in `src/open_label/document/model.py`.
+1. Increment `FORMAT_VERSION` in `src/freepine/document/model.py`.
 2. Add a migration from the old version to `MIGRATIONS` in `serialize.py`.
 3. Keep the example files in `tests/data/format/`. Add examples of the new version in a
    new `vN/` folder. Update the `.expected.json` files of all versions to the new output.
 4. Update `docs/file-format.md`.
 
-Never change or delete a `.olabel` example of a released version: it shows that old files
+Never change or delete a `.fpine` example of a released version: it shows that old files
 still open.
 
 ## Run the checks
@@ -220,26 +218,26 @@ To fix lint and format problems automatically:
 
 | Path | Contents |
 | --- | --- |
-| `src/open_label/` | Application package |
-| `src/open_label/app.py` | NiceGUI page and window startup |
-| `src/open_label/document/` | Document model, canonical JSON, `.olabel` files, migrations |
-| `src/open_label/data/` | Data sources (CSV), source paths, live variable values |
-| `src/open_label/editing/` | Reversible edit commands, the undo history, new elements, copy and paste |
-| `src/open_label/session.py` | An open document: file path, save, data refresh |
-| `src/open_label/text/` | Fonts (Skia) and text layout (HarfBuzz, UAX #14), in mm |
-| `src/open_label/barcode/` | Barcode encoding (zint) and module snapping to printer dots |
-| `src/open_label/render/` | The vector scene, shape geometry, images, canvas data, PDF and PNG output (Skia) |
-| `src/open_label/printing/` | Printer profiles (printable area, offsets, built-in profiles in `builtin_profiles.json`), driver reports, printer pages and the placement of labels in the slots of sheets and rolls (`compose.py`) print jobs through CUPS (`jobs.py`), and the print job planner (`planner.py`): records, copies, counter numbers, job time, checks and submission, without NiceGUI (ADR-0039) |
-| `src/open_label/files.py` | Open and save: native dialogs, or upload and download in a browser |
-| `src/open_label/recovery.py` | Crash recovery copies in the app data folder |
-| `src/open_label/window_guard.py` | Runs in the desktop window process. Cancels a window close while there are unsaved changes, so the app can ask first. Closes the window when the app process ends |
-| `src/open_label/properties.py` | Properties panel: fields for the selection or the label, as commands |
-| `src/open_label/preview.py` | Preview dialog (raster at printer dots) and PDF saving |
-| `src/open_label/media/library.py` | Media library: built-in media (`builtin_media.json`) and the user's media (`media-library.json` in the app data folder) |
-| `src/open_label/media_dialog.py` | New label dialog (choose the media) and the name dialog for saving media to the library |
-| `src/open_label/calibration_dialog.py` | Calibrate dialog: print the calibration label (`printing/calibration.py`), enter its readings, save or reset your printer values |
-| `src/open_label/print_dialog.py` | Print dialog, a view on the planner: printer, records, copies, start slot on sheets, preview (the first page for sheets) with the zones that do not print, the pre-print check (`printing/check.py`) |
-| `src/open_label/canvas/` | The Konva canvas element; vendored Konva in `vendor/` |
+| `src/freepine/` | Application package |
+| `src/freepine/app.py` | NiceGUI page and window startup |
+| `src/freepine/document/` | Document model, canonical JSON, `.fpine` files, migrations |
+| `src/freepine/data/` | Data sources (CSV), source paths, live variable values |
+| `src/freepine/editing/` | Reversible edit commands, the undo history, new elements, copy and paste |
+| `src/freepine/session.py` | An open document: file path, save, data refresh |
+| `src/freepine/text/` | Fonts (Skia) and text layout (HarfBuzz, UAX #14), in mm |
+| `src/freepine/barcode/` | Barcode encoding (zint) and module snapping to printer dots |
+| `src/freepine/render/` | The vector scene, shape geometry, images, canvas data, PDF and PNG output (Skia) |
+| `src/freepine/printing/` | Printer profiles (printable area, offsets, built-in profiles in `builtin_profiles.json`), driver reports, printer pages and the placement of labels in the slots of sheets and rolls (`compose.py`) print jobs through CUPS (`jobs.py`), and the print job planner (`planner.py`): records, copies, counter numbers, job time, checks and submission, without NiceGUI (ADR-0039) |
+| `src/freepine/files.py` | Open and save: native dialogs, or upload and download in a browser |
+| `src/freepine/recovery.py` | Crash recovery copies in the app data folder |
+| `src/freepine/window_guard.py` | Runs in the desktop window process. Cancels a window close while there are unsaved changes, so the app can ask first. Closes the window when the app process ends |
+| `src/freepine/properties.py` | Properties panel: fields for the selection or the label, as commands |
+| `src/freepine/preview.py` | Preview dialog (raster at printer dots) and PDF saving |
+| `src/freepine/media/library.py` | Media library: built-in media (`builtin_media.json`) and the user's media (`media-library.json` in the app data folder) |
+| `src/freepine/media_dialog.py` | New label dialog (choose the media) and the name dialog for saving media to the library |
+| `src/freepine/calibration_dialog.py` | Calibrate dialog: print the calibration label (`printing/calibration.py`), enter its readings, save or reset your printer values |
+| `src/freepine/print_dialog.py` | Print dialog, a view on the planner: printer, records, copies, start slot on sheets, preview (the first page for sheets) with the zones that do not print, the pre-print check (`printing/check.py`) |
+| `src/freepine/canvas/` | The Konva canvas element; vendored Konva in `vendor/` |
 | `examples/` | Example documents. `build_examples.py` writes them again. |
 | `tests/` | pytest tests |
 | `tests/browser/` | Canvas tests in a real browser engine; `driver.py` runs the JavaScript steps |
@@ -275,12 +273,12 @@ apt-get update && apt-get install -y cups cups-client printer-driver-ptouch ghos
   libgl1 libegl1 libfontconfig1 libglib2.0-0 fontconfig
 cp -r /src /work && cd /work && tests/printing/driver/setup-queue.sh
 python -m venv /venv && /venv/bin/pip install -e ".[dev]"
-OPEN_LABEL_TEST_PTOUCH_QUEUE=PT-D600-test /venv/bin/pytest tests/printing/driver
+FREEPINE_TEST_PTOUCH_QUEUE=PT-D600-test /venv/bin/pytest tests/printing/driver
 ```
 
 ## Build a package
 
-PyInstaller builds OpenLabel as a folder that runs without Python (ADR-0030):
+PyInstaller builds Freepine as a folder that runs without Python (ADR-0030):
 
 ```sh
 .venv/bin/pip install -e ".[build]"
@@ -290,8 +288,8 @@ PyInstaller builds OpenLabel as a folder that runs without Python (ADR-0030):
 For the exact packages of the CI build, install from the pinned files instead (see
 "Pinned build packages").
 
-The result is `dist/open-label/` (`dist/OpenLabel/` on Windows). The script then runs
-`open-label --self-test`, which checks the package without a window: the native
+The result is `dist/freepine/` (`dist/Freepine/` on Windows). The script then runs
+`freepine --self-test`, which checks the package without a window: the native
 libraries, the shipped fonts, the data files, a test label rendered to PDF and PNG in
 `build/self-test/`, and a page in a hidden window of the web engine: Qt WebEngine on
 Linux, WebView2 on Windows. The Windows program has no console: it writes its report to
@@ -311,7 +309,7 @@ PyInstaller collects. It traces each file to its component:
 - a Python distribution, through its installed metadata;
 - Python itself;
 - a library that a wheel bundles, a known file such as the Microsoft runtime DLLs, or a
-  part of OpenLabel from others (Konva, Noto Sans): see the tables in `notices.py`;
+  part of Freepine from others (Konva, Noto Sans): see the tables in `notices.py`;
 - on Linux, a Debian package, through `dpkg`.
 
 The build stops when a file has no component, when a component has no licence text, or
@@ -334,17 +332,17 @@ or later:
 .venv\Scripts\python packaging\installer.py --fast  # quicker, larger: CI uses it
 ```
 
-The first command makes `dist\OpenLabel-<version>-setup.exe` and the portable
-`dist\OpenLabel-<version>-windows-x64.zip`. The second installs the installer silently
-for the current user, checks the files, the Start menu entry and the `.olabel`
+The first command makes `dist\Freepine-<version>-setup.exe` and the portable
+`dist\Freepine-<version>-windows-x64.zip`. The second installs the installer silently
+for the current user, checks the files, the Start menu entry and the `.fpine`
 association, runs the self-test of the installed program, and uninstalls it.
 
-The installer (`packaging/open-label.iss`):
+The installer (`packaging/freepine.iss`):
 
 - Installs for the current user by default, without administrator rights. The first
   page offers an install for all users. The command line options `/CURRENTUSER` and
   `/ALLUSERS` choose without the page.
-- Adds a Start menu entry, an optional desktop icon, and the `.olabel` association.
+- Adds a Start menu entry, an optional desktop icon, and the `.fpine` association.
 - Contains Microsoft's WebView2 bootstrapper and runs it only if the WebView2 runtime is
   missing. The bootstrapper downloads the runtime from Microsoft. `installer.py`
   downloads the bootstrapper once to `build/tools/` and checks its Microsoft signature.
@@ -359,7 +357,7 @@ The Visual C++ runtime DLLs are in the package folder, as PyInstaller copies the
 .venv/bin/python packaging/appimage.py
 ```
 
-This wraps `dist/open-label/` as `dist/OpenLabel-<version>-x86_64.AppImage`. The script
+This wraps `dist/freepine/` as `dist/Freepine-<version>-x86_64.AppImage`. The script
 downloads `appimagetool` and the AppImage runtime once to `build/tools/` and checks
 their SHA-256. CI builds the AppImage on Debian 12 (glibc 2.36), so it runs on newer
 systems, and runs its self-test on Ubuntu 24.04 and Debian 13.
@@ -373,18 +371,18 @@ Without FUSE, run it with `APPIMAGE_EXTRACT_AND_RUN=1` or `--appimage-extract-an
 The package builds in CI and in the release do not install from the version ranges in
 `pyproject.toml`. They install from `packaging/requirements/linux.txt` or
 `windows.txt`. These files pin every package of the build with the hash of its file:
-pip, setuptools, OpenLabel's dependencies and the `[build]` extra, with all their
+pip, setuptools, Freepine's dependencies and the `[build]` extra, with all their
 dependencies. So a tag decides the versions, and two builds of one commit install the
 same packages. The test job still installs from the ranges, so it finds problems with
 new versions early.
 
 ```sh
-.venv/bin/python packaging/lock.py install  # the pins, then OpenLabel without dependencies
+.venv/bin/python packaging/lock.py install  # the pins, then Freepine without dependencies
 .venv/bin/python packaging/lock.py check    # the installed packages are exactly the pins
 ```
 
 `install` builds the packages that have no wheel with the pinned setuptools
-(`--no-build-isolation`), and the release builds the sdist and wheel of OpenLabel the
+(`--no-build-isolation`), and the release builds the sdist and wheel of Freepine the
 same way. `check` also fails when a package is installed that is not pinned.
 
 pip resolves for the system and Python it runs on. Each file is made on its platform:

@@ -36,7 +36,7 @@ the real program. The maintainer can add a small Windows VM to their own servers
   host.
 - Signing uses Microsoft `signtool` and Certum's Windows software (proCertum
   CardManager), the setup that Certum supports. Signatures get a timestamp.
-- Order: sign `OpenLabel.exe`, build the installer from the signed folder, then sign
+- Order: sign `Freepine.exe`, build the installer from the signed folder, then sign
   the installer. All four steps run in one job on the Windows runner.
 - Only the release workflow uses the label `windows-signing` and gets the PIN secret.
 - The minisign signature of the checksum file is made on the Linux runner host, as in

@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "open-label"
+name = "freepine"
 description = "Open-source desktop label designer and printing tool"
 readme = "README.md"
 license = "Apache-2.0"
@@ -48,16 +48,16 @@ dev = [
 ]
 
 [project.scripts]
-open-label = "open_label.__main__:main"
+freepine = "freepine.__main__:main"
 
 [tool.setuptools.dynamic]
-version = { attr = "open_label.__version__" }
+version = { attr = "freepine.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-open_label = ["assets/*", "canvas/*.js", "canvas/vendor/**/*", "canvas/vendor/*.md", "printing/*.json", "media/*.json", "fonts/*.md", "fonts/*/*"]
+freepine = ["assets/*", "canvas/*.js", "canvas/vendor/**/*", "canvas/vendor/*.md", "printing/*.json", "media/*.json", "fonts/*.md", "fonts/*/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

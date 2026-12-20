@@ -25,7 +25,7 @@ their bytes for undo, so image edits can be large.
 
 ### History ends with the document
 
-- Closing a document or the app ends its history. History is not stored in the `.olabel`
+- Closing a document or the app ends its history. History is not stored in the `.fpine`
   file or anywhere else. After a restart, undo starts with an empty history.
 - Saving does not clear the history. The saved point is marked, so undo past a save makes
   the document modified again.
@@ -47,7 +47,7 @@ nudges less than 1.5 seconds apart make one step.
 ### Crash recovery
 
 - A few seconds after each change, the app writes a recovery copy of the document (a
-  complete `.olabel` package) to the app data folder. It never writes over the user's
+  complete `.fpine` package) to the app data folder. It never writes over the user's
   file.
 - The recovery copy records the path of the original file, if any, and the time.
 - It is deleted when the document is saved, or closed with "Don't save", and when the app

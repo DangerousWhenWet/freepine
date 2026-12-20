@@ -1,7 +1,7 @@
 """Steps of the release workflow (ADR-0031, ADR-0033). Uses only the standard library.
 
 Usage:
-  python packaging/release.py check-tag TAG    the tag must be "v" + open_label.__version__
+  python packaging/release.py check-tag TAG    the tag must be "v" + freepine.__version__
   python packaging/release.py checksums DIR    write DIR/SHA256SUMS
   python packaging/release.py sign DIR TAG     write DIR/SHA256SUMS.minisig
   python packaging/release.py draft DIR TAG    make a draft Gitea release with the files in DIR
@@ -39,7 +39,7 @@ class ReleaseError(Exception):
 
 
 def package_version() -> str:
-    text = (ROOT / "src" / "open_label" / "__init__.py").read_text(encoding="utf-8")
+    text = (ROOT / "src" / "freepine" / "__init__.py").read_text(encoding="utf-8")
     return re.search(r'^__version__ = "([^"]+)"', text, re.MULTILINE).group(1)
 
 
@@ -71,7 +71,7 @@ def write_checksums(folder: Path) -> Path:
 
 def sign(folder: Path, tag: str, env: dict[str, str], today: datetime.date) -> bool:
     """Sign SHA256SUMS with minisign, then check the signature with the key's own public key.
-    The trusted comment is "OpenLabel <version> <date>" (ADR-0033). Returns False if a
+    The trusted comment is "Freepine <version> <date>" (ADR-0033). Returns False if a
     pre-release has no key."""
     key = env.get("MINISIGN_KEY", "").strip()
     if not key:
@@ -81,7 +81,7 @@ def sign(folder: Path, tag: str, env: dict[str, str], today: datetime.date) -> b
         raise ReleaseError("MINISIGN_KEY is not set. A release must be signed.")
     password = env.get("MINISIGN_PASSWORD", "") + "\n"
     sums = folder / SUMS
-    comment = f"OpenLabel {tag.removeprefix('v')} {today.isoformat()}"
+    comment = f"Freepine {tag.removeprefix('v')} {today.isoformat()}"
     with tempfile.TemporaryDirectory() as work:
         secret, public = Path(work) / "release.key", Path(work) / "release.pub"
         secret.touch(mode=0o600)
@@ -187,7 +187,7 @@ def draft(folder: Path, tag: str, gitea: Gitea) -> int:
         "/releases",
         {
             "tag_name": tag,
-            "name": f"OpenLabel {tag.removeprefix('v')}",
+            "name": f"Freepine {tag.removeprefix('v')}",
             "body": notes,
             "draft": True,
             "prerelease": is_prerelease(tag),

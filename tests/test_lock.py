@@ -24,7 +24,7 @@ def test_pins_from_a_pip_report():
         "install": [
             item("Jinja2", "3.1.6", {"hashes": {"sha256": HASH}}),
             item("proxy_tools", "0.1.0", {"hash": "sha256=" + "1" * 64}),
-            item("open-label", "0.0.1", directory=True),
+            item("freepine", "0.0.1", directory=True),
         ]
     }
     pins = lock.pins_from_report(report)

@@ -3,7 +3,7 @@
 import pypdfium2 as pdfium
 import pytest
 
-from open_label.document.model import (
+from freepine.document.model import (
     Fill,
     Hatch,
     LabelDocument,
@@ -12,9 +12,9 @@ from open_label.document.model import (
     ShapeElement,
     Stroke,
 )
-from open_label.render.scene import build_scene
-from open_label.render.skia_output import to_pdf, to_png
-from open_label.text.fonts import FontLibrary
+from freepine.render.scene import build_scene
+from freepine.render.skia_output import to_pdf, to_png
+from freepine.text.fonts import FontLibrary
 
 DPI = 254  # 10 pixels per mm
 

@@ -4,8 +4,8 @@ from threading import Event
 
 import pytest
 
-from open_label.data.dataset import Value
-from open_label.document.model import (
+from freepine.data.dataset import Value
+from freepine.document.model import (
     BarcodeElement,
     Counter,
     CsvSource,
@@ -19,15 +19,15 @@ from open_label.document.model import (
     VariablePart,
     VariableRun,
 )
-from open_label.printing import planner
-from open_label.printing.planner import (
+from freepine.printing import planner
+from freepine.printing.planner import (
     Cancelled,
     Check,
     Choices,
     Result,
     read_quantity,
 )
-from open_label.printing.selection import Snapshot
+from freepine.printing.selection import Snapshot
 
 
 def label(quantity: bool = True, media: Media | None = None, **kwargs) -> LabelDocument:

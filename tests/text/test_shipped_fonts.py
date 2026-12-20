@@ -2,9 +2,9 @@
 
 import skia
 
-from open_label.document.model import LabelDocument, LiteralRun, Media, TextElement, TextStyle
-from open_label.document.serialize import from_json, to_json
-from open_label.text.fonts import DEFAULT_FAMILY, SHIPPED_FONTS, FontLibrary
+from freepine.document.model import LabelDocument, LiteralRun, Media, TextElement, TextStyle
+from freepine.document.serialize import from_json, to_json
+from freepine.text.fonts import DEFAULT_FAMILY, SHIPPED_FONTS, FontLibrary
 
 
 def shipped_ids(library: FontLibrary) -> set[int]:

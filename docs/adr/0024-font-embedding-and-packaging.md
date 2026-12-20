@@ -17,7 +17,7 @@ OS/2 table.
 
 ### A default font ships with the application
 
-- open-label ships **Noto Sans** (regular, bold, italic, bold italic) under the SIL Open
+- freepine ships **Noto Sans** (regular, bold, italic, bold italic) under the SIL Open
   Font License 1.1. The font files and the licence are kept apart from the Apache-2.0
   code.
 - New text uses Noto Sans. The shipped family has priority over an installed family of
@@ -26,7 +26,7 @@ OS/2 table.
 
 ### Editable documents do not include fonts by default
 
-- A label has an option **Include fonts in this file**. When it is on, open-label saves
+- A label has an option **Include fonts in this file**. When it is on, freepine saves
   the complete font file of every face that the label uses, except the shipped faces.
 - A face is included only when its `fsType` permits it: installable (no restriction
   bits) or editable (bit 3). A face that permits only preview and print (bit 2), that
@@ -45,7 +45,7 @@ OS/2 table.
 ### Missing fonts are shown
 
 - When a family that the label names is not installed, not shipped and not included,
-  open-label uses the default face in its place.
+  freepine uses the default face in its place.
 - The editor marks each text element that uses a substitute. The Properties panel shows
   the family as missing. The status bar shows how many families are missing.
 - The print dialog lists each missing family as a problem, so printing needs **Print

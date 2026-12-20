@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from open_label.data.paths import rebase, resolve, source_paths
-from open_label.document.model import CsvSource
+from freepine.data.paths import rebase, resolve, source_paths
+from freepine.document.model import CsvSource
 
 
 def test_relative_path_uses_forward_slashes(tmp_path):

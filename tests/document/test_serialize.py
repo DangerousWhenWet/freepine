@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from open_label.document import FORMAT_VERSION, DocumentError, from_json, to_json
-from open_label.document.model import LabelDocument, Media, TextElement
+from freepine.document import FORMAT_VERSION, DocumentError, from_json, to_json
+from freepine.document.model import LabelDocument, Media, TextElement
 
 
 def test_round_trip_is_equal(package):
@@ -17,7 +17,7 @@ def test_output_is_canonical(package):
     assert text.endswith("}\n")
     data = json.loads(text)
     assert list(data)[:4] == ["format", "format_version", "document_id", "media"]
-    assert data["format"] == "open-label"
+    assert data["format"] == "freepine"
     assert data["format_version"] == FORMAT_VERSION == 1
     assert list(data["elements"][0])[:6] == ["type", "id", "x", "y", "rotation", "width"]
     assert '\n  "media": {\n    "name": "",\n    "kind": "roll",\n    "width": 62.0,\n' in text
@@ -54,13 +54,13 @@ def test_to_json_checks_the_document(package):
     ("text", "message"),
     [
         ("not json", "not valid JSON"),
-        ('{"format": "other", "format_version": 1}', "not an OpenLabel document"),
-        ("[]", "not an OpenLabel document"),
-        ('{"format": "open-label"}', "no valid format version"),
-        ('{"format": "open-label", "format_version": "1"}', "no valid format version"),
-        ('{"format": "open-label", "format_version": 1}', "not valid"),
+        ('{"format": "other", "format_version": 1}', "not a Freepine document"),
+        ("[]", "not a Freepine document"),
+        ('{"format": "freepine"}', "no valid format version"),
+        ('{"format": "freepine", "format_version": "1"}', "no valid format version"),
+        ('{"format": "freepine", "format_version": 1}', "not valid"),
         (
-            '{"format": "open-label", "format_version": 1, "media": {"width": NaN, "height": 1}}',
+            '{"format": "freepine", "format_version": 1, "media": {"width": NaN, "height": 1}}',
             "not valid JSON",
         ),
     ],
@@ -71,6 +71,6 @@ def test_bad_json_is_refused(text, message):
 
 
 def test_strings_are_not_coerced_to_numbers():
-    text = '{"format": "open-label", "format_version": 1, "media": {"width": "5", "height": 1}}'
+    text = '{"format": "freepine", "format_version": 1, "media": {"width": "5", "height": 1}}'
     with pytest.raises(DocumentError, match="not valid"):
         from_json(text)

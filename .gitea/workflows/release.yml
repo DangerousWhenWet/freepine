@@ -36,7 +36,7 @@ jobs:
       - name: Tag and version
         run: python packaging/release.py check-tag "$GITHUB_REF_NAME"
 
-      - name: Install OpenLabel, PyInstaller and build
+      - name: Install Freepine, PyInstaller and build
         run: |
           python -m venv .venv
           .venv/bin/python packaging/lock.py install
@@ -51,7 +51,7 @@ jobs:
       - name: Wheel and sdist
         run: |
           .venv/bin/python -m build --no-isolation --outdir dist/release .
-          cp dist/OpenLabel-*-x86_64.AppImage dist/release/
+          cp dist/Freepine-*-x86_64.AppImage dist/release/
           ls -l dist/release
 
       - uses: actions/upload-artifact@v3
@@ -88,8 +88,8 @@ jobs:
 
       - name: Self-test
         run: |
-          chmod +x OpenLabel-*-x86_64.AppImage
-          APPIMAGE_EXTRACT_AND_RUN=1 ./OpenLabel-*-x86_64.AppImage --self-test
+          chmod +x Freepine-*-x86_64.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 ./Freepine-*-x86_64.AppImage --self-test
 
   windows:
     # As the windows job in ci.yml, without pytest: the folder, the installer and the zip,
@@ -113,7 +113,7 @@ jobs:
       - name: Tag and version
         run: python packaging\release.py check-tag %GITHUB_REF_NAME%
 
-      - name: Install OpenLabel and PyInstaller
+      - name: Install Freepine and PyInstaller
         run: |
           python -m venv --clear .venv || exit /b 1
           .venv\Scripts\python packaging\lock.py install || exit /b 1
@@ -129,8 +129,8 @@ jobs:
         run: |
           .venv\Scripts\python packaging\installer.py --test || exit /b 1
           mkdir dist\release || exit /b 1
-          copy dist\OpenLabel-*-setup.exe dist\release\ || exit /b 1
-          copy dist\OpenLabel-*-windows-x64.zip dist\release\ || exit /b 1
+          copy dist\Freepine-*-setup.exe dist\release\ || exit /b 1
+          copy dist\Freepine-*-windows-x64.zip dist\release\ || exit /b 1
           dir dist\release
 
       - uses: actions/upload-artifact@v3

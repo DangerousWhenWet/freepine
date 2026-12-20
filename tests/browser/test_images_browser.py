@@ -3,8 +3,8 @@ ratio at the corners."""
 
 import skia
 
-from open_label.document import container
-from open_label.document.model import ImageElement, LabelDocument, Media
+from freepine.document import container
+from freepine.document.model import ImageElement, LabelDocument, Media
 
 SVG = (
     b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 1"><rect width="2" height="1"/></svg>'
@@ -42,7 +42,7 @@ def image_document(tmp_path):
         ImageElement(id="raster", x=5, y=5, width=16, height=8, asset=raster.sha256),
         ImageElement(id="vector", x=28, y=5, width=10, height=5, asset=vector.sha256),
     ]
-    path = tmp_path / "images.olabel"
+    path = tmp_path / "images.fpine"
     container.save(package, path)
     return path
 

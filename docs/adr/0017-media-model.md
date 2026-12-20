@@ -44,10 +44,10 @@ The label size of the design is the slot size of its media.
 - **In the document.** Each document contains a full copy of its media definition, as
   it was when the document was saved. The document opens and prints the same on any
   machine, with or without that machine's library.
-- **In a local media library.** open-label keeps a collection of media definitions for
+- **In a local media library.** freepine keeps a collection of media definitions for
   each user on the machine, in the user's application data folder. The user can save the
   media of a document to the library, and choose a library entry for a new document.
-- open-label ships built-in definitions (common tapes, rolls and sheets) in the same
+- freepine ships built-in definitions (common tapes, rolls and sheets) in the same
   format. They are read-only; the user copies one to change it.
 - Each library entry has a stable ID. The copy in a document records the ID it came
   from. Changing a library entry does not change documents. The editor can show that a

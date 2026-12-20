@@ -32,11 +32,11 @@ the numbers.
 
 - The next value advances when the print system accepts the job.
 - The preview, a test print (ADR-0025) and a job that is not accepted use no numbers.
-- Numbers are not reserved: open-label is a desktop application for one user.
+- Numbers are not reserved: freepine is a desktop application for one user.
 
 ### The next value is stored in the label file
 
-- After a job is accepted, open-label writes the new next values into the file on disk,
+- After a job is accepted, freepine writes the new next values into the file on disk,
   and changes nothing else in it. Other unsaved changes stay unsaved.
 - A label that has no file yet keeps the next values in memory. The print dialog says:
   "Save the label to keep the counter."

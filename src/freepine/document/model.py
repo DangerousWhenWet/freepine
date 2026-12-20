@@ -1,0 +1,868 @@
+"""The label document model (ADR-0015, format version 1).
+
+Units: millimetres for lengths, degrees for angles, points for font sizes.
+Geometry is parent-relative. An element's transform maps its local coordinates to its
+parent: translate by (x, y), then rotate by `rotation` degrees clockwise about the local
+origin, which is the element's top-left corner. Groups have no size and no scale (ADR-0013).
+
+The model holds no canvas objects, OS handles or live connections.
+"""
+
+from __future__ import annotations
+
+import re
+import secrets
+import uuid
+from collections.abc import Iterator
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+FORMAT = "freepine"
+FORMAT_VERSION = 1  # until the first release (ADR-0016)
+
+Mm = Annotated[float, Field(allow_inf_nan=False)]
+PositiveMm = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+NonNegativeMm = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+Degrees = Annotated[float, Field(allow_inf_nan=False)]
+Points = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+Color = Annotated[str, Field(pattern=r"^#[0-9a-f]{6}$")]
+Weight = Annotated[int, Field(ge=1, le=1000)]
+Id = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
+Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+Opacity = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+
+ASSET_TYPES: dict[str, str] = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/svg+xml": "svg",
+    "font/ttf": "ttf",
+    "font/otf": "otf",
+}
+
+
+Uuid = Annotated[
+    str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+]
+
+
+def new_document_id() -> str:
+    """A random UUID for a new label (ADR-0036)."""
+    return str(uuid.uuid4())
+
+
+def new_id() -> str:
+    """Return a new random element, variable or source ID."""
+    return secrets.token_hex(6)
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# ---------------------------------------------------------------- data
+
+
+class Lookup(Model):
+    """A lookup source gives one row per record: the row whose `key_column` equals the
+    value of the field `key_field` (ADR-0037). A source without a lookup drives the
+    records. A lookup without its key is incomplete: the label does not print."""
+
+    key_column: str | None = None
+    key_field: Id | None = None
+    ignore_case: bool = False
+
+    @property
+    def complete(self) -> bool:
+        return self.key_column is not None and self.key_field is not None
+
+
+class CsvSource(Model):
+    """A CSV file. The path is relative to the document when possible."""
+
+    type: Literal["csv"] = "csv"
+    id: Id = Field(default_factory=new_id)
+    name: str
+    path: str
+    absolute_path: str | None = None
+    encoding: str = "utf-8"
+    delimiter: Annotated[str, Field(min_length=1, max_length=1)] = ","
+    has_header: bool = True
+    lookup: Lookup | None = None  # None: the driving source
+
+
+SQL_DRIVERS = ("sqlite", "postgresql", "mysql", "odbc")
+ROW_LIMITS = (100, 1000, 10000, 100000)
+
+
+class SqlParameter(Model):
+    """A named query parameter, written `:name` in the query (ADR-0028)."""
+
+    name: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")]
+    value: str = ""
+    # The value comes from this field instead (ADR-0037): a prompted field for a driving
+    # source, or a field of the driving source for a lookup. It is always passed as a
+    # parameter, never put into the query text.
+    field: Id | None = None
+
+
+class SqlSource(Model):
+    """A SQL query (ADR-0028). The password is never stored here: it is in the system
+    keyring. A SQLite path is relative to the document when possible."""
+
+    type: Literal["sql"] = "sql"
+    id: Id = Field(default_factory=new_id)
+    name: str
+    driver: Literal["sqlite", "postgresql", "mysql", "odbc"]
+    path: str | None = None  # SQLite
+    absolute_path: str | None = None
+    host: str | None = None
+    port: Annotated[int, Field(ge=1, le=65535)] | None = None
+    database: str | None = None
+    user: str | None = None
+    odbc_driver: str | None = None  # ODBC: the driver name; without a server, `database` is a DSN
+    options: str | None = None  # ODBC: more `key=value;` pairs for the connection string
+    query: str
+    parameters: list[SqlParameter] = Field(default_factory=list)
+    row_limit: Literal[100, 1000, 10000, 100000] = 10000
+    lookup: Lookup | None = None  # None: the driving source
+
+    @model_validator(mode="after")
+    def _sqlite_needs_a_path(self) -> SqlSource:
+        if (self.driver == "sqlite") != (self.path is not None):
+            raise ValueError("a SQLite source has a path, and only a SQLite source")
+        names = [p.name for p in self.parameters]
+        if len(names) != len(set(names)):
+            raise ValueError("parameter names must be unique")
+        return self
+
+
+Source = Annotated[CsvSource | SqlSource, Field(discriminator="type")]
+
+
+def field_parameters(source: CsvSource | SqlSource) -> list[SqlParameter]:
+    """The SQL parameters that take a field's value (ADR-0037)."""
+    return [p for p in getattr(source, "parameters", []) if p.field is not None]
+
+
+def joins(source: CsvSource | SqlSource) -> bool:
+    """A lookup source that can find rows: it has a key column and a key field, or its
+    query takes field values, so that it runs for each record (ADR-0037)."""
+    lookup = source.lookup
+    return lookup is not None and (lookup.complete or bool(field_parameters(source)))
+
+
+def source_needs(source: CsvSource | SqlSource, fields: dict) -> list[str]:
+    """The sources whose values a lookup needs first: the source of its key field and of
+    the fields its parameters take (ADR-0037)."""
+    used = [source.lookup.key_field] if source.lookup and source.lookup.key_field else []
+    used += [p.field for p in getattr(source, "parameters", []) if p.field]
+    return [fields[f].source for f in used if f in fields and fields[f].source is not None]
+
+
+MAX_COUNTER = 10**15  # whole numbers stay exact in JSON readers that use doubles
+
+
+class Counter(Model):
+    """A number that goes up by `step` for each record that prints (ADR-0026)."""
+
+    start: Annotated[int, Field(ge=0, le=MAX_COUNTER)] = 1
+    step: Annotated[int, Field(ge=1, le=MAX_COUNTER)] = 1
+    digits: Annotated[int, Field(ge=1, le=16)] = 1  # zero padded to this many digits
+    # Before ADR-0036 the label kept the number of the next label. A file that still has
+    # it: the value becomes a `next` event when the label's state file is made. It is
+    # left out at the next save after that.
+    next: Annotated[int, Field(ge=0, le=MAX_COUNTER)] | None = None
+
+    def text(self, number: int) -> str:
+        return str(number).zfill(self.digits)
+
+
+class TextFormat(Model):
+    """Letter case of a value (ADR-0027)."""
+
+    kind: Literal["text"] = "text"
+    case: Literal["as_is", "upper", "lower"] = "as_is"
+
+
+class NumberFormat(Model):
+    """Decimal places and a thousands separator (ADR-0027). The decimal mark is `,` when
+    the thousands separator is `.`, and `.` otherwise."""
+
+    kind: Literal["number"] = "number"
+    decimals: Annotated[int, Field(ge=0, le=6)] = 0
+    thousands: Literal["", ",", ".", " "] = ""
+
+
+DATE_PATTERNS = {"yyyy-mm-dd": "%Y-%m-%d", "dd.mm.yyyy": "%d.%m.%Y", "mm/dd/yyyy": "%m/%d/%Y"}
+
+
+class DateFormat(Model):
+    """A date preset for ISO dates in the data (ADR-0027)."""
+
+    kind: Literal["date"] = "date"
+    pattern: Literal["yyyy-mm-dd", "dd.mm.yyyy", "mm/dd/yyyy"] = "yyyy-mm-dd"
+
+
+ValueFormat = Annotated[TextFormat | NumberFormat | DateFormat, Field(discriminator="kind")]
+
+
+class Expression(Model):
+    """An expression (ADR-0040): its text and the field IDs of the names that it uses. The
+    IDs decide: a name that no longer matches its ID is rewritten, not followed."""
+
+    text: Annotated[str, Field(max_length=2000)]
+    refs: dict[str, Id] = Field(default_factory=dict)
+
+
+class Choice(Model):
+    """One value of a `choice` input, with an optional caption."""
+
+    value: str
+    caption: str = ""
+
+
+INPUTS = ("text", "number", "date", "choice", "checkbox")
+MAX_TEXT_INPUT = 1000
+
+
+def _limit(kind: str, text: str) -> Decimal | date:
+    if kind == "number":
+        try:
+            number = Decimal(text)
+        except InvalidOperation:
+            number = Decimal("NaN")
+        if not number.is_finite():
+            raise ValueError(f"{text!r} is not a number")
+        return number
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise ValueError(f"{text!r} is not a date like 2026-12-20") from None
+
+
+class Prompt(Model):
+    """A value entered when the label prints (ADR-0041). Keys that do not apply to the
+    input type stay unset."""
+
+    input: Literal["text", "number", "date", "choice", "checkbox"]
+    caption: str = ""  # empty: the field name
+    help: str = ""
+    group: str = ""
+    required: bool = True
+    min: str | None = None  # number or ISO date, for number and date
+    max: str | None = None
+    decimals: Annotated[int, Field(ge=0, le=10)] | None = None  # number
+    max_length: Annotated[int, Field(ge=1, le=MAX_TEXT_INPUT)] | None = None  # text; 200
+    pattern: Annotated[str, Field(min_length=1, max_length=200)] | None = None  # text
+    choices: list[Choice] = Field(default_factory=list)  # choice
+    on_value: str | None = None  # checkbox; "true"
+    off_value: str | None = None  # checkbox; "false"
+    default: Expression | None = None
+    remember: bool = False  # the last value entered on this computer is the default
+    per_label: bool = False  # asked before each label, not once for the job
+
+    @property
+    def length_limit(self) -> int:
+        return self.max_length if self.max_length is not None else 200
+
+    @property
+    def checked_value(self) -> str:
+        return self.on_value if self.on_value is not None else "true"
+
+    @property
+    def unchecked_value(self) -> str:
+        return self.off_value if self.off_value is not None else "false"
+
+    @model_validator(mode="after")
+    def _keys_fit_the_input(self) -> Prompt:
+        kind = self.input
+        allowed = {
+            "min": kind in ("number", "date"),
+            "max": kind in ("number", "date"),
+            "decimals": kind == "number",
+            "max_length": kind == "text",
+            "pattern": kind == "text",
+            "on_value": kind == "checkbox",
+            "off_value": kind == "checkbox",
+        }
+        for key, ok in allowed.items():
+            if not ok and getattr(self, key) is not None:
+                raise ValueError(f"a {kind} input has no {key}")
+        if self.choices and kind != "choice":
+            raise ValueError(f"a {kind} input has no choices")
+        if kind == "choice":
+            values = [c.value for c in self.choices]
+            if not values:
+                raise ValueError("a choice input needs at least one choice")
+            if len(set(values)) != len(values):
+                raise ValueError("the values of a choice input must differ")
+        low = None if self.min is None else _limit(kind, self.min)
+        high = None if self.max is None else _limit(kind, self.max)
+        if low is not None and high is not None and low > high:
+            raise ValueError("min is larger than max")
+        if self.pattern is not None:
+            try:
+                re.compile(self.pattern)
+            except re.error as error:
+                raise ValueError(f"the pattern is not a regular expression: {error}") from None
+        if kind == "checkbox" and self.checked_value == self.unchecked_value:
+            raise ValueError("the checked and unchecked values must differ")
+        return self
+
+
+class Variable(Model):
+    """A named value: bound to a source column, a counter, a print date or time, a prompt,
+    or a fixed value."""
+
+    id: Id = Field(default_factory=new_id)
+    name: Annotated[str, Field(min_length=1)]
+    source: Id | None = None
+    column: str | None = None
+    provisional: str = ""
+    counter: Counter | None = None
+    format: ValueFormat | None = None  # not for counters: they have `digits`
+    clock: Literal["date", "time"] | None = None  # the time the job is made (ADR-0027)
+    prompt: Prompt | None = None  # entered when the label prints (ADR-0041)
+
+    @model_validator(mode="after")
+    def _column_needs_source(self) -> Variable:
+        if self.prompt is not None and (
+            self.source is not None or self.counter is not None or self.clock is not None
+        ):
+            raise ValueError("a prompted field has no source, counter or print date or time")
+        if (self.source is None) != (self.column is None):
+            raise ValueError("source and column must be set together")
+        if self.counter is not None and self.source is not None:
+            raise ValueError("a counter has no source")
+        if self.counter is not None and self.format is not None:
+            raise ValueError("a counter has no format")
+        if self.clock is not None:
+            if self.source is not None or self.counter is not None:
+                raise ValueError("a print date or time has no source and is not a counter")
+            if self.format is not None and not (
+                self.clock == "date" and isinstance(self.format, DateFormat)
+            ):
+                raise ValueError("only a print date has a format, and only a date format")
+        return self
+
+
+# ---------------------------------------------------------------- text
+
+
+class TextStyle(Model):
+    """The base character style of a text element."""
+
+    family: Annotated[str, Field(min_length=1)] = "Noto Sans"  # shipped (ADR-0024)
+    size: Points = 10.0
+    weight: Weight = 400
+    italic: bool = False
+    color: Color = "#000000"
+
+
+class StyleOverride(Model):
+    """Per-run changes to the element style. A missing field inherits."""
+
+    family: Annotated[str, Field(min_length=1)] | None = None
+    size: Points | None = None
+    weight: Weight | None = None
+    italic: bool | None = None
+    color: Color | None = None
+
+
+class LiteralRun(Model):
+    type: Literal["literal"] = "literal"
+    text: str
+    style: StyleOverride | None = None
+
+
+class VariableRun(Model):
+    """A reference to a variable. It shows the variable's current value."""
+
+    type: Literal["variable"] = "variable"
+    variable: Id
+    style: StyleOverride | None = None
+
+
+Run = Annotated[LiteralRun | VariableRun, Field(discriminator="type")]
+
+
+class LiteralPart(Model):
+    type: Literal["literal"] = "literal"
+    text: str
+
+
+class VariablePart(Model):
+    type: Literal["variable"] = "variable"
+    variable: Id
+
+
+class AiPart(Model):
+    """Starts a GS1 element string: the parts after it, up to the next AI part, are its
+    value (ADR-0029). Only GS1 symbologies use it."""
+
+    type: Literal["ai"] = "ai"
+    ai: Annotated[str, Field(pattern=r"^\d{2,4}$")]
+
+
+Part = Annotated[LiteralPart | VariablePart | AiPart, Field(discriminator="type")]
+
+
+# ---------------------------------------------------------------- elements
+
+
+class ElementBase(Model):
+    type: str
+    id: Id = Field(default_factory=new_id)
+    name: str | None = None
+    x: Mm = 0.0
+    y: Mm = 0.0
+    rotation: Degrees = 0.0
+
+
+class TextElement(ElementBase):
+    """A text box. Runs share baselines and wrap together."""
+
+    type: Literal["text"] = "text"
+    width: PositiveMm
+    height: PositiveMm
+    style: TextStyle = Field(default_factory=TextStyle)
+    align: Literal["left", "center", "right"] = "left"
+    vertical_align: Literal["top", "middle", "bottom"] = "top"
+    wrap: bool = True
+    runs: list[Run] = Field(default_factory=list)
+
+
+class BarcodeElement(ElementBase):
+    """A barcode. Its size follows from the data, the module size and the quiet zone.
+
+    The element box includes the quiet zone. Symbology options apply only to their
+    symbology: `error_correction` to QR Code and Aztec, `allow_rectangle` to Data Matrix,
+    `data_columns` to PDF417,
+    `bar_height` and `show_text` to 1D symbols, `wide_ratio` to Code 39 and ITF-14.
+    For 1D symbols, `module_size` is the narrow bar, and the quiet zones of the standard
+    are always included: `quiet_zone` adds to them (ADR-0029).
+    """
+
+    type: Literal["barcode"] = "barcode"
+    symbology: Annotated[str, Field(pattern=r"^[a-z0-9_]+$")]
+    data: list[Part] = Field(default_factory=list)
+    module_size: PositiveMm = 0.5
+    quiet_zone: Annotated[int, Field(ge=0, le=100)] = 4  # modules
+    error_correction: Literal["L", "M", "Q", "H"] = "M"
+    allow_rectangle: bool = False
+    bar_height: PositiveMm = 10.0
+    show_text: bool = True
+    wide_ratio: Annotated[float, Field(ge=2.0, le=3.0)] = 3.0
+    data_columns: Annotated[int, Field(ge=0, le=30)] = 0  # PDF417; 0: automatic
+
+
+class ImageElement(ElementBase):
+    """A raster or SVG image stored as an asset."""
+
+    type: Literal["image"] = "image"
+    width: PositiveMm
+    height: PositiveMm
+    asset: Sha256
+
+
+class Hatch(Model):
+    """A vector fill pattern, anchored at the element's origin (ADR-0019).
+
+    `lines` and `cross` use `angle` (degrees clockwise from the x axis); `cross` adds the
+    lines at a right angle. `spacing` is the distance between lines or dot centres;
+    `width` is the line width or the dot diameter.
+    """
+
+    pattern: Literal["lines", "cross", "dots"] = "lines"
+    angle: Degrees = 45.0
+    spacing: Annotated[float, Field(ge=0.2, le=100, allow_inf_nan=False)] = 1.0
+    width: Annotated[float, Field(gt=0, le=100, allow_inf_nan=False)] = 0.2
+
+
+class Fill(Model):
+    kind: Literal["none", "solid", "hatch"] = "none"
+    color: Color = "#000000"
+    opacity: Opacity = 1.0
+    hatch: Hatch = Field(default_factory=Hatch)
+
+
+class Stroke(Model):
+    """A shape's outline. A width of 0 draws no outline."""
+
+    width: Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)] = 0.3
+    color: Color = "#000000"
+    opacity: Opacity = 1.0
+    pattern: Literal["solid", "dashed", "dotted"] = "solid"
+
+
+class ShapeElement(ElementBase):
+    """A closed shape that fits its box. The stroke lies inside the box (ADR-0019).
+
+    `corner_radius` applies to rectangles, `sides` to regular polygons.
+    """
+
+    type: Literal["shape"] = "shape"
+    shape: Literal["rectangle", "ellipse", "polygon"]
+    width: PositiveMm
+    height: PositiveMm
+    corner_radius: Annotated[float, Field(ge=0, allow_inf_nan=False)] = 0.0
+    sides: Annotated[int, Field(ge=3, le=12)] = 6
+    fill: Fill = Field(default_factory=Fill)
+    stroke: Stroke = Field(default_factory=Stroke)
+
+
+class LineElement(ElementBase):
+    """A line from the element origin (x, y) to (dx, dy) in its local coordinates.
+
+    The stroke is centred on the line. Arrowheads are `arrow_size` long and as wide.
+    """
+
+    type: Literal["line"] = "line"
+    dx: Mm = 10.0
+    dy: Mm = 0.0
+    stroke: Stroke = Field(default_factory=Stroke)
+    start_arrow: bool = False
+    end_arrow: bool = False
+    arrow_size: Annotated[float, Field(gt=0, le=100, allow_inf_nan=False)] = 2.0
+
+
+class GroupElement(ElementBase):
+    """Children in stacking order, back to front."""
+
+    type: Literal["group"] = "group"
+    children: list[Element] = Field(default_factory=list)
+
+
+Element = Annotated[
+    TextElement | BarcodeElement | ImageElement | ShapeElement | LineElement | GroupElement,
+    Field(discriminator="type"),
+]
+GroupElement.model_rebuild()
+
+
+# ---------------------------------------------------------------- document
+
+
+class PageSize(Model):
+    width: PositiveMm
+    height: PositiveMm
+
+
+FIT = 1e-6  # mm of rounding allowed when a sheet layout is checked against its page
+
+
+class Media(Model):
+    """The label stock a design is printed on: a grid of label slots (ADR-0017).
+
+    `width` and `height` are the size of one label, which is the size of the design.
+    Tape: `height` is the tape width and `width` is the label length along the tape.
+    Placement uses the left and top margins and the pitch (label size plus gap).
+    """
+
+    name: str = ""
+    library_id: str | None = None  # the library entry this copy came from
+    kind: Literal["tape", "roll", "sheet"] = "roll"
+    width: PositiveMm
+    height: PositiveMm
+    corner_radius: NonNegativeMm = 0.0
+    columns: Annotated[int, Field(ge=1, le=100)] = 1
+    rows: Annotated[int, Field(ge=1, le=1000)] | None = None  # sheets only
+    page: PageSize | None = None  # sheets only
+    margin_left: NonNegativeMm = 0.0
+    margin_top: NonNegativeMm = 0.0
+    pitch_x: PositiveMm | None = None  # default: the label width
+    pitch_y: PositiveMm | None = None  # default: the label height
+    slot_order: Literal["rows", "columns"] = "rows"
+
+    @model_validator(mode="after")
+    def _check(self) -> Media:
+        if self.pitch_x is None:
+            self.pitch_x = self.width
+        if self.pitch_y is None:
+            self.pitch_y = self.height
+        if self.corner_radius > min(self.width, self.height) / 2:
+            raise ValueError("The corner radius is more than half the label size.")
+        if self.pitch_x < self.width - FIT or self.pitch_y < self.height - FIT:
+            raise ValueError("The pitch is less than the label size: labels would overlap.")
+        if self.kind == "sheet":
+            if self.rows is None or self.page is None:
+                raise ValueError("A sheet needs a page size and a number of rows.")
+            right = self.margin_left + (self.columns - 1) * self.pitch_x + self.width
+            bottom = self.margin_top + (self.rows - 1) * self.pitch_y + self.height
+            if right > self.page.width + FIT or bottom > self.page.height + FIT:
+                raise ValueError("The labels do not fit on the page.")
+        else:
+            if self.rows is not None or self.page is not None:
+                raise ValueError(f"A {self.kind} has no page size or rows.")
+            if self.kind == "tape" and self.columns != 1:
+                raise ValueError("Tape has one column.")
+        return self
+
+
+class Asset(Model):
+    """An asset stored in the document file as `assets/<sha256>.<ext>`."""
+
+    sha256: Sha256
+    media_type: Literal["image/png", "image/jpeg", "image/svg+xml", "font/ttf", "font/otf"]
+    name: str
+
+    @property
+    def entry_name(self) -> str:
+        return f"assets/{self.sha256}.{ASSET_TYPES[self.media_type]}"
+
+
+class Axis(Model):
+    """One axis of a variable font's design position, for example ("wght", 700)."""
+
+    tag: Annotated[str, Field(pattern=r"^[\x20-\x7e]{4}$")]
+    value: float
+
+
+class IncludedFont(Model):
+    """A font face stored in the file (ADR-0024). It is used when the family is not
+    installed."""
+
+    family: Annotated[str, Field(min_length=1)]
+    weight: Weight
+    italic: bool
+    asset: Sha256  # a font/ttf or font/otf entry in `assets`
+    variation: list[Axis] = Field(default_factory=list)  # empty for a static font
+
+
+class Guides(Model):
+    """Editor guide lines in mm from the label's top-left corner. Not printed."""
+
+    vertical: list[Mm] = Field(default_factory=list)  # x positions
+    horizontal: list[Mm] = Field(default_factory=list)  # y positions
+
+
+# ---------------------------------------------------------------- printing
+
+
+class Condition(Model):
+    """A filter condition on a field's value as text, after its format, without letter
+    case (ADR-0039)."""
+
+    field: Id
+    op: Literal["equals", "not_equals", "contains", "empty", "not_empty"]
+    value: str = ""
+
+    @model_validator(mode="after")
+    def _value_fits_op(self) -> Condition:
+        if self.op in ("empty", "not_empty") and self.value:
+            raise ValueError(f"the condition {self.op!r} has no value")
+        return self
+
+
+class PrintSettings(Model):
+    """How the label prints (ADR-0039, ADR-0041). Ranges and checked rows are never
+    stored: they belong to one job."""
+
+    quantity_field: Id | None = None  # each record prints this field's value of copies
+    filter: list[Condition] = Field(default_factory=list)  # the default filter of a job
+    # The form order. A listed field that is not prompted is skipped and keeps its place.
+    form: list[Id] = Field(default_factory=list)
+    print_when_complete: bool = False  # Enter in the last valid input prints
+
+    def empty(self) -> bool:
+        return self == PrintSettings()
+
+
+class LabelDocument(Model):
+    """One label design (ADR-0001)."""
+
+    format: Literal["freepine"] = FORMAT
+    format_version: Literal[1] = FORMAT_VERSION
+    # Made when the label is created; never changes, also not on Save (ADR-0036). A file
+    # without one gets one when it is opened, and keeps it from the next save.
+    document_id: Uuid = Field(default_factory=new_document_id)
+    media: Media
+    sources: list[Source] = Field(default_factory=list)
+    variables: list[Variable] = Field(default_factory=list)
+    elements: list[Element] = Field(default_factory=list)
+    assets: list[Asset] = Field(default_factory=list)
+    guides: Guides = Field(default_factory=Guides)
+    include_fonts: bool = False  # save the faces the label uses in the file (ADR-0024)
+    fonts: list[IncludedFont] = Field(default_factory=list)
+    print: PrintSettings | None = None  # left out of the file when not set
+
+    def walk(self) -> Iterator[ElementBase]:
+        """Yield every element, depth first, in stacking order."""
+
+        def visit(elements: list) -> Iterator[ElementBase]:
+            for element in elements:
+                yield element
+                if isinstance(element, GroupElement):
+                    yield from visit(element.children)
+
+        return visit(self.elements)
+
+    def find(self, element_id: str) -> ElementBase | None:
+        return next((e for e in self.walk() if e.id == element_id), None)
+
+    def check(self) -> None:
+        """Check references and ID uniqueness. Raise ValueError on the first problem."""
+        seen: set[str] = set()
+        ids = [s.id for s in self.sources] + [v.id for v in self.variables]
+        ids += [e.id for e in self.walk()]
+        for item_id in ids:
+            if item_id in seen:
+                raise ValueError(f"duplicate ID {item_id!r}")
+            seen.add(item_id)
+
+        source_ids = {s.id for s in self.sources}
+        for variable in self.variables:
+            if variable.source is not None and variable.source not in source_ids:
+                raise ValueError(
+                    f"variable {variable.name!r} refers to unknown source {variable.source!r}"
+                )
+
+        self._check_sources()
+        self._check_print()
+
+        hashes = [a.sha256 for a in self.assets]
+        if len(set(hashes)) != len(hashes):
+            raise ValueError("an asset is listed twice")
+        font_assets = {a.sha256 for a in self.assets if a.media_type.startswith("font/")}
+        for font in self.fonts:
+            if font.asset not in font_assets:
+                raise ValueError(f"included font {font.family!r} refers to an unlisted font asset")
+
+        variable_ids = {v.id for v in self.variables}
+        for element in self.walk():
+            refs: list[str] = []
+            if isinstance(element, TextElement):
+                refs = [r.variable for r in element.runs if isinstance(r, VariableRun)]
+            elif isinstance(element, BarcodeElement):
+                refs = [p.variable for p in element.data if isinstance(p, VariablePart)]
+            elif isinstance(element, ImageElement) and element.asset not in hashes:
+                raise ValueError(f"element {element.id!r} refers to an unlisted asset")
+            for ref in refs:
+                if ref not in variable_ids:
+                    raise ValueError(f"element {element.id!r} refers to unknown variable {ref!r}")
+
+    def driving(self) -> CsvSource | SqlSource | None:
+        """The source that gives the records, or None: then the label has one record."""
+        return next((s for s in self.sources if s.lookup is None), None)
+
+    def lookup_order(self) -> list[CsvSource | SqlSource]:
+        """The complete lookup sources, each after the sources that its key comes from."""
+        fields = {v.id: v for v in self.variables}
+        waiting = [s for s in self.sources if joins(s)]
+        # sources whose fields are known: the driving source, and lookups without a key
+        # (their fields keep their provisional values)
+        done: set[str] = {s.id for s in self.sources if not joins(s)}
+        order = []
+        while waiting:
+            ready = [s for s in waiting if set(source_needs(s, fields)) <= done]
+            if not ready:  # a cycle: _check_sources refuses it
+                break
+            for source in ready:
+                order.append(source)
+                done.add(source.id)
+                waiting.remove(source)
+        return order
+
+    def incomplete_lookups(self) -> list[str]:
+        """Messages for lookup sources without a key: the label does not print."""
+        return [
+            f'Choose the key column and the key field of the lookup source "{s.name}".'
+            for s in self.sources
+            if s.lookup is not None and not joins(s)
+        ]
+
+    def _check_sources(self) -> None:
+        if sum(s.lookup is None for s in self.sources) > 1:
+            raise ValueError("only one source can drive the records; the others are lookups")
+        fields = {v.id: v for v in self.variables}
+        for source in self.sources:
+            lookup = source.lookup
+            if lookup is None or lookup.key_field is None:
+                continue
+            if lookup.key_field not in fields:
+                name, key = source.name, lookup.key_field
+                raise ValueError(f"the lookup source {name!r} refers to unknown field {key!r}")
+            if fields[lookup.key_field].source == source.id:
+                raise ValueError(f"the lookup source {source.name!r} cannot use its own field")
+        for source in self.sources:
+            for parameter in getattr(source, "parameters", []):
+                if parameter.field is None:
+                    continue
+                used = fields.get(parameter.field)
+                if used is None:
+                    raise ValueError(
+                        f"the parameter :{parameter.name} refers to unknown field "
+                        f"{parameter.field!r}"
+                    )
+                if source.lookup is None and (used.source is not None or used.counter):
+                    raise ValueError(
+                        f"the parameter :{parameter.name} of the driving source cannot use "
+                        f"{used.name!r}: it changes with the records"
+                    )
+                if used.source == source.id:
+                    raise ValueError(
+                        f"the parameter :{parameter.name} cannot use a field of its own source"
+                    )
+        if len(self.lookup_order()) != sum(joins(s) for s in self.sources):
+            raise ValueError("the lookup sources depend on each other in a cycle")
+
+    def _check_print(self) -> None:
+        settings = self.print
+        if settings is None:
+            return
+        variables = {v.id: v for v in self.variables}
+
+        def known(variable_id: str, use: str) -> Variable:
+            if variable_id not in variables:
+                raise ValueError(f"the {use} refers to unknown field {variable_id!r}")
+            return variables[variable_id]
+
+        # Per-label values cannot change the selection, the filter or the quantity (ADR-0041).
+        if settings.quantity_field is not None:
+            quantity = known(settings.quantity_field, "quantity")
+            if quantity.prompt is not None and quantity.prompt.per_label:
+                raise ValueError("the quantity field cannot be asked for each label")
+        for condition in settings.filter:
+            tested = known(condition.field, "filter")
+            if tested.prompt is not None and tested.prompt.per_label:
+                raise ValueError(
+                    f"the filter cannot test {tested.name!r}: it is asked for each label"
+                )
+        if len(set(settings.form)) != len(settings.form):
+            raise ValueError("the form lists a field twice")
+        for variable_id in settings.form:  # a field that is not prompted keeps its place
+            known(variable_id, "form")
+
+    def prompted(self) -> list[Variable]:
+        """The prompted fields in form order: those in `print.form` first, then the others
+        in field order."""
+        prompted = {v.id: v for v in self.variables if v.prompt is not None}
+        order = [i for i in (self.print.form if self.print else []) if i in prompted]
+        order += [i for i in prompted if i not in order]
+        return [prompted[i] for i in order]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _roles(cls, data: Any) -> Any:
+        """A file from before ADR-0037 can have several sources without roles: the first
+        drives the records, the others become lookups without a key."""
+        if isinstance(data, dict) and isinstance(data.get("sources"), list):
+            sources = data["sources"]
+            seen = False
+            changed = []
+            for source in sources:
+                if isinstance(source, dict) and "lookup" not in source:
+                    if seen:
+                        source = {**source, "lookup": {}}
+                    seen = True
+                changed.append(source)
+            data = {**data, "sources": changed}
+        return data
+
+    @model_validator(mode="after")
+    def _check(self) -> LabelDocument:
+        self.check()
+        return self

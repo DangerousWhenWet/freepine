@@ -3,16 +3,16 @@
 import pytest
 from test_cups_printing import FONTS, PRINTER
 
-from open_label.document.model import Media
-from open_label.printing.calibration import (
+from freepine.document.model import Media
+from freepine.printing.calibration import (
     STEP,
     Readings,
     calibration_label,
     compute,
     disagreements,
 )
-from open_label.printing.profiles import Profile
-from open_label.render.scene import build_scene
+from freepine.printing.profiles import Profile
+from freepine.render.scene import build_scene
 
 TAPE = Media(kind="tape", width=50, height=24)
 

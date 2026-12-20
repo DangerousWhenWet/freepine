@@ -1,14 +1,14 @@
-"""The Windows installer and portable zip of OpenLabel (ADR-0030, issue #155).
+"""The Windows installer and portable zip of Freepine (ADR-0030, issue #155).
 
 Usage, on Windows, after packaging/build.py:
-  python packaging/installer.py          make dist/OpenLabel-<version>-setup.exe and
-                                          dist/OpenLabel-<version>-windows-x64.zip
+  python packaging/installer.py          make dist/Freepine-<version>-setup.exe and
+                                          dist/Freepine-<version>-windows-x64.zip
   python packaging/installer.py --fast   the same with fast compression (CI builds)
   python packaging/installer.py --test   install the installer silently for the current
                                           user, self-test the installed program, uninstall
 
 Needs Inno Setup 6 or later (ISCC.exe on PATH or in Program Files). With
-WINDOWS_SIGNING_SHA1 set, OpenLabel.exe, the installer and its uninstaller are signed
+WINDOWS_SIGNING_SHA1 set, Freepine.exe, the installer and its uninstaller are signed
 (packaging/signing.py).
 """
 
@@ -30,7 +30,7 @@ from build import self_test  # noqa: E402
 from icon import make_ico  # noqa: E402
 
 DIST = ROOT / "dist"
-APP_DIR = DIST / "OpenLabel"
+APP_DIR = DIST / "Freepine"
 TOOLS = ROOT / "build" / "tools"
 # Microsoft's Evergreen bootstrapper for the WebView2 runtime. Microsoft allows it to be
 # redistributed. The file changes, so it is checked by its signature, not by a hash.
@@ -39,7 +39,7 @@ WEBVIEW2_SETUP = TOOLS / "MicrosoftEdgeWebview2Setup.exe"
 
 
 def package_version() -> str:
-    text = (ROOT / "src" / "open_label" / "__init__.py").read_text(encoding="utf-8")
+    text = (ROOT / "src" / "freepine" / "__init__.py").read_text(encoding="utf-8")
     return re.search(r'^__version__ = "([^"]+)"', text, re.MULTILINE).group(1)
 
 
@@ -95,18 +95,18 @@ def webview2_setup() -> Path:
 
 def build(fast: bool = False) -> None:
     version = package_version()
-    if not (APP_DIR / "OpenLabel.exe").exists():
+    if not (APP_DIR / "Freepine.exe").exists():
         raise SystemExit(f"{APP_DIR} is missing: run packaging/build.py first.")
     sign_options = []
     if thumb := signing.thumbprint():
         signtool = signing.find_signtool()
         subject = signing.check_certificate(thumb, os.environ.get("GITHUB_REF_NAME"))
         print(f"Signing with {subject}", flush=True)
-        signing.sign(signtool, thumb, APP_DIR / "OpenLabel.exe")
+        signing.sign(signtool, thumb, APP_DIR / "Freepine.exe")
         sign_options = ["/DSign", signing.iscc_sign_tool(signtool, thumb)]
-    zip_base = DIST / f"OpenLabel-{version}-windows-x64"
-    print(shutil.make_archive(str(zip_base), "zip", DIST, "OpenLabel"), flush=True)
-    icon = make_ico(ROOT / "build" / "open-label.ico")
+    zip_base = DIST / f"Freepine-{version}-windows-x64"
+    print(shutil.make_archive(str(zip_base), "zip", DIST, "Freepine"), flush=True)
+    icon = make_ico(ROOT / "build" / "freepine.ico")
     subprocess.run(
         [
             find_iscc(),
@@ -118,12 +118,12 @@ def build(fast: bool = False) -> None:
             f"/DOutputDir={DIST}",
             *(["/DFast"] if fast else []),
             *sign_options,
-            str(HERE / "open-label.iss"),
+            str(HERE / "freepine.iss"),
         ],
         check=True,
     )
     if thumb:
-        signing.verify(signtool, DIST / f"OpenLabel-{version}-setup.exe")
+        signing.verify(signtool, DIST / f"Freepine-{version}-setup.exe")
 
 
 def _registry_value(path: str) -> str | None:
@@ -138,10 +138,10 @@ def _registry_value(path: str) -> str | None:
 
 def test() -> int:
     """Install for the current user into build/installed, check it, then uninstall."""
-    setup = DIST / f"OpenLabel-{package_version()}-setup.exe"
+    setup = DIST / f"Freepine-{package_version()}-setup.exe"
     target = ROOT / "build" / "installed"
     uninstaller = target / "unins000.exe"
-    shortcut = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/OpenLabel.lnk"
+    shortcut = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Freepine.lnk"
     log = ROOT / "build" / "install.log"
     shutil.rmtree(target, ignore_errors=True)
     flags = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
@@ -152,23 +152,23 @@ def test() -> int:
     )
     failures = []
     try:
-        command = _registry_value(r"Software\Classes\OpenLabel.Document\shell\open\command")
+        command = _registry_value(r"Software\Classes\Freepine.Document\shell\open\command")
         for name, ok in (
-            ("OpenLabel.exe", (target / "OpenLabel.exe").exists()),
+            ("Freepine.exe", (target / "Freepine.exe").exists()),
             ("LICENSE.txt", (target / "LICENSE.txt").exists()),
             ("THIRD-PARTY-NOTICES.txt", (target / "THIRD-PARTY-NOTICES.txt").exists()),
             ("Start menu shortcut", shortcut.exists()),
-            (".olabel", _registry_value(r"Software\Classes\.olabel") == "OpenLabel.Document"),
-            ("open command", f'"{target / "OpenLabel.exe"}" "%1"' == command),
+            (".fpine", _registry_value(r"Software\Classes\.fpine") == "Freepine.Document"),
+            ("open command", f'"{target / "Freepine.exe"}" "%1"' == command),
         ):
             print(f"{'ok  ' if ok else 'FAIL'} installed: {name}")
             if not ok:
                 failures.append(name)
         if signing.thumbprint():
             signtool = signing.find_signtool()
-            for name in ("OpenLabel.exe", "unins000.exe"):
+            for name in ("Freepine.exe", "unins000.exe"):
                 signing.verify(signtool, target / name)
-        if self_test(target / "OpenLabel.exe", ROOT / "build" / "installed-self-test") != 0:
+        if self_test(target / "Freepine.exe", ROOT / "build" / "installed-self-test") != 0:
             failures.append("self-test")
     finally:
         # The uninstaller starts a copy of itself and returns at once: wait for it.
@@ -178,9 +178,9 @@ def test() -> int:
                 break
             time.sleep(1)
     for name, ok in (
-        ("program files", not (target / "OpenLabel.exe").exists()),
+        ("program files", not (target / "Freepine.exe").exists()),
         ("Start menu shortcut", not shortcut.exists()),
-        (".olabel association", _registry_value(r"Software\Classes\OpenLabel.Document") is None),
+        (".fpine association", _registry_value(r"Software\Classes\Freepine.Document") is None),
     ):
         print(f"{'ok  ' if ok else 'FAIL'} uninstalled: {name}")
         if not ok:

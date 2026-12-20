@@ -3,8 +3,8 @@ import zlib
 
 import pytest
 
-from open_label.document import DocumentPackage, LabelDocument
-from open_label.document.model import (
+from freepine.document import DocumentPackage, LabelDocument
+from freepine.document.model import (
     BarcodeElement,
     CsvSource,
     GroupElement,

@@ -5,8 +5,8 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from open_label.document import from_json, to_json
-from open_label.document.model import (
+from freepine.document import from_json, to_json
+from freepine.document.model import (
     Choice,
     Condition,
     Counter,
@@ -18,7 +18,7 @@ from open_label.document.model import (
     Prompt,
     Variable,
 )
-from open_label.editing.commands import (
+from freepine.editing.commands import (
     EditError,
     History,
     RemoveVariables,

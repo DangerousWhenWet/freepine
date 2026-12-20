@@ -44,7 +44,7 @@ or `f"{sku}.png"`.
 
 - The source stores the folder: relative to the label when possible, and the absolute path as
   a fallback, as for CSV files (ADR-0015).
-- The name is a relative path inside the folder, for example `photos/4711.jpg`. OpenLabel
+- The name is a relative path inside the folder, for example `photos/4711.jpg`. Freepine
   refuses a name that is absolute, has a drive or `..`, or that leads outside the folder after
   links are resolved. A crafted data file cannot print an image from elsewhere on the disk.
 - Only PNG, JPEG and SVG files are read, with the limits of ADR-0020 (32 MB, 50 megapixels).

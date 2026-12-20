@@ -1,8 +1,8 @@
-"""Issue #164: OpenLabel starts on Linux without the CUPS client tools."""
+"""Issue #164: Freepine starts on Linux without the CUPS client tools."""
 
 import subprocess
 
-from open_label.printing import cups, jobs
+from freepine.printing import cups, jobs
 
 make_backend = jobs.make_backend  # the autouse printing fixture replaces it in jobs
 

@@ -3,14 +3,14 @@
 import pytest
 from nicegui.testing import user_simulation
 
-from open_label import app
-from open_label.document import container
-from open_label.document.container import DocumentPackage
-from open_label.document.model import BarcodeElement, LabelDocument, LiteralPart, Media
-from open_label.printing.check import barcode_problems, preflight
-from open_label.printing.profiles import PrinterIdentity, Profile
-from open_label.render.scene import build_scene
-from open_label.text.fonts import default_library
+from freepine import app
+from freepine.document import container
+from freepine.document.container import DocumentPackage
+from freepine.document.model import BarcodeElement, LabelDocument, LiteralPart, Media
+from freepine.printing.check import barcode_problems, preflight
+from freepine.printing.profiles import PrinterIdentity, Profile
+from freepine.render.scene import build_scene
+from freepine.text.fonts import default_library
 
 FONTS = default_library()
 TAPE = Media(kind="tape", width=70, height=24)
@@ -114,7 +114,7 @@ def barcode_file(tmp_path):
         media=Media(kind="tape", width=150, height=24),
         elements=[code("ean13", module_size=0.2, quiet_zone=0, x=2, y=2, bar_height=8)],
     )
-    path = tmp_path / "ean.olabel"
+    path = tmp_path / "ean.fpine"
     container.save(DocumentPackage(document), path)
     app.set_document(path)
     yield path

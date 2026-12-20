@@ -1,7 +1,7 @@
 import pytest
 
-from open_label.data.csv_source import SourceUnavailable, detect, parse, read
-from open_label.document.model import CsvSource
+from freepine.data.csv_source import SourceUnavailable, detect, parse, read
+from freepine.document.model import CsvSource
 
 
 def source(**kwargs) -> CsvSource:
@@ -88,7 +88,7 @@ def test_detect(tmp_path, content, encoding, delimiter):
 
 
 def test_detect_accepts_a_character_cut_by_the_sample(tmp_path, monkeypatch):
-    from open_label.data import csv_source
+    from freepine.data import csv_source
 
     file = tmp_path / "t.csv"
     file.write_bytes("A,B\nä,ö\n".encode())

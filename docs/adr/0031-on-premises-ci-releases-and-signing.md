@@ -21,7 +21,7 @@ machine that can be part of the build chain. Printer hardware is not always at h
 - All builds, tests and signing run on premises, with Gitea Actions. Workflows are in
   `.gitea/workflows/`. Gitea Actions uses the GitHub Actions workflow syntax.
 - An `act_runner` on the Linux runner host runs each job in a new container.
-- No hosted CI service builds or signs OpenLabel.
+- No hosted CI service builds or signs Freepine.
 
 ### GitHub
 
@@ -44,7 +44,7 @@ machine that can be part of the build chain. Printer hardware is not always at h
 ### Windows packages without Windows
 
 - PyInstaller runs with a Windows Python under Wine, in a container. Inno Setup also
-  runs under Wine. A spike checks this first with the native packages of OpenLabel
+  runs under Wine. A spike checks this first with the native packages of Freepine
   (Skia, zint, pywebview with WebView2).
 - The built program runs `--self-test` under Wine. This checks the package, not the
   WebView2 window.

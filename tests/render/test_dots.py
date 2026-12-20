@@ -9,12 +9,12 @@ import numpy as np
 import pypdf
 import pytest
 
-from open_label.document.model import Fill, LabelDocument, Media, ShapeElement, Stroke, new_id
-from open_label.printing import jobs
-from open_label.printing.profiles import PrinterIdentity, resolve
-from open_label.render.dots import BAYER8, dither, page_dots
-from open_label.render.scene import build_scene
-from open_label.text.fonts import default_library
+from freepine.document.model import Fill, LabelDocument, Media, ShapeElement, Stroke, new_id
+from freepine.printing import jobs
+from freepine.printing.profiles import PrinterIdentity, resolve
+from freepine.render.dots import BAYER8, dither, page_dots
+from freepine.render.scene import build_scene
+from freepine.text.fonts import default_library
 
 FONTS = default_library()
 TAPE = Media(kind="tape", width=70, height=24)

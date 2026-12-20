@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 from nicegui.testing import User, user_simulation
 
-from open_label import app, files
-from open_label.document.model import Lookup
-from open_label.session import DocumentSession
+from freepine import app, files
+from freepine.document.model import Lookup
+from freepine.session import DocumentSession
 
 EXAMPLES = Path(__file__).parent.parent.parent / "examples"
 
@@ -16,15 +16,15 @@ EXAMPLES = Path(__file__).parent.parent.parent / "examples"
 @pytest.fixture
 def label(tmp_path, monkeypatch):
     monkeypatch.setattr(files, "make_files", lambda: files.DocumentFiles(None))
-    for name in ("part-label.olabel", "parts.csv"):
+    for name in ("part-label.fpine", "parts.csv"):
         shutil.copy(EXAMPLES / name, tmp_path / name)
     (tmp_path / "weights.csv").write_text(
         "PN,Weight\nPN-0001,5 g\nPN-0002,7 g\nPN-0003,9 g\n", encoding="utf-8"
     )
-    session = DocumentSession.open(tmp_path / "part-label.olabel")
+    session = DocumentSession.open(tmp_path / "part-label.fpine")
     session.link_csv(tmp_path / "weights.csv")
     session.save()
-    app.set_document(tmp_path / "part-label.olabel")
+    app.set_document(tmp_path / "part-label.fpine")
     yield tmp_path
     app.set_document(None)
 

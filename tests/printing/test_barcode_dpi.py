@@ -6,14 +6,14 @@ import pytest
 from nicegui import ui
 from nicegui.testing import User, user_simulation
 
-from open_label import app
-from open_label.document import container
-from open_label.document.container import DocumentPackage
-from open_label.document.model import BarcodeElement, LabelDocument, LiteralPart, Media
-from open_label.render.scene import build_scene
-from open_label.text.fonts import default_library
+from freepine import app
+from freepine.document import container
+from freepine.document.container import DocumentPackage
+from freepine.document.model import BarcodeElement, LabelDocument, LiteralPart, Media
+from freepine.render.scene import build_scene
+from freepine.text.fonts import default_library
 
-EXAMPLE = Path(__file__).parent.parent.parent / "examples" / "part-label.olabel"
+EXAMPLE = Path(__file__).parent.parent.parent / "examples" / "part-label.fpine"
 
 
 def qr_label() -> LabelDocument:
@@ -36,7 +36,7 @@ def only(user: User, marker: str):
 
 @pytest.fixture
 def qr_file(tmp_path):
-    path = tmp_path / "qr.olabel"
+    path = tmp_path / "qr.fpine"
     container.save(DocumentPackage(qr_label()), path)
     app.set_document(path)
     yield path

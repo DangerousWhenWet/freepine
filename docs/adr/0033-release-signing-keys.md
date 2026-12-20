@@ -24,7 +24,7 @@ security module. The release workflow must sign without a person.
 
 - The update check must verify the signature itself, on systems without GPG. A minisign
   signature is Ed25519 in a small, documented format. The `cryptography` package,
-  which OpenLabel already ships, can check it in a few lines.
+  which Freepine already ships, can check it in a few lines.
 - A minisign public key is one line. It fits in the source code.
 - OpenPGP has many algorithms, packet types, keyrings, subkeys and expiry dates. The
   project needs none of them.
@@ -75,8 +75,8 @@ There is no fixed schedule. A key changes for a reason:
 ### What a signature covers
 
 - The release workflow signs `SHA256SUMS`. The trusted comment (signed together with
-  the file) is `OpenLabel <version> <date>`, for example
-  `OpenLabel 1.2.0 2027-01-15`.
+  the file) is `Freepine <version> <date>`, for example
+  `Freepine 1.2.0 2027-01-15`.
 - The update check accepts a release only when the trusted comment names the version
   it offers. So nobody can offer an old, validly signed release as a new one.
 - On Windows the installer must also have a valid Authenticode signature (ADR-0032).

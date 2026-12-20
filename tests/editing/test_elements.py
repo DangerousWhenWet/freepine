@@ -1,7 +1,7 @@
 import pytest
 
-from open_label.document import to_json
-from open_label.document.model import (
+from freepine.document import to_json
+from freepine.document.model import (
     BarcodeElement,
     CsvSource,
     GroupElement,
@@ -12,8 +12,8 @@ from open_label.document.model import (
     VariablePart,
     VariableRun,
 )
-from open_label.editing import elements
-from open_label.editing.commands import EditError, History
+from freepine.editing import elements
+from freepine.editing.commands import EditError, History
 
 
 @pytest.fixture

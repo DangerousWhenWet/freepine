@@ -1,6 +1,6 @@
 # Phase 4 • Interaction audit (#280)
 
-I tested OpenLabel at `905bc71` with `examples/part-label.olabel`. Start with
+I tested Freepine at `905bc71` with `examples/part-label.fpine`. Start with
 the two keyboard issues. They can change the document or discard work.
 The six issues below are open for implementation. The priority order is
 my recommendation. Open a capture to inspect the original pixels.

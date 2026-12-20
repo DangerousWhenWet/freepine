@@ -10,7 +10,7 @@ whose own files do not include them. They are licence documents, not code.
 | `skia.txt` | Skia | `LICENSE` of github.com/google/skia |
 | `proxy-tools.txt` | proxy_tools | `LICENSE.txt` of github.com/jtushman/proxy_tools |
 | `webview2-sdk.txt` | Microsoft WebView2 SDK | `LICENSE.txt` of the NuGet package Microsoft.Web.WebView2 1.0.3856.49 |
-| `microsoft-vc-runtime.txt` | Microsoft Visual C++ runtime | Written for OpenLabel: names the files and Microsoft's terms |
+| `microsoft-vc-runtime.txt` | Microsoft Visual C++ runtime | Written for Freepine: names the files and Microsoft's terms |
 
 When a build reports a missing component or text, add the text here and the component
 to `notices.py`.

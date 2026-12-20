@@ -7,9 +7,9 @@ import pytest
 import skia
 from nicegui.testing import user_simulation
 
-from open_label import app, files
-from open_label.document import container
-from open_label.document.model import ImageElement
+from freepine import app, files
+from freepine.document import container
+from freepine.document.model import ImageElement
 
 SVG = (
     b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 10">'
@@ -70,7 +70,7 @@ async def test_add_image_undo_and_redo(dialogs, tmp_path):
         session().history.redo()
         assert len(images_in(document)) == 1 and len(document.assets) == 1
 
-        path = tmp_path / "saved.olabel"
+        path = tmp_path / "saved.fpine"
         session().save(path)
         assert container.load(path).assets == {asset.sha256: png()}
 

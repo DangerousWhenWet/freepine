@@ -1,4 +1,4 @@
-# ADR-0023: OpenLabel makes the dots for black-only printers
+# ADR-0023: Freepine makes the dots for black-only printers
 
 - Status: Accepted
 - Date: 2026-12-18
@@ -8,12 +8,12 @@
 ## Context
 
 Many label printers print black dots only, at 180 to 300 dpi. Designs can have grey,
-colour and opacity (ADR-0019). Before this decision, open-label sent vector PDF and the
+colour and opacity (ADR-0019). Before this decision, freepine sent vector PDF and the
 driver turned grey into dots. On the PT-D600 with the Linux `ptouch` driver,
 Ghostscript uses a coarse diagonal screen, and red came out lighter than intended. The
 preview could not show the result.
 
-A test label compared the driver's result with four methods that open-label can run
+A test label compared the driver's result with four methods that freepine can run
 itself, at 10, 25, 50 and 75 % ink and red: a 4 x 4 and an 8 x 8 ordered (Bayer) dither,
 a clustered-dot dither, and error diffusion. The clustered dots showed bands and error
 diffusion showed streaks. The 8 x 8 ordered dither was the most even.
@@ -22,7 +22,7 @@ diffusion showed streaks. The 8 x 8 ordered dither was the most even.
 
 - A printer profile can mark a printer as **black-only**. Built-in profiles do this
   for known printers; the PT-D600 is black-only.
-- For a black-only printer, open-label draws each printer page itself, at the printer's
+- For a black-only printer, freepine draws each printer page itself, at the printer's
   resolution, without smoothing, and sends black and white dots only. The driver has
   nothing left to convert.
 - Grey, colour and opacity become a pattern of dots: the colour's luminance, through an

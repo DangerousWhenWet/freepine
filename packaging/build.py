@@ -1,4 +1,4 @@
-"""Build the OpenLabel folder with PyInstaller, then run its self-test (ADR-0030).
+"""Build the Freepine folder with PyInstaller, then run its self-test (ADR-0030).
 
 Usage: python packaging/build.py
 Needs: pip install -e ".[build]"
@@ -10,7 +10,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-NAME = "OpenLabel" if sys.platform == "win32" else "open-label"
+NAME = "Freepine" if sys.platform == "win32" else "freepine"
 
 
 def main() -> int:
@@ -18,7 +18,7 @@ def main() -> int:
     subprocess.run(
         [
             sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
-            "--distpath", str(dist), "--workpath", str(work), str(HERE / "open-label.spec"),
+            "--distpath", str(dist), "--workpath", str(work), str(HERE / "freepine.spec"),
         ],
         check=True,
     )  # fmt: skip

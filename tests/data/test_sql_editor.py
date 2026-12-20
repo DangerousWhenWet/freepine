@@ -6,12 +6,12 @@ import sqlite3
 import pytest
 from nicegui.testing import User, user_simulation
 
-from open_label import app
-from open_label.data.dataset import DataSet
-from open_label.data.sql_source import query_parameters
-from open_label.data.trust import TrustStore
-from open_label.document.model import LabelDocument, Media, SqlSource
-from open_label.editing.commands import History, SetSource
+from freepine import app
+from freepine.data.dataset import DataSet
+from freepine.data.sql_source import query_parameters
+from freepine.data.trust import TrustStore
+from freepine.document.model import LabelDocument, Media, SqlSource
+from freepine.editing.commands import History, SetSource
 
 
 def test_query_parameters():
@@ -166,7 +166,7 @@ async def test_edit_during_test_ignores_late_result(blank, db, monkeypatch):
             done.set()
             return result
 
-        monkeypatch.setattr("open_label.sql_dialog.run.io_bound", delayed)
+        monkeypatch.setattr("freepine.sql_dialog.run.io_bound", delayed)
         user.find(marker="sql-test").click()
         await asyncio.wait_for(started.wait(), 3)
         query.value = "SELECT lot FROM parts"

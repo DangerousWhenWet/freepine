@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "src" / "open_label" / "assets" / "open-label.png"
+SOURCE = ROOT / "src" / "freepine" / "assets" / "freepine.png"
 SIZES = (16, 24, 32, 48, 64, 256)
 
 
