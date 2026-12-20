@@ -755,8 +755,9 @@ def test_control_focus_canvas_nudges_and_fit(serve, example, run_steps):
                 const el = document.querySelector(s);
                 return el.scrollWidth > el.clientWidth;
             });
-        const fits = !overflow() && [...document.querySelectorAll('.ol-tools button')]
-            .every(b => b.clientHeight >= b.scrollHeight);
+        const fits = await settled(() => !overflow()
+            && [...document.querySelectorAll('.ol-tools button')]
+                .every(b => b.clientHeight >= b.scrollHeight));
         const before = x();
         const preview = tool("Preview (");
         preview.focus();
@@ -773,9 +774,9 @@ def test_control_focus_canvas_nudges_and_fit(serve, example, run_steps):
         canvas.fitView();
         const restored = await settled(() => fit() === 'true');
         return [names, fits, claimed, nudged, moved, active, panned, restored,
-                zoom === canvas.viewState().percent];
+                zoom === canvas.viewState().percent, !overflow()];
         """
         ],
         width=640,
     )
-    assert result == [True, True, False, True, True, True, True, True, True]
+    assert result == [True, True, False, True, True, True, True, True, True, True]

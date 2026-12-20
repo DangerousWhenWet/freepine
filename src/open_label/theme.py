@@ -179,6 +179,9 @@ WORKSPACE = """
 }
 .ol-tools .q-btn, .ol-foot .q-btn { flex: none; }
 .ol-tools .q-btn__content, .ol-foot .q-btn__content { flex-wrap: nowrap; }
+/* The version gives way first in a narrow window (#292); its tooltip has it all. */
+.ol-version { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap;
+    text-overflow: ellipsis; }
 .ol-tools {
     height: var(--ol-tools-height);
     border-bottom: 1px solid var(--ol-line);
