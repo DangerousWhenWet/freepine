@@ -412,15 +412,25 @@ class LabelView:
         self.footer_messages.refresh()
         self.schedule_reads()
 
-    def counters_printed(self, advanced: dict[str, int]) -> None:
-        """A job with counters was accepted: keep the new next values (ADR-0026)."""
+    def counters_printed(
+        self, advanced: dict[str, int], session: DocumentSession | None = None
+    ) -> None:
+        """A job with counters was accepted: keep the new next values (ADR-0026). They
+        go to the session that submitted the job, also if another document is open now."""
+        target = session or self.session
         try:
-            self.session.counters_printed(advanced)
+            target.counters_printed(advanced)
         except (OSError, ValueError) as error:
             ui.notify(f"The counter cannot be stored in the file: {error}", type="warning")
+        if target is not self.session:
+            return
         self.redraw()
         if self.properties is not None:
             self.properties.refresh()
+
+    def bind_counters(self) -> Callable[[dict[str, int]], None]:
+        """Where the counter advances of a job go: the session that submits it (#189)."""
+        return functools.partial(self.counters_printed, session=self.session)
 
     def history_changed(self) -> None:
         for name, floor in self.session.keep_counters():
@@ -1188,6 +1198,7 @@ class LabelView:
                 lambda record: self.session.data.values(record),
                 self.counters_printed,
                 lambda: self.session.path is not None,
+                bind_counters=self.bind_counters,
             )
             ui.button("Print", icon="print", on_click=self.print_dialog.open).props(flat).tooltip(
                 "Ctrl+P"
