@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from freepine.data.dataset import DrivingRead, Value
+from freepine.data.dataset import READING, WAITING_KEY, DrivingRead, Value
 from freepine.document.model import Condition, LabelDocument
 
 RecordId = int
@@ -38,6 +38,7 @@ class Snapshot:
     # The driving source read for the form's values, when its query takes prompted
     # fields (#326): `DataSet.read_driving`. The planner blocks until it is current.
     driving: DrivingRead | None = None
+    pending: bool = field(default=False, init=False)
     _cache: dict[RecordId, Mapping[str, Value]] = field(default_factory=dict, repr=False)
 
     @property
@@ -57,6 +58,9 @@ class Snapshot:
             if self.inputs:
                 values = {**values, **self.inputs}
                 values = self.lookup(values) if self.lookup is not None else values
+            # Include rows examined by the filter, even if provisional data excluded them.
+            if any(v.problem in (WAITING_KEY, READING) for v in values.values()):
+                self.pending = True
             self._cache[record] = values
         return self._cache[record]
 

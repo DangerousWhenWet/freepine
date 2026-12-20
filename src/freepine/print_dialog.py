@@ -210,6 +210,7 @@ class PrintDialog:
         self.syncing = False
         self.generation = 0
         self.waiting_enter = None
+        self.pending_lookup = False
         self.started = False
         self.steps = None
         with ui.dialog() as self.dialog:
@@ -470,6 +471,7 @@ class PrintDialog:
     def _begin(self):
         if (
             self.busy
+            or self.pending_lookup
             or not self.state.complete("job")
             or self.invalid
             or not self.job
@@ -528,7 +530,12 @@ class PrintDialog:
             self.reload_data()
 
     def data_changed(self):
-        if not self.dialog.value or self.busy or self.started:
+        if not self.dialog.value or self.busy:
+            return
+        if self.started:
+            # Keep the original series, but resolve the current step against the new lookup.
+            if self.pending_lookup:
+                self.refresh()
             return
         if self.driving and self.driving.status == "failed":
             self.query = None
@@ -763,6 +770,7 @@ class PrintDialog:
             clamp(job.choices.numbers) if job.counted else 1
         )
         self.large = self.total_labels > planner.LARGE_JOB
+        self.pending_lookup = job.snapshot.pending
         self.review.display(job, self.page.value)
         self.mode_text.set_visibility(
             bool(self.review.filters) or self.review.mode.value in ("checked", "ranges")
@@ -897,6 +905,7 @@ class PrintDialog:
                 self.fits,
                 self.label_state(),
             )
+            self.pending_lookup = snapshot.pending or (not self.started and self.pending_lookup)
             if actual.failures:
                 self.blocked = "This label has a barcode that cannot be encoded."
             labels = 1
@@ -952,6 +961,8 @@ class PrintDialog:
             "Black dots only. " if self.profile is not None and self.profile.black_only else ""
         )
         self.caption.text = f"{dpi} dpi. {dots_note}" + ("Grey: does not print." if shaded else "")
+        if self.pending_lookup:
+            self.cue.text = "Waiting for lookup results…"
         self._show_problems()
 
     def _preview_page(self, job: Job, first: list[int], dpi: int, single=None) -> None:
@@ -1033,8 +1044,12 @@ class PrintDialog:
             self.send.set_enabled(not self.busy)
             self.test.disable()
             return
-        self.send.set_enabled(self.blocked is None and not self.busy)
         self.test.set_enabled(self._can_test() and not self.busy)
+        if self.pending_lookup:
+            self.send.text = "Waiting for data…"
+            self.send.disable()
+            return
+        self.send.set_enabled(self.blocked is None and not self.busy)
         if (
             self.level == "job"
             and self.state.form.label_fields
@@ -1073,6 +1088,8 @@ class PrintDialog:
             self.page.value != "job" and not self.state.form.empty()
         ):
             self.page.value = "job"
+            return
+        if self.pending_lookup:
             return
         if self.level == "job" and self.state.form.label_fields:
             self._begin()
@@ -1432,7 +1449,7 @@ class PrintDialog:
         else:
             failed = None
         finally:
-            self.send.set_enabled(self.blocked is None)
+            self.send.set_enabled(self.blocked is None and not self.pending_lookup)
             self.test.set_enabled(self._can_test())
         if failed is not None:  # after the dialog works again: the write can be slow
             if not test:
