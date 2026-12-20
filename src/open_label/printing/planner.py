@@ -24,12 +24,15 @@ from open_label.document.model import LabelDocument, NumberFormat, Variable
 from open_label.printing.check import (
     BarcodeFailure,
     Problem,
+    TextFit,
+    TextFitCache,
     barcode_failures,
     data_problems,
     element_name,
     preflight,
     record_list,
     reprinted_problems,
+    text_fit,
     used_counters,
     used_variables,
 )
@@ -184,6 +187,8 @@ class Job:
     counted: bool  # the label has counters and no data source: "numbers" applies
     failures: list[BarcodeFailure]
     snapshot: Snapshot | None = None
+    fonts: FontLibrary | None = None  # with fonts, text that does not fit is a warning
+    fits: TextFitCache = field(default_factory=dict, repr=False)  # can outlive the job
     _plans: list[RecordPlan] | None = field(default=None, repr=False)
 
     def quantity_field(self) -> Variable | None:
@@ -207,6 +212,8 @@ class Job:
         used = used_variables(self.document)
         names = {v.id: v.name for v in self.document.variables}
         plans = []
+        printing = 0  # records that print so far: the position of the next one
+        moment = datetime.now() if self.fonts is not None else None  # one time for the pass
         for record in self.choices.records:
             if cancel is not None and cancel.is_set():
                 raise Cancelled
@@ -230,11 +237,17 @@ class Job:
             ]
             if not any(r.skips for r in reasons):
                 reasons += _data_reasons(values, used, names)
+                if self.fonts is not None:
+                    counters = self.counter_values(0 if self.counted else printing, moment)
+                    values = {**values, **counters}
+                    found = text_fit(self.document, values, self.fonts, self.fits)
+                    reasons += [_text_reason(f) for f in found]
             if any(r.skips for r in reasons):
                 plans.append(RecordPlan(record, 0, raw, Check.PROBLEM, Result.SKIP, tuple(reasons)))
             else:
                 check = Check.WARNING if reasons else Check.OK
                 plans.append(RecordPlan(record, count, raw, check, Result.PRINT, tuple(reasons)))
+                printing += 1
         self._plans = plans
         return plans
 
@@ -358,6 +371,7 @@ class Job:
         problems += data_problems(self.document, values_for, printing)
         problems += [f.problem for f in self.failures]
         problems += self._quantity_problems()
+        problems += self._text_problems()
         problems += reprinted_problems(
             self.document, self.choices.first, len(self.printed_records())
         )
@@ -390,6 +404,22 @@ class Job:
             )
         return problems
 
+    def _text_problems(self) -> list[Problem]:
+        """The text elements that do not fit their box, with the records (#239)."""
+        found: dict[tuple[str, str], tuple[Reason, list[int]]] = {}
+        for plan in self.record_plans():
+            for reason in plan.reasons:
+                if reason.code in ("text-overflow", "word-too-wide") and reason.element:
+                    key = (reason.element, reason.code)
+                    found.setdefault(key, (reason, []))[1].append(plan.record)
+        driven = self.snapshot is not None and self.snapshot.driven
+        problems = []
+        for (element_id, _code), (reason, records) in found.items():
+            where = f" in {record_list(records)}" if driven else ""
+            text = reason.message.removesuffix(": it prints past the edge.")
+            problems.append(Problem(f"{text}{where}. It prints past the edge.", element_id))
+        return problems
+
     def blocked(self) -> str | None:
         """Why the job cannot print at all, or None."""
         if not self.choices.records:
@@ -400,6 +430,18 @@ class Job:
                 return "No label prints: the quantity is 0 in every selected record."
             return "No label can print: every record is skipped."
         return None
+
+
+def _text_reason(fit: TextFit) -> Reason:
+    name = element_name(fit.element)
+    if fit.unbreakable:
+        message = f"A word in {name} is wider than its box: it prints past the edge."
+        return Reason("word-too-wide", message, element=fit.element.id)
+    return Reason(
+        "text-overflow",
+        f"{name} does not fit its box: it prints past the edge.",
+        element=fit.element.id,
+    )
 
 
 def _data_reasons(
@@ -421,18 +463,35 @@ def _data_reasons(
 
 
 def plan(
-    document: LabelDocument, values_for: ValuesFor, record_count: int, choices: Choices
+    document: LabelDocument,
+    values_for: ValuesFor,
+    record_count: int,
+    choices: Choices,
+    fonts: FontLibrary | None = None,
+    fits: TextFitCache | None = None,
 ) -> Job:
-    """Make a job. A label with counters and no data source prints `choices.numbers`."""
-    return plan_snapshot(document, Snapshot(document, record_count, values_for), choices)
+    """Make a job. A label with counters and no data source prints `choices.numbers`.
+    `fits` keeps text measurements between jobs, for example the refreshes of a dialog."""
+    snapshot = Snapshot(document, record_count, values_for)
+    return plan_snapshot(document, snapshot, choices, fonts, fits)
 
 
-def plan_snapshot(document: LabelDocument, snapshot: Snapshot, choices: Choices) -> Job:
+def plan_snapshot(
+    document: LabelDocument,
+    snapshot: Snapshot,
+    choices: Choices,
+    fonts: FontLibrary | None = None,
+    fits: TextFitCache | None = None,
+) -> Job:
     """Make a job from one data snapshot. `choices.records` are the selected records, for
-    example from `selection.selected`."""
+    example from `selection.selected`. With `fonts`, text that does not fit its box is a
+    warning of the records that print (#239)."""
     counted = bool(used_counters(document)) and not snapshot.driven
     failures = barcode_failures(document, snapshot.values, choices.records)
-    return Job(document, choices, counted, failures, snapshot)
+    job = Job(document, choices, counted, failures, snapshot, fonts)
+    if fits is not None:
+        job.fits = fits
+    return job
 
 
 def submit(

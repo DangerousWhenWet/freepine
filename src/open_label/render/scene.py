@@ -242,6 +242,20 @@ def _image(element: ImageElement, document: LabelDocument, assets: Mapping[str, 
     return node
 
 
+def text_layout(element: TextElement, spans: Sequence[Span], fonts: FontLibrary) -> TextLayout:
+    """Lay out a text element's spans in its box."""
+    return layout(
+        list(spans),
+        fonts,
+        element.width,
+        element.height,
+        wrap=element.wrap,
+        align=element.align,
+        vertical_align=element.vertical_align,
+        base=_style(element.style, None),
+    )
+
+
 def _node(
     element: ElementBase,
     values: Mapping[str, Value],
@@ -259,16 +273,7 @@ def _node(
     if isinstance(element, BarcodeElement):
         return _barcode(element, values, dpi, fonts)
     if isinstance(element, TextElement):
-        result = layout(
-            text_spans(element, values),
-            fonts,
-            element.width,
-            element.height,
-            wrap=element.wrap,
-            align=element.align,
-            vertical_align=element.vertical_align,
-            base=_style(element.style, None),
-        )
+        result = text_layout(element, text_spans(element, values), fonts)
         node = Node(kind="text", width=element.width, height=element.height, text=result, **common)
         node.missing = missing_in(element, fonts)
         return node

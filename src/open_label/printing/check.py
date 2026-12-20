@@ -22,7 +22,9 @@ from open_label.document.model import (
 from open_label.editing.arrange import Box, box
 from open_label.printing.compose import printable_areas
 from open_label.printing.profiles import Profile
-from open_label.render.scene import Node, Scene, barcode_data
+from open_label.render.scene import Node, Scene, barcode_data, text_layout, text_spans
+from open_label.text.fonts import FontLibrary
+from open_label.text.layout import Span
 
 TOLERANCE = 0.05  # mm: less than this outside the printable area is not reported
 KIND_NAMES = {
@@ -302,6 +304,54 @@ def reprinted_problems(
             )
         problems.append(Problem(text))
     return problems
+
+
+@dataclass
+class TextFit:
+    """A text element whose text does not fit its box in a record. Text is not clipped:
+    it prints past the box (#239)."""
+
+    element: TextElement
+    wide: bool  # a line is wider than the box
+    tall: bool  # the lines are taller than the box
+
+    @property
+    def unbreakable(self) -> bool:
+        """The text wraps, so a line wider than the box is one word that cannot break."""
+        return self.wide and self.element.wrap
+
+
+# (element as JSON, spans): (wide, tall). The JSON makes an edited box a new entry.
+TextFitCache = dict[tuple[str, tuple[Span, ...]], tuple[bool, bool]]
+
+
+def text_fit(
+    document: LabelDocument,
+    values: Mapping[str, Value],
+    fonts: FontLibrary,
+    cache: TextFitCache | None = None,
+) -> list[TextFit]:
+    """The text elements that do not fit their box with these values. Only text is laid
+    out. `cache` keeps results by element and text, for a pass over many records or for
+    the refreshes of a dialog."""
+    found = []
+    for element in document.walk():
+        if not isinstance(element, TextElement):
+            continue
+        spans = tuple(text_spans(element, values))
+        key = (element.model_dump_json(), spans)
+        fit = cache.get(key) if cache is not None else None
+        if fit is None:
+            result = text_layout(element, spans, fonts)
+            fit = (
+                any(line.width > element.width + 1e-6 for line in result.lines),
+                result.height > element.height + 1e-6,
+            )
+            if cache is not None:
+                cache[key] = fit
+        if any(fit):
+            found.append(TextFit(element, *fit))
+    return found
 
 
 @dataclass
