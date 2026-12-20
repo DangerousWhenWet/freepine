@@ -362,3 +362,65 @@ async def test_lookup_on_blur_shows_missing_match_and_recovers(folder, printing)
             assert not printing.jobs
     finally:
         app.set_document(None)
+
+
+@pytest.mark.parametrize("column_key", [True, False])
+def test_per_label_lookup_cannot_determine_filter_or_quantity(folder, column_key):
+    from freepine.document.model import Condition, Expression, PrintSettings
+
+    source = sqlite_lookup()
+    if column_key:
+        source.parameters = []
+        source.query = "SELECT pn, weight FROM weights"
+        source.lookup = Lookup(key_column="pn", key_field="scan")
+    else:
+        source.parameters[0].field = "scan"
+    document, weight = with_query(folder, sqlite_lookup())
+    document.sources[1] = source
+    scan = Variable(id="scan", name="Scan", prompt=Prompt(input="text", per_label=True))
+    derived = Variable(
+        id="amount", name="Amount", expression=Expression(text="Weight", refs={"Weight": weight.id})
+    )
+    document.variables.extend([scan, derived])
+    document.check()
+    assert document.per_label_fields() == {scan.id, weight.id, derived.id}
+    for key in (weight.id, derived.id):
+        for settings in (
+            PrintSettings(quantity_field=key),
+            PrintSettings(filter=[Condition(field=key, op="empty")]),
+        ):
+            document.print = settings
+            with pytest.raises(ValueError, match="each label"):
+                document.check()
+            with pytest.raises(ValidationError, match="each label"):
+                LabelDocument.model_validate(document.model_dump())
+            scan.prompt.per_label = False
+            document.check()
+            scan.prompt.per_label = True
+
+
+async def test_records_omits_per_label_lookup_results(folder, printing):
+    document, weight = with_query(folder, sqlite_lookup())
+    document.variables.append(
+        Variable(id="scan", name="Scan", prompt=Prompt(input="text", per_label=True))
+    )
+    document.sources[1].parameters[0].field = "scan"
+    path = folder / "indirect.fpine"
+    container.save(container.DocumentPackage(document), path)
+    app.set_document(path)
+    app._current_session().allow_query("w", always=False)
+    printing.states = type(printing)(printers=["Office"]).states
+    try:
+        async with user_simulation(root=app.operator_root) as user:
+            await user.open("/")
+            await user.should_see(marker="print-view")
+            (view,) = user.find(marker="print-view").elements
+            view.value = "records"
+            user.find(marker="add-filter").click()
+            for marker in ("filter-0-field", "quantity-field"):
+                (control,) = user.find(marker=marker).elements
+                assert weight.id not in control.options
+                assert "scan" not in control.options
+                assert "part-number" in control.options
+    finally:
+        app.set_document(None)
