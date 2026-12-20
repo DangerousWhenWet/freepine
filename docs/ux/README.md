@@ -9,9 +9,38 @@ Keep the PNG files beside the Compact study.
   It compares three control layouts. The label comes from two screenshots.
   The mockup does not edit documents or submit print jobs.
 
-These studies are proposals. See the [ADRs](../adr/README.md) for accepted decisions.
+The studies include alternatives. See the [ADRs](../adr/README.md) for accepted decisions.
 
-## Compare the layouts
+## Workspace study (#212)
+
+Open [the interactive study](workspace.html) locally. Keep the `workspace`
+folder beside the HTML file. The inspector gallery shows the controls
+from [ADR-0034](../adr/0034-editor-theme.md). The captures were made during
+development. The footer in the comparison images shows the earlier checkout.
+
+Use the same selection and record as you switch layouts. Start at 1366 × 768.
+Repeat at 960 × 680. Compare each layout with the current editor.
+
+1. Find the command to add a QR code. Check which commands look unavailable.
+2. Select the QR code. Check its handles against the tape and rulers.
+3. Switch records. Open Data. Hide and restore the inspector with F4.
+4. Zoom in, fit the label again and find Preview. Check the footer for the version.
+
+| Layout | Canvas at 960 × 680 | Question |
+| --- | --- | --- |
+| A · Command bar | 660 × 571 | Can you find the common tools in one row? |
+| B · Tool rail | 606 × 571 | Does the separate tool column justify losing 54 pixels of width? |
+| C · Menus | 660 × 610 | Is the extra height worth opening a menu to insert an element? |
+
+The maintainer selected [B · Tool rail](../adr/0035-tool-rail.md). Open and reset the study to
+see the target layout. Keep the 54 px rail fixed as the selection changes.
+Keep record navigation below the canvas. Compare the running editor with
+B at both sizes before accepting layout changes.
+
+The study simulates two records. Inspector images are static. Preview
+and Print do not produce output.
+
+## Compare the original inspector layouts
 
 Start with A at 1366 × 768. Repeat with B and C. Check each at 960 × 680.
 
@@ -39,7 +68,7 @@ in a planning issue. Link the implementation issues from it.
 | #199 Show text overflow | Explain when a run exceeds its box. Distinguish this from the printable area. Keep the indicator off printed output. |
 | #200 Identify provisional data beside the record selector | Open the example without its CSV. Restore the file and refresh. Check that the warning clears. |
 
-Use Compact B for the text inspector prototype (#201). Put content and typography before position and size.
+The text inspector uses Compact B (#201). Put content and typography before position and size.
 Compare the same document at both sizes. Check keyboard order and mixed
 literal and variable runs. Keep direct editing of mixed runs separate from
 initial focus on a new literal. See [ADR-0004](../adr/0004-direct-editing-and-persistent-properties-panel.md).

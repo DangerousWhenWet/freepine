@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenLabel · Workspace study</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#172c44;--muted:#48617c;--line:#c6d2df;--navy:#223953;--blue:#185ea6;--wash:#e2edfb;--gold:#ffc36d}
+body{color:var(--ink);background:#f3f6fa;font:15px/1.5 system-ui,sans-serif;max-width:1550px;margin:auto;padding:0 3vw 48px}
+button,a{font:inherit;color:inherit}
+button{cursor:pointer;border:none;background:transparent;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;border-radius:4px;height:30px;padding:0 8px}
+button:hover{background:var(--wash)}
+button:focus-visible,a:focus-visible{outline:3px solid #ee9e34;outline-offset:1px;z-index:1}
+button:disabled{opacity:.45;cursor:default;background:none}
+[hidden]{display:none!important}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(26px,3vw,42px);letter-spacing:-.04em;line-height:1.15;margin:20px 0 6px}
+.intro,p{max-width:88ch}
+small{font:600 12px ui-monospace,monospace;letter-spacing:.09em;color:var(--muted)}
+header,nav,.row,.tools,.tabs,.foot,.modes,.choices{display:flex;align-items:center;gap:10px}
+header{height:58px;border-bottom:1px solid var(--line)}
+header a{font-size:14px}
+.fill{flex:1}
+nav{flex-wrap:wrap;margin:18px 0 12px;gap:8px}
+.modes,.choices{background:white;border:1px solid var(--line);gap:3px;padding:3px;border-radius:7px;flex-wrap:wrap}
+nav button{font-size:14px;font-weight:550;padding:0 12px}
+nav [aria-pressed=true]{color:white;background:var(--navy)}
+#frame{overflow:hidden;margin:auto;outline:1px solid #acbbcd;box-shadow:0 10px 24px #17365618;background:white}
+#app{transform-origin:left top;display:flex;flex-direction:column;background:white;color:var(--ink);font:13px/1.25 system-ui,sans-serif;position:relative}
+svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.top,.tools,.foot{flex:none;white-space:nowrap;padding:0 12px}
+.top{background:var(--navy);color:white;height:42px;gap:6px}
+.top button:hover,.top button[aria-pressed=true]{background:#405d7f}
+.top .print{background:#fff;color:var(--navy);font-weight:650;padding:0 13px}
+.top .print:hover{background:#cfe4fc}
+.brand{display:flex;align-items:center;gap:7px;font-size:15px;letter-spacing:-.3px;margin-right:6px}
+.brand svg{color:#bcdafe;width:21px;height:21px}
+.sep{height:20px;border-left:1px solid var(--line);margin:0 4px}
+.top .sep{border-color:#58728f}
+.title{overflow:hidden;text-overflow:ellipsis;min-width:64px;font-weight:550;margin-inline:6px}
+.small .tools button{padding-inline:6px}
+.tools{height:39px;gap:3px;border-bottom:1px solid var(--line);font-weight:500}
+#app button[aria-pressed=true]:not(.top button){background:var(--wash);color:#114a88}
+#app .tabs button[aria-pressed=true]{border-bottom:3px solid #255c98;background:white;border-radius:0;font-weight:650}
+#area{display:flex;flex:1;min-height:0}
+#board{flex:1;display:flex;min-width:0;flex-direction:column}
+.surface{position:relative;overflow:hidden;flex:1;background:#e8edf3;cursor:default}
+.surface.grid{background-image:radial-gradient(#c6d1df .9px,transparent 1px);background-size:16px 16px}
+.paper{position:absolute;background:white;box-shadow:0 1px 2px #263f5a30,0 7px 16px #263f5a19;outline:1px solid #aabacc}
+.paper img{display:block;width:100%;height:100%;user-select:none}
+.paper button{position:absolute;padding:0;border-radius:0}
+.paper button:hover{outline:1px dashed var(--blue);background:#3578bb0b}
+.paper .selected{outline:1.5px solid #2578cf}
+.paper .selected i{position:absolute;width:8px;height:8px;background:white;border:1.5px solid #2578cf;transform:translate(-50%,-50%)}
+.paper .selected i:last-child{border-radius:50%;top:-24px;left:50%}
+.paper .selected:before{content:"";position:absolute;top:-21px;left:50%;border-left:1px solid #2578cf;height:20px}
+.ruler{position:absolute;top:0;left:0;pointer-events:none}
+.foot{height:28px;background:#f8fafc;border-top:1px solid var(--line);font-size:12px;gap:12px;color:#344e69}
+.foot button{height:24px;padding:0 4px}
+.foot .sep{height:15px}
+.rail{display:flex;flex-direction:column;align-items:center;gap:6px;width:54px;background:#f9fbfd;border-right:1px solid var(--line);padding-top:7px}
+.rail button{padding-inline:0;width:46px;height:50px;font-size:11px;flex-direction:column}
+.rail svg{width:20px;height:20px}
+.rail .sep{height:1px;border:0;border-bottom:1px solid var(--line);width:32px}
+#panel{width:300px;flex:none;border-left:1px solid var(--line);display:flex;flex-direction:column}
+.tabs{display:flex;gap:0;border-bottom:1px solid var(--line);padding:0 6px}
+.tabs button{flex:1;height:38px}
+.tabs button:last-child{flex:none}
+#properties{overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;flex:1}
+#properties img{display:block;width:100%}
+.records,.zoom{display:inline-flex;align-items:center;gap:2px;font-variant-numeric:tabular-nums}
+.records button,.zoom button{padding:0 5px}
+.menu{padding:6px;min-width:192px;border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 24px #1f3c5a30;position:absolute;background:white;z-index:3}
+.menu button{width:100%;justify-content:flex-start;gap:9px}
+.menu kbd{margin-left:auto;font-size:12px;color:var(--muted)}
+.preview{background:#18345069;position:absolute;inset:0;display:grid;place-items:center;z-index:5}
+.sheet{padding:20px;border-radius:8px;width:560px;background:white;box-shadow:0 12px 48px #172c4450}
+.sheet img{width:100%;display:block;margin:18px 0;outline:10px solid #edf1f6}
+.sheet h3{font-size:18px}
+.sheet p{margin:12px 0}
+.cta{background:var(--blue);color:white}
+.cta:hover{background:var(--navy)}
+#message{position:absolute;bottom:40px;left:18px;padding:9px 15px;border-radius:5px;background:var(--navy);color:white;box-shadow:0 5px 16px #17365625;max-width:520px}
+#readout{margin:17px 0;display:flex;align-items:start;gap:16px;flex-wrap:wrap}
+#note{flex:1;min-width:min(420px,100%)}
+#areaStat{font:600 13px ui-monospace,monospace;padding:5px 9px;background:#dce7f4;border-radius:4px}
+.study{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:14px;margin-top:18px}
+article{padding:18px;background:#fff;border:1px solid #d6e0eb;border-radius:8px}
+article h3{font-size:16px;margin:5px 0}
+article p{color:#425973;font-size:14px}
+article button{margin-top:12px;background:#e4eef9;color:#194d85;font-size:13px;font-weight:600}
+details{border-top:1px solid #c8d5e3;padding:16px 0;margin-top:18px}
+summary{font-weight:600;cursor:pointer}
+details p{margin:12px 0}
+#gallery{display:flex;gap:12px;overflow:auto;padding:10px 0}
+figure{background:white;margin:0;border:1px solid var(--line);flex:none;width:300px;align-self:start}
+figcaption{padding:8px 12px;font-weight:600;background:#dce7f4}
+figure img{width:100%;display:block}
+@media(max-width:860px){header small,nav .fill{display:none}nav button{font-size:12px;padding:0 6px}}
+</style>
+<header><strong>OpenLabel</strong><small>DESIGN STUDY / 03</small><span class="fill"></span><a href="compact.html">Compact B study</a><a href="#evidence">Inspector gallery</a></header>
+<h1>Where should the tools live?</h1>
+<p class="intro">Compare three ways to organize the same editor. Select the part number or QR code, change records, then try the same task in a narrower window. Your selection follows you between layouts.</p>
+<nav aria-label="Study controls">
+<div class="modes">
+<button data-mode="0">A · Command bar</button><button data-mode="1">B · Tool rail</button><button data-mode="2">C · Menus</button>
+</div>
+<span class="fill"></span>
+<div class="choices"><button data-width="1366">1366 × 768</button><button data-width="960">960 × 680</button></div>
+<button id="reset">Reset</button>
+</nav>
+<div id="frame"><div id="app"></div></div>
+<div id="readout"><p id="note"></p><span id="areaStat"></span></div>
+<div class="study">
+<article><small>01 / FIND</small><h3>Go to the second part</h3><p>Find the record arrows. Check whether the part number, description and QR code change together. Which position is easiest to find?</p><button data-task="record">Switch record</button></article>
+<article><small>02 / INSPECT</small><h3>Switch between design and data</h3><p>Pick the QR code, inspect its source and return to Properties. Hide and reopen the inspector with F4. Check whether your eyes have to search for it.</p><button data-task="qr">Select QR code</button></article>
+<article><small>03 / OUTPUT</small><h3>Find the right output</h3><p>Try Preview / PDF and Print. Are both easy to reach at 960 pixels? The study uses simulated dialogs. It never prints or writes files.</p><button data-task="narrow">Try the narrow layout</button></article>
+</div>
+<details><summary>Compare the current editor at this window size</summary>
+<p>Reference capture with the same sample and Phase 1 text inspector. Change the window size above to switch the capture.</p>
+<img id="current" style="max-width:100%;display:block;margin:auto" alt="Current editor with the two-row toolbar and selected part number">
+</details>
+<details id="evidence"><summary>Phase 1 · Inspect the real panels</summary><p>These captures come from the running editor at 1366 × 768. Scroll sideways to compare. The study above uses the same panel contents. Its header, tools, tabs, rulers and status bar are proposals.</p><div id="gallery"></div></details>
+<details><summary>What the study measures</summary><p>The stage measurement includes the rulers. It is calculated from the proposed layout before scaling to your browser. Fit zoom uses the width of a 50 mm label at 96 CSS pixels per inch. At zooms above Fit, scroll over the label to pan. The study shows the first two records of the four-record example.</p><p>Selection, records, zoom, snapping state, grid, tabs, menus and inspector visibility are interactive. The panel fields are screenshots. Commands that would modify the document show a hint. The study has no printer, filesystem or database connection.</p><p>Compare control location, available space and how often commands need an extra click. The layouts keep the same Compact B colors. White on the navy header has a contrast ratio above 11:1.</p></details><script>
+'use strict';
+const $ = id => document.getElementById(id);
+const app = $('app');
+const paths = {
+  label:'M3 4h11l7 8-7 8H3z M14 12h.1',
+  open:'M2 19V5h7l2 3h10v3M2 19l4-8h16l-4 8z',
+  new:'M4 21V3h10l5 5v13zM14 3v6h5M8 14h7m-3.5-3.5v7',
+  save:'M3 3h14l4 4v14H3zM7 3v6h9V3M7 21v-8h10v8',
+  prev:'M14 6l-6 6 6 6', next:'M10 6l6 6-6 6',down:'M6 9l6 6 6-6',
+  close:'M5 5l14 14M5 19L19 5', more:'M5 12h.3M12 12h.3M19 12h.3',
+  undo:'M9 5L3 11l6 6M3 11h10q8 0 8 8', redo:'M15 5l6 6-6 6m6-6H11q-8 0-8 8',
+  text:'M4 7V4h16v3M12 4v16M8 20h8',
+  qr:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h4v4M14 18v3h2M21 14v.2',
+  shape:'M4 13h8v8H4z M10 3l-5 7h10z M15 17a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0',
+  image:'M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5M15 8h.5',
+  copy:'M8 8h13v13H8z M4 16H3V3h13v1',
+  layers:'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
+  print:'M6 8V3h12v5M6 17H2V8h20v9h-4M6 13h12v8H6zM17 11h1',
+  eye:'M2 12Q12-3 22 12Q12 27 2 12zM9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+  panel:'M3 4h18v16H3zM14 4v16M17 8h1m-1 4h1',
+  snap:'M4 3v11a8 8 0 0 0 16 0V3h-5v11a3 3 0 0 1-6 0V3zM4 8h5m6 0h5',
+  grid:'M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18',
+  fit:'M3 9V4h5M16 4h5v5M3 15v5h5m8 0h5v-5M8 9h8v6H8z',
+  minus:'M5 12h14',plus:'M5 12h14M12 5v14',
+  select:'M5 3l15 10-7 1 4 6-3 2-4-7-5 5z',
+  trash:'M3 6h18m-15 0 1 15h10l1-15M9 6V3h6v3M10 10v7m4-7v7',
+  ruler:'M2 7h20v10H2zM6 7v4m4-4v6m4-6v4m4-4v6',
+  data:'M3 4h18v16H3zM3 9h18M3 14h18M10 4v16',
+};
+function svg(key) {
+  return key ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[key]+'"/></svg>' : '';
+}
+const sep='<span class="sep"></span>', fill='<span class="fill"></span>';
+const notes=[
+  '<b>A · Command bar.</b> Keep routine actions visible in two compact rows. Records stay beside the document. At 960 px, less frequent commands move into More. This is the smallest departure from Compact B.',
+  '<b>B · Tool rail (selected).</b> Creation tools keep a fixed position down the left. The top row changes with the selection. Records sit below the canvas. The rail takes 54 px from the width available for tape.',
+  '<b>C · Menus.</b> File and Edit collect document commands. The main row keeps Insert, preview and print visible. One fewer row gives tall labels more room. It costs an extra click to add text.'
+];
+const names={media:'Label',text:'Text',qr:'QR Code',data:'Data',sheet:'Sheet',shape:'Rectangle',line:'Line',image:'Image',group:'Group'};
+let mode=1,width=1366,record=0,selection='text',panel=true,data=false,zoom=1,grid=false,snap=true;
+let timer, opener, pan=0;
+const narrow=()=>width===960;
+const button=(action,label,key='',active=null,short=false)=>'<button data-action="'+action+'" title="'+label+'" aria-label="'+label+'"'+
+  (active===null?'':' aria-pressed="'+active+'"')+'>'+svg(key)+(short?'':label)+'</button>';
+const ico=(a,t,k=a,active=null)=>button(a,t,k,active,true);
+const menuButton=(a,t)=>button(a,t+' ▾');
+
+function records(){
+  return '<span class="records">'+ico('previous','Previous sample','prev')+'<span>Record '+(record+1)+' / 4</span>'+ico('next','Next sample')+'</span>';
+}
+function zoomBar(){
+  return '<span class="zoom">'+ico('out','Zoom out','minus')+'<span id="zoomValue"></span>'+ico('in','Zoom in','plus')+ico('fit','Fit label')+'</span>';
+}
+function topBar(){
+  const files=button('new','New','new',null,narrow())+button('open','Open','open',null,narrow())+
+    button('save','Save','save',null,narrow());
+  const undo=ico('undo','Undo')+'<button disabled title="Redo" aria-label="Redo">'+svg('redo')+'</button>';
+  const name='<span class="title">part-label.olabel</span>';
+  const output=button('preview','Preview / PDF','eye')+'<button class="print" data-action="print">'+svg('print')+'Print…</button>';
+  let content;
+  if(mode===0) content=files+sep+undo+fill+name+fill+records()+sep+output;
+  if(mode===1) content=menuButton('file','File')+ico('save','Save')+sep+undo+fill+name+fill+output;
+  if(mode===2) content=['File','Edit','Insert','Arrange','View'].map(v=>menuButton(v.toLowerCase(),v)).join('')+
+    fill+name+fill+ico('toggle','Inspector (F4)','panel',panel)+output;
+  return '<div class="row top"><b class="brand">'+svg('label')+'OpenLabel</b>'+sep+content+'</div>';
+}
+function tools(){
+  const checks=button('snap','Snap','snap',snap,narrow())+ico('grid','Grid','grid',grid);
+  const inspector=button('toggle','Inspector','panel',panel,narrow());
+  if(mode===0)return '<div class="tools">'+button('text','Text','text')+button('qr','Barcode','qr')+
+    button('image','Image','image')+button('shape','Shape','shape')+sep+
+    (!narrow()?ico('copy','Duplicate')+ico('trash','Delete')+button('arrange','Arrange ▾','layers'):'')+
+    ico('edit','More','more')+fill+checks+sep+zoomBar()+sep+inspector+'</div>';
+  if(mode===1){
+    const context={text:'Noto Sans　⌄　 9 pt　　<b>B</b>　 <i>I</i>　　Left　⌄',qr:'QR Code　⌄　 Module 0.300 mm　　M · 15%',media:'Tape　⌄　 50 × 12 mm'}[selection];
+    return '<div class="tools"><b>'+names[selection]+'</b>'+sep+
+      '<button data-action="context">'+context+'</button>'+fill+checks+sep+inspector+'</div>';
+  }
+  return '';
+}
+function rail(){
+  if(mode!==1) return '';
+  return '<div class="rail">'+button('media','Select','select',selection==='media')+sep+
+    button('text','Text','text',selection==='text')+button('qr','Code','qr',selection==='qr')+
+    button('image','Image','image')+button('shape','Shape','shape')+sep+
+    button('arrange','Arrange','layers')+button('data','Data','data',data&&panel)+'</div>';
+}
+function footer(){
+  const media='<span class="row">'+svg('ruler')+'Tape　50 × 12 mm</span>';
+  const state=selection==='media'?'Label':selection==='text'?'Text　38 × 5 mm':'QR Code　8.7 mm';
+  return '<div class="foot">'+media+sep+state+fill+
+    (mode===2?ico('snap','Snap','snap',snap)+ico('grid','Grid','grid',grid)+sep:'')+
+    (mode===0?button('data','parts.csv · 4 records','data'):records()+sep+zoomBar())+
+    sep+'<span>0.0.1rc1 · study</span></div>';
+}
+function inspector(){
+  if(!panel)return '';
+  const img=data?'data':selection;
+  return '<aside id="panel"><div class="tabs">'+button('properties','Properties','',!data)+
+    button('data','Data','',data)+ico('toggle','Hide inspector','close')+
+    '</div><div id="properties"><img src="workspace/'+img+'.png" alt="'+names[img]+' inspector capture"></div></aside>';
+}function fit(){
+  const scale=Math.min(1,document.querySelector('nav').clientWidth/width);
+  app.style.transform='scale('+scale+')';
+  $('frame').style.width=width*scale+'px';
+  $('frame').style.height=app.offsetHeight*scale+'px';
+}
+function rulers(w,h,x,y,unit){
+  const c=$('rule'),ctx=c.getContext('2d');
+  c.width=w*2;c.height=h*2;c.style.width=w+'px';c.style.height=h+'px';
+  ctx.scale(2,2);
+  ctx.fillStyle='#f9fbfd';ctx.fillRect(0,0,w,21);ctx.fillRect(0,0,21,h);
+  ctx.fillStyle='#a4b5c6';ctx.fillRect(0,20,w,1);ctx.fillRect(20,0,1,h);
+  ctx.font='10px system-ui';ctx.textAlign='center';
+  for(const vertical of [false,true]){
+    const offset=vertical?y:x, end=vertical?h:w;
+    for(let i=Math.ceil((21-offset)/unit);offset+i*unit<end;i++){
+      const p=Math.round(offset+i*unit),size=i%5===0?8:4;
+      ctx.fillStyle='#8a9db0';
+      if(vertical)ctx.fillRect(20-size,p,size,1);
+      else ctx.fillRect(p,20-size,1,size);
+      if(i%5===0){
+        ctx.fillStyle='#475d77';ctx.save();
+        if(vertical){ctx.translate(10,p);ctx.rotate(-Math.PI/2);ctx.fillText(i,0,0)}
+        else ctx.fillText(i,p,11);
+        ctx.restore();
+      }
+    }
+  }
+  ctx.fillStyle='#475d77';ctx.fillText('mm',10,13);
+}
+function design(){
+  const area=$('surface'),w=area.clientWidth,h=area.clientHeight;
+  const unit=Math.min((w-69)/50,(h-69)/12)*zoom;
+  const limit=Math.max(0,(50*unit-w+69)/2);
+  pan=Math.max(-limit,Math.min(limit,pan));
+  const x=(w+21-50*unit)/2+pan,y=(h+21-12*unit)/2;
+  const paper=$('paper');
+  Object.assign(paper.style,{left:x+'px',top:y+'px',width:50*unit+'px',height:12*unit+'px'});
+  const handles=[[0,0],[50,0],[100,0],[0,50],[100,50],[0,100],[50,100],[100,100],[]]
+    .map(([a,b])=>'<i '+(a===undefined?'':'style="left:'+a+'%;top:'+b+'%"')+'></i>').join('');
+  const hit=(type,left,top,width,height)=>'<button aria-label="Select '+names[type]+'" class="'+
+    (type===selection?'selected':'')+'" data-action="'+type+'" style="left:'+left*2+'%;top:'+top/12*100+
+    '%;width:'+width*2+'%;height:'+height/12*100+'%">'+(type===selection?handles:'')+'</button>';
+  paper.innerHTML='<img draggable="false" src="workspace/part'+record+'.png" alt="Part PN-000'+(record+1)+
+    '">'+hit('text',2,1,38,5)+hit('qr',40.8,1.65,8.7,8.7);
+  rulers(w,h,x,y,unit);
+  $('zoomValue').textContent=Math.round(unit*25.4/96*100)+'%';
+  $('areaStat').textContent='Stage '+w+' × '+h+' px　·　'+Math.round(100*w*h/(width*app.offsetHeight))+'% of window';
+}
+function draw(focus){
+  app.classList.toggle('small',narrow());app.style.width=width+'px';app.style.height=(narrow()?680:768)+'px';
+  app.innerHTML=topBar()+'<div id="area">'+rail()+'<div id="board">'+tools()+
+    '<div id="surface" class="surface '+(grid?'grid':'')+'"><div class="paper" id="paper"></div><canvas class="ruler" id="rule"></canvas></div></div>'+
+    inspector()+'</div>'+footer()+'<div id="message" role="status" hidden></div>';
+  document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.mode)===mode));
+  document.querySelectorAll('[data-width]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.width)===width));
+  $('note').innerHTML=notes[mode];
+  $('current').src='workspace/current'+width+'.png';
+  design();fit();
+  if(focus)app.querySelector('[data-action="'+focus+'"]')?.focus({preventScroll:true});
+}
+const lists={
+  file:[['new','New','Ctrl N'],['open','Open','Ctrl O'],['save','Save','Ctrl S'],['preview','Preview / PDF',''],['print','Print…','Ctrl P']],
+  insert:[['text','Text',''],['qr','Barcode',''],['image','Image',''],['shape','Shape','']],
+  edit:[['undo','Undo','Ctrl Z'],['redo','Redo','Ctrl Y'],['copy','Duplicate','Ctrl D'],['trash','Delete','Del'],['arrange','Arrange','']],
+  arrange:[['front','Bring to front',''],['back','Send to back',''],['center','Center on label','']],
+  view:[['toggle','Inspector','F4'],['grid','Grid',''],['snap','Snap',''],['fit','Fit label','Ctrl 0'],['data','Data','']]
+};
+function dismiss(){
+  const overlay=$('menu')||$('preview');
+  if(overlay){overlay.remove();opener?.focus({preventScroll:true});return true}
+  return false;
+}
+function showMenu(name,button){
+  const box=document.createElement('div');
+  box.className='menu';box.id='menu';
+  box.innerHTML=lists[name].map(([a,t,k])=>'<button data-action="'+a+'">'+svg(paths[a]?a:'')+t+'<kbd>'+k+'</kbd></button>').join('');
+  const anchor=button.getBoundingClientRect(),outer=app.getBoundingClientRect(),s=outer.width/width;
+  app.append(box);
+  box.style.left=Math.min(width-box.offsetWidth-8,(anchor.left-outer.left)/s)+'px';
+  box.style.top=Math.min(app.offsetHeight-box.offsetHeight-8,(anchor.bottom-outer.top)/s+4)+'px';
+  opener=button;box.querySelector('button').focus({preventScroll:true});
+}
+function preview(name,button){
+  const div=document.createElement('div');
+  div.id='preview';div.className='preview';div.setAttribute('role','dialog');
+  div.setAttribute('aria-modal','true');
+  const title=name==='print'?'Print':'Preview / PDF';
+  div.setAttribute('aria-label',title);
+  div.innerHTML='<div class="sheet"><div class="row"><h3>'+title+'</h3>'+fill+ico('close','Close')+
+    '</div><p>Record '+(record+1)+' of 4　 ·　 50 × 12 mm tape</p><img src="workspace/part'+record+'.png" alt="Sample label">'+
+    '<div class="row"><span>Study only. No output will be sent.</span>'+fill+
+    '<button class="cta" data-action="close">Back to editor</button></div></div>';
+  app.append(div);opener=button;div.querySelector('button').focus({preventScroll:true});
+}
+function hint(t){
+  clearTimeout(timer);$('message').textContent=t;$('message').hidden=false;
+  timer=setTimeout(()=>$('message').hidden=true,3200);
+}
+function act(a,b){
+  const anchor=b?.closest('#menu')?opener:b;
+  const inside=b?.closest('#menu');
+  dismiss();
+  if(a==='close')return;
+  if(lists[a])return showMenu(a,anchor);
+  if(a==='preview'||a==='print')return preview(a,anchor);
+  if(a==='toggle')panel=!panel;
+  else if(a==='properties'||a==='data'){data=a==='data';panel=true}
+  else if(a==='text'||a==='qr'||a==='media'){selection=a;data=false}
+  else if(a==='previous'||a==='next')record=1-record;
+  else if(a==='grid')grid=!grid;
+  else if(a==='snap')snap=!snap;
+  else if(a==='fit')zoom=1;
+  else if(a==='in')zoom=Math.min(1.75,zoom+.15);
+  else if(a==='out')zoom=Math.max(.4,zoom-.15);
+  else return hint('Study only · '+(b.innerText||b.title)+' would change the document in the editor.');
+  draw(inside?anchor?.dataset.action:a);
+}
+document.addEventListener('click',event=>{
+  const b=event.target.closest('button');
+  if(!b){
+    if(event.target.closest('.sheet'))return;
+    if(dismiss())return;
+    if(event.target.closest('#surface'))act('media');
+    return;
+  }
+  if(b.dataset.action)return act(b.dataset.action,b);
+  if(b.dataset.mode!==undefined)mode=Number(b.dataset.mode);
+  if(b.dataset.width)width=Number(b.dataset.width);
+  if(b.dataset.task==='narrow')width=960;
+  if(b.dataset.task==='record')record=1-record;
+  if(b.dataset.task==='qr'){selection='qr';data=false;panel=true}
+  if(b.id==='reset'){mode=1;width=1366;record=0;selection='text';data=false;panel=true;zoom=1;grid=false;snap=true}
+  draw();
+  if(b.dataset.task)$('frame').scrollIntoView({block:'center'});
+});
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){if(!dismiss())act('media');return}
+  if($('preview')){
+    if(event.key==='Tab'){event.preventDefault();const items=$('preview').querySelectorAll('button');items[Number(document.activeElement===items[0])].focus()}
+    return;
+  }
+  if(event.key==='F4'&&!event.altKey&&!event.repeat){event.preventDefault();act('toggle')}
+});
+$('gallery').innerHTML=Object.entries(names).map(([k,n])=>'<figure><figcaption>'+n+'</figcaption><img loading="lazy" src="workspace/'+k+'.png" alt="'+n+' inspector"></figure>').join('');
+document.querySelector('a[href="#evidence"]').onclick=()=>{$('evidence').open=true};
+app.addEventListener('wheel',event=>{
+  if(zoom<=1||!event.target.closest('#surface'))return;
+  event.preventDefault();
+  pan-=event.deltaX||event.deltaY;
+  design();
+},{passive:false});
+window.addEventListener('resize',fit);
+draw();
+</script>
+</html>

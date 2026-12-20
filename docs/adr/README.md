@@ -45,3 +45,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0032](0032-windows-build-runner.md) | A Windows VM builds, tests and signs the Windows packages | Accepted |
 | [0033](0033-release-signing-keys.md) | Release signing keys: two minisign keys, stored offline | Accepted |
 | [0034](0034-editor-theme.md) | Shared inspector theme | Accepted |
+| [0035](0035-tool-rail.md) | Tool rail workspace | Accepted |
