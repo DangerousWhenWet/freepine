@@ -174,9 +174,9 @@ async def ask_to_save(name: str) -> Literal["save", "discard", "cancel"]:
                 "flat color=negative"
             ).mark("unsaved-discard")
             ui.space()
-            ui.button("Cancel", on_click=lambda: dialog.submit("cancel")).props("flat").mark(
-                "unsaved-cancel"
-            )
+            ui.button("Cancel", on_click=lambda: dialog.submit("cancel")).props(
+                "flat autofocus"
+            ).mark("unsaved-cancel")
             ui.button("Save", on_click=lambda: dialog.submit("save")).mark("unsaved-save")
     answer = await dialog
     dialog.delete()

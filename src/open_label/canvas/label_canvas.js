@@ -105,14 +105,13 @@ const ANCHORS = ["top-left", "top-center", "top-right", "middle-right", "middle-
   "bottom-left", "bottom-center", "bottom-right"];
 
 export default {
-  template: '<div style="width: 100%; height: 100%; overflow: hidden"></div>',
+  template: '<div tabindex="-1" style="width: 100%; height: 100%; overflow: hidden"></div>',
   props: { scene: Object, outlines: Object },
   mounted() {
     this.paths = new Map();
     this.nodes = {};
     this.selected = []; // element IDs
     this.scopeId = null; // ID of the entered group, or null for the top level
-    this.zoomMode = "fit"; // "fit", or "fixed" after a zoom or pan
     this.snapOn = true;
     const style = getComputedStyle(this.$el);
     const color = role => style.getPropertyValue("--ol-" + role).trim();
@@ -387,27 +386,27 @@ export default {
       }
       this.fit();
     },
-    fit() {
+    fit(force = false) {
       const w = this.$el.clientWidth, h = this.$el.clientHeight;
       if (!w || !h) return;
       this.stage.size({ width: w, height: h });
       const s = this.scene;
-      if (s && this.root && (this.zoomMode === "fit" || !this.view)) {
+      if (s && this.root && (force || !this.view || this.view.mode === "fit")) {
         const zoom = Math.max(0.1, Math.min((w - RULER - 2 * PAD) / s.w, (h - RULER - 2 * PAD) / s.h));
-        this.setView(zoom, RULER + (w - RULER - s.w * zoom) / 2, RULER + (h - RULER - s.h * zoom) / 2);
+        this.setView(zoom, RULER + (w - RULER - s.w * zoom) / 2, RULER + (h - RULER - s.h * zoom) / 2, "fit");
         return;
       }
       this.redrawView();
     },
-    setView(zoom, x, y) {
-      const changed = !this.view || Math.abs(this.view.zoom - zoom) > 1e-9;
-      this.view = { zoom, x, y };
+    setView(zoom, x, y, mode = "fixed") {
+      const changed = !this.view || this.view.mode !== mode || Math.abs(this.view.zoom - zoom) > 1e-9;
+      this.view = { zoom, x, y, mode };
       if (this.root) {
         this.root.scale({ x: zoom, y: zoom });
         this.root.position({ x, y });
       }
       this.redrawView();
-      if (changed) this.$emit("zoom", { percent: this.zoomPercent(), fit: this.zoomMode === "fit" });
+      if (changed) this.$emit("zoom", { percent: this.zoomPercent(), fit: mode === "fit" });
     },
     redrawView() {
       this.drawGuides();
@@ -430,7 +429,6 @@ export default {
         (ZOOM_STEPS[ZOOM_STEPS.length - 1] / 100) * PX_PER_MM);
       const p = point || { x: (RULER + this.stage.width()) / 2, y: (RULER + this.stage.height()) / 2 };
       const mx = (p.x - this.view.x) / this.view.zoom, my = (p.y - this.view.y) / this.view.zoom;
-      this.zoomMode = "fixed";
       this.setView(zoom, p.x - mx * zoom, p.y - my * zoom);
     },
     setZoomPercent(percent) {
@@ -444,13 +442,10 @@ export default {
       if (next) this.setZoomPercent(next);
     },
     fitView() {
-      this.zoomMode = "fit";
-      this.fit();
-      this.$emit("zoom", { percent: this.zoomPercent(), fit: true });
+      this.fit(true);
     },
     panBy(dx, dy) {
       if (!this.view) return;
-      this.zoomMode = "fixed";
       this.setView(this.view.zoom, this.view.x + dx, this.view.y + dy);
     },
     onWheel(ev) {
@@ -767,6 +762,8 @@ export default {
       if (emit && changed) this.$emit("select", { ids, scope: this.scopeId });
     },
     onDown(ev) {
+      // A pointer selection returns keyboard control to the canvas.
+      if (ev.evt.button === 0) this.$el.focus({ preventScroll: true });
       if (ev.evt.button === 1) {
         ev.evt.preventDefault();
         this.startPan(ev.evt);
@@ -951,6 +948,9 @@ export default {
       const ctrl = ev.ctrlKey || ev.metaKey;
       const key = KEY_CODES[ev.code] || ev.key.toLowerCase();
       const inField = this.editing(ev.target);
+      // Let controls handle navigation and activation. Keep global shortcuts.
+      if (!ctrl && ev.target?.closest?.("button, a, [tabindex]") && !this.$el.contains(ev.target)
+          && (key.startsWith("arrow") || ["enter", "delete", "backspace"].includes(key))) return;
       const found = SHORTCUTS.find(([c, sh, k]) => c === ctrl && sh === ev.shiftKey && k === key);
       if (key === "f4" && (ev.altKey || ev.repeat)) return;
       if (found && (!inField || ANYWHERE.has(found[3]))) {
@@ -1036,7 +1036,7 @@ export default {
       return { x: n.x(), y: n.y(), rotation: n.rotation(), width: n.width(), height: n.height() };
     },
     viewState() {
-      return { ...this.view, percent: this.zoomPercent(), mode: this.zoomMode, ruler: RULER };
+      return { ...this.view, percent: this.zoomPercent(), ruler: RULER };
     },
     async pointerDrag(from, to, steps = 8, shiftKey = false, altKey = false) {
       const el = this.stage.content.querySelector("canvas");

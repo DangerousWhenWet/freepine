@@ -175,17 +175,27 @@ class DataPanel(BoundFields):
                 with ui.row().classes("w-full items-center no-wrap gap-1"):
                     ui.label(name).classes("text-sm font-medium flex-1 min-w-0 truncate")
                     if self._is_sql(source_id):
-                        ui.button(icon="edit", on_click=lambda i=source_id: self.edit_sql(i)).props(
-                            "flat dense round size=sm"
-                        ).tooltip("Change the query").mark(f"source-{index}-edit")
-                    ui.button(
-                        icon="refresh", on_click=lambda i=source_id: self.read_again(i)
-                    ).props("flat dense round size=sm").tooltip("Read the file again").mark(
-                        f"source-{index}-refresh"
+                        edit = (
+                            ui.button(icon="edit", on_click=lambda i=source_id: self.edit_sql(i))
+                            .props("flat dense round size=sm")
+                            .tooltip("Change the query")
+                            .mark(f"source-{index}-edit")
+                        )
+                        edit.props["aria-label"] = f"Edit query for {name}"
+                    refresh = (
+                        ui.button(icon="refresh", on_click=lambda i=source_id: self.read_again(i))
+                        .props("flat dense round size=sm")
+                        .tooltip("Read the file again")
+                        .mark(f"source-{index}-refresh")
                     )
-                    ui.button(icon="delete", on_click=lambda i=source_id: self.remove(i)).props(
-                        "flat dense round size=sm"
-                    ).tooltip("Remove the source").mark(f"source-{index}-remove")
+                    refresh.props["aria-label"] = f"Refresh source {name}"
+                    remove = (
+                        ui.button(icon="delete", on_click=lambda i=source_id: self.remove(i))
+                        .props("flat dense round size=sm")
+                        .tooltip("Remove the source")
+                        .mark(f"source-{index}-remove")
+                    )
+                    remove.props["aria-label"] = f"Remove source {name}"
                 ui.label(path).classes("text-xs text-grey-7 break-all")
                 if problem:
                     ui.label(problem).classes("text-xs text-red-9").mark(f"source-{index}-problem")
@@ -248,6 +258,11 @@ class DataPanel(BoundFields):
                         .props("flat dense round size=sm")
                         .mark(f"field-{index}-remove")
                     )
+
+                    def name_remove(button=remove, field_id=variable.id):
+                        button.props["aria-label"] = f"Remove field {self._variable(field_id).name}"
+
+                    self._watchers.append(name_remove)
                     if uses:
                         remove.disable()
                         remove.tooltip("Remove it from the label first")
@@ -461,9 +476,9 @@ class DataPanel(BoundFields):
                         "color=negative"
                     ).mark("remove-source-confirm")
                     ui.space()
-                    ui.button("Cancel", on_click=lambda: dialog.submit(False)).props("flat").mark(
-                        "remove-source-cancel"
-                    )
+                    ui.button("Cancel", on_click=lambda: dialog.submit(False)).props(
+                        "flat autofocus"
+                    ).mark("remove-source-cancel")
             confirmed = await dialog
             dialog.delete()  # a closed dialog stays on the page otherwise
             if not confirmed:

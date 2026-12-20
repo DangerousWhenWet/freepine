@@ -714,3 +714,48 @@ def test_tool_rail_workspace(serve, example, run_steps):
             ["part-number-qr"],
             "rgb(34, 57, 83)",
         ]
+
+
+def test_control_focus_canvas_nudges_and_fit(serve, example, run_steps):
+    (result,) = run_steps(
+        serve(example),
+        [
+            KEYS
+            + SETTLE
+            + """
+        const id = "part-number-text";
+        const x = () => canvas.scene.nodes.find(n => n.id === id).x;
+        const tool = name => document.querySelector('button[aria-label^="' + name + '"]');
+        const fit = () => tool('Fit (').getAttribute('aria-pressed');
+        canvas.select([id]);
+        const names = await settled(() =>
+            tool("Remove text run 1") && tool("Remove text run 2"));
+        const overflow = () => ['.ol-top','.ol-tools','.ol-foot','.ol-rail']
+            .some(s => {
+                const el = document.querySelector(s);
+                return el.scrollWidth > el.clientWidth;
+            });
+        const fits = !overflow() && [...document.querySelectorAll('.ol-tools button')]
+            .every(b => b.clientHeight >= b.scrollHeight);
+        const before = x();
+        const preview = tool("Preview (");
+        preview.focus();
+        const claimed = press("ArrowRight", {}, document.activeElement);
+        const p = canvas.stagePoint(id, 5, 2.5);
+        await canvas.pointerDrag(p, p, 1);
+        const nudged = press("ArrowRight", {}, document.activeElement);
+        const moved = await settled(() => Math.abs(x() - before - 0.1) < 0.001);
+        canvas.fitView();
+        const active = await settled(() => fit() === 'true');
+        const zoom = canvas.viewState().percent;
+        canvas.panBy(0, -40);
+        const panned = await settled(() => fit() === 'false');
+        canvas.fitView();
+        const restored = await settled(() => fit() === 'true');
+        return [names, fits, claimed, nudged, moved, active, panned, restored,
+                zoom === canvas.viewState().percent];
+        """
+        ],
+        width=640,
+    )
+    assert result == [True, True, False, True, True, True, True, True, True]
