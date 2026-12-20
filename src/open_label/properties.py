@@ -665,6 +665,15 @@ class PropertiesPanel(BoundFields):
     def _text_fields(self, element: TextElement) -> None:
         theme.section("Content")
         self._runs(element)
+        overflow = ui.label("Text extends beyond this box. Enlarge it or reduce the font size.")
+        overflow.classes("text-xs text-brown-9").mark("text-overflow")
+
+        def show_overflow() -> None:
+            scene = self.scene()
+            node = scene.find(element.id) if scene else None
+            overflow.set_visibility(bool(node and node.text_overflows))
+
+        self._watchers.append(show_overflow)
         theme.section("Typography")
 
         if self._family_options is None:

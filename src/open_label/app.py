@@ -281,7 +281,6 @@ class LabelView:
             self.properties.show([])
         session.history.on_change(self.history_changed)
         self.record_selector.refresh()
-        self.footer_messages.refresh()
         self.history_changed()
         self._not_now = set()
         self.review_queries()
@@ -414,7 +413,6 @@ class LabelView:
     def source_read(self) -> None:
         """A source was read again: its values and record count may have changed."""
         self.show_record(self.record)
-        self.footer_messages.refresh()
         self.schedule_reads()
 
     def counters_printed(
@@ -456,7 +454,6 @@ class LabelView:
             self.data_panel.refresh()
         self.update_tools()
         self.update_title()
-        self.footer_messages.refresh()
         if self.undo_button is not None and self.redo_button is not None:
             history = self.session.history
             self.undo_button.set_enabled(history.can_undo)
@@ -881,6 +878,7 @@ class LabelView:
         data["printable"] = self.printable_area()
         if self.canvas is not None:
             self.canvas.show(data, outlines)
+            self.footer_messages.refresh()
             self.selection_status.refresh()
         if self.properties is not None:
             self.properties.refresh()
@@ -1013,12 +1011,31 @@ class LabelView:
     @ui.refreshable_method
     def footer_messages(self) -> None:
         messages = self.problems()
-        if messages:
-            warning = (
-                "Provisional values"
-                if any("provisional values" in m for m in messages)
-                else "Warnings"
-            )
+        sources = self.session.data.sources
+        values = self.session.data.values(self.record)
+        provisional = any(value.provisional for value in values.values())
+        for variable in self.session.document.variables:
+            value = values[variable.id]
+            source = sources.get(variable.source)
+            if value.provisional and not (source and source.problem):
+                messages.append(f"{variable.name}: {value.problem} Showing a provisional value.")
+        overflow = []
+        if self.last_scene:
+            ids = {node.id for node in self.last_scene.walk() if node.text_overflows}
+            for element in self.session.document.walk():
+                if element.id in ids:
+                    name = element.name or element.id
+                    overflow.append(
+                        f"{name}: text extends beyond its box. "
+                        "Enlarge the box or reduce the font size."
+                    )
+        if messages or overflow:
+            if provisional:
+                warning = "Provisional values"
+            elif overflow:
+                warning = "Text overflow"
+            else:
+                warning = "Warnings"
             with (
                 ui.button(warning, icon="warning_amber")
                 .props("dense flat no-caps color=brown-9")
@@ -1028,6 +1045,12 @@ class LabelView:
             ):
                 for message in messages:
                     ui.label(message).mark("problem")
+                if provisional:
+                    ui.menu_item("Open Data", on_click=self.show_data).props("dense").mark(
+                        "warning-data"
+                    )
+                for message in overflow:
+                    ui.label(message).classes("break-all").mark("overflow-problem")
 
     @ui.refreshable_method
     def selection_status(self) -> None:

@@ -6,7 +6,7 @@ It keeps the element tree, so each node can be matched to its element. Units: mm
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from open_label.barcode.encode import GS1, BarcodeError, Symbol, encode, snap_module
@@ -61,6 +61,15 @@ class Node:
     end: tuple[float, float] | None = None  # a line's end point, local
     image: ImageSource | None = None
 
+    @property
+    def text_overflows(self) -> bool:
+        """Compare the current record's laid-out lines with the local box in mm."""
+        if self.kind != "text" or self.text is None:
+            return False
+        return self.text.height > self.height + 1e-6 or any(
+            line.width > self.width + 1e-6 for line in self.text.lines
+        )
+
 
 @dataclass(frozen=True)
 class ImageSource:
@@ -76,14 +85,15 @@ class Scene:
     nodes: list[Node]
     corner_radius: float = 0.0  # of the label, for the editor's paper
 
-    def find(self, node_id: str) -> Node | None:
+    def walk(self) -> Iterator[Node]:
         stack = list(self.nodes)
         while stack:
             node = stack.pop()
-            if node.id == node_id:
-                return node
+            yield node
             stack += node.children
-        return None
+
+    def find(self, node_id: str) -> Node | None:
+        return next((node for node in self.walk() if node.id == node_id), None)
 
 
 def provisional_values(document: LabelDocument) -> dict[str, Value]:
