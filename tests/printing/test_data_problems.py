@@ -80,7 +80,10 @@ async def test_the_dialog_lists_empty_values_of_the_records_that_print(printing,
         await open_print(user)
         assert not any("empty" in p for p in texts(user, "print-problem"))  # record 1 only
         widget(user, "print-records").value = True
-        assert '"PartNumber" is empty in record 3.' in texts(user, "print-problem")
+        problems = texts(user, "print-problem")
+        # Record 3 is skipped, so its empty value is not a warning too (ADR-0045).
+        assert "Barcode cannot be encoded for record 3, so it is skipped." in " ".join(problems)
+        assert not any("empty" in p for p in problems)
         assert widget(user, "print-send").text == "Print anyway"
 
 

@@ -9,30 +9,40 @@ line will use it too, so that all print the same labels for the same choices.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
+from enum import Enum
+from threading import Event
 from typing import Any
 
 from open_label.data.dataset import Value
 from open_label.data.formats import clock_text
-from open_label.document.model import LabelDocument
+from open_label.document.model import LabelDocument, NumberFormat, Variable
 from open_label.printing.check import (
     BarcodeFailure,
     Problem,
     barcode_failures,
     data_problems,
+    element_name,
     preflight,
+    record_list,
     reprinted_problems,
     used_counters,
+    used_variables,
 )
-from open_label.printing.compose import JobSlots, imposed, used_slots
+from open_label.printing.compose import ComposeError, JobSlots, imposed, used_slots
 from open_label.printing.jobs import JobResult
 from open_label.printing.profiles import Profile
+from open_label.printing.selection import RecordId, Snapshot
 from open_label.render.scene import Scene
 from open_label.text.fonts import FontLibrary
 
 MAX_COPIES = 999
+MAX_QUANTITY = 10_000  # a quantity field's value: 0 to this (ADR-0039)
+LARGE_JOB = 10_000  # more labels than this: ask before the job starts
 
 # scene_for(record, dpi, counter and clock values): the label of one record.
 SceneFor = Callable[[int, float | None, Mapping[str, Value]], Scene]
@@ -47,6 +57,111 @@ def select(all_records: bool, count: int, current: int) -> list[int]:
 def clamp(value: float | None, low: int = 1, high: int = MAX_COPIES) -> int:
     """A whole number from a number field, kept in range. An empty field gives `low`."""
     return max(low, min(high, int(value or low)))
+
+
+class Check(Enum):
+    """What the checks found in a record."""
+
+    OK = "ok"
+    WARNING = "warning"  # it prints, after Print anyway: missing data, clipped text
+    PROBLEM = "problem"  # it cannot print as it is: it is skipped
+
+
+class Result(Enum):
+    """What happens to a record. Shown apart from the check (ADR-0045)."""
+
+    PRINT = "print"
+    ZERO = "zero"  # its quantity is 0: not printed, not a problem
+    SKIP = "skip"  # invalid; Print anyway confirms the skip
+
+
+# Reasons that skip a record. The others are warnings: the record still prints.
+SKIPS = frozenset(
+    {"quantity-blank", "quantity-not-whole", "quantity-range", "quantity-unavailable", "barcode"}
+)
+
+
+@dataclass(frozen=True)
+class Reason:
+    """Why a record is not OK. `code` is stable, for tests and icons; `message` is a
+    sentence for the table."""
+
+    code: str
+    message: str
+    field: str | None = None  # the field the reason is about
+    element: str | None = None  # the element, for "show in preview"
+
+    @property
+    def skips(self) -> bool:
+        return self.code in SKIPS
+
+
+@dataclass(frozen=True)
+class RecordPlan:
+    """One selected record: how many labels it prints, its check and its result."""
+
+    record: RecordId
+    quantity: int  # labels that print: 0 for ZERO and SKIP
+    raw_quantity: str | None  # the quantity field's text; None without a quantity field
+    check: Check
+    result: Result
+    reasons: tuple[Reason, ...] = ()
+
+
+@dataclass(frozen=True)
+class Totals:
+    """The counts of a job, for "12 records, 48 labels" and for the Print button."""
+
+    selected: int  # records in the selection
+    printing: int  # records with Result.PRINT
+    zero: int
+    skipped: int
+    labels: int
+    pages: int | None  # imposed media: sheets or pages; otherwise None
+    needs_approval: bool  # a warning in a record that prints, or a skip: Print anyway
+    large: bool  # more than LARGE_JOB labels: ask before the job starts
+    blocked: str | None  # why nothing can print
+
+
+class Cancelled(Exception):
+    """A long pass over the records was cancelled."""
+
+
+_WHOLE = re.compile(r"\+?\d+(?:\.0*)?")
+
+
+def read_quantity(value: Value | None, variable: Variable) -> tuple[int, Reason | None]:
+    """A quantity field's value as a number of copies, or the reason it cannot be one.
+    The field's number format is undone first, so "1,000" with a thousands comma is 1000."""
+    name = variable.name
+    if value is None or value.provisional:
+        why = f": {value.problem}" if value is not None and value.problem else "."
+        return 0, Reason(
+            "quantity-unavailable", f'The quantity "{name}" has no value{why}', variable.id
+        )
+    text = value.text.strip()
+    if not text:
+        return 0, Reason("quantity-blank", f'The quantity "{name}" is empty.', variable.id)
+    shown = variable.format
+    if isinstance(shown, NumberFormat) and shown.thousands:
+        text = text.replace(shown.thousands, "")
+        if shown.thousands == ".":
+            text = text.replace(",", ".")
+    if not _WHOLE.fullmatch(text):
+        try:
+            number = Decimal(text)
+        except InvalidOperation:
+            number = None
+        if number is None or not number.is_finite() or number != number.to_integral_value():
+            message = f'The quantity "{name}" is {value.text.strip()!r}, not a whole number.'
+            return 0, Reason("quantity-not-whole", message, variable.id)
+        count = int(number)
+    else:
+        count = int(Decimal(text))
+    if not 0 <= count <= MAX_QUANTITY:
+        message = f'The quantity "{name}" is {count}: it must be from 0 to {MAX_QUANTITY:,}.'
+        return 0, Reason("quantity-range", message, variable.id)
+    return count, None
 
 
 @dataclass(frozen=True)
@@ -68,27 +183,112 @@ class Job:
     choices: Choices
     counted: bool  # the label has counters and no data source: "numbers" applies
     failures: list[BarcodeFailure]
+    snapshot: Snapshot | None = None
+    _plans: list[RecordPlan] | None = field(default=None, repr=False)
+
+    def quantity_field(self) -> Variable | None:
+        settings = self.document.print
+        if settings is None or settings.quantity_field is None:
+            return None
+        return next(v for v in self.document.variables if v.id == settings.quantity_field)
+
+    def record_plans(self, cancel: Event | None = None) -> list[RecordPlan]:
+        """One plan per selected record, in selection order. The pass reads every
+        selected record: run it off the UI thread for a large source. Raises Cancelled
+        when `cancel` is set."""
+        if self._plans is not None:
+            return self._plans
+        quantity = self.quantity_field()
+        copies = clamp(self.choices.copies)
+        failed: dict[int, list[BarcodeFailure]] = {}
+        for failure in self.failures:
+            for record in failure.records:
+                failed.setdefault(record, []).append(failure)
+        used = used_variables(self.document)
+        names = {v.id: v.name for v in self.document.variables}
+        plans = []
+        for record in self.choices.records:
+            if cancel is not None and cancel.is_set():
+                raise Cancelled
+            values = self._values(record)
+            count, raw, reasons = copies, None, []
+            if quantity is not None and not self.counted:
+                raw = values[quantity.id].text if quantity.id in values else None
+                count, problem = read_quantity(values.get(quantity.id), quantity)
+                if problem is not None:
+                    reasons.append(problem)
+            if not reasons and count == 0:
+                plans.append(RecordPlan(record, 0, raw, Check.OK, Result.ZERO))
+                continue
+            reasons += [
+                Reason(
+                    "barcode",
+                    f"{element_name(f.element)} cannot be encoded: {f.error}",
+                    element=f.element.id,
+                )
+                for f in failed.get(record, [])
+            ]
+            if not any(r.skips for r in reasons):
+                reasons += _data_reasons(values, used, names)
+            if any(r.skips for r in reasons):
+                plans.append(RecordPlan(record, 0, raw, Check.PROBLEM, Result.SKIP, tuple(reasons)))
+            else:
+                check = Check.WARNING if reasons else Check.OK
+                plans.append(RecordPlan(record, count, raw, check, Result.PRINT, tuple(reasons)))
+        self._plans = plans
+        return plans
+
+    def _values(self, record: int) -> Mapping[str, Value]:
+        return self.snapshot.values(record) if self.snapshot is not None else {}
+
+    def records(self, start: int = 0, count: int | None = None) -> list[RecordPlan]:
+        """A page of the record plans, for a table."""
+        plans = self.record_plans()
+        return plans[start:] if count is None else plans[start : start + count]
+
+    def totals(self, cancel: Event | None = None) -> Totals:
+        plans = self.record_plans(cancel)
+        labels = len(self.plan())
+        pages = None
+        if imposed(self.document.media):
+            try:
+                pages = len(self.used_slots()) if labels else 0
+            except ComposeError:
+                pages = None
+        return Totals(
+            selected=len(plans),
+            printing=sum(p.result is Result.PRINT for p in plans),
+            zero=sum(p.result is Result.ZERO for p in plans),
+            skipped=sum(p.result is Result.SKIP for p in plans),
+            labels=labels,
+            pages=pages,
+            needs_approval=any(p.result is Result.SKIP or p.check is Check.WARNING for p in plans),
+            large=labels > LARGE_JOB,
+            blocked=self.blocked(),
+        )
 
     @property
     def skipped(self) -> list[int]:
-        """Records with a barcode that cannot be encoded: they do not print (ADR-0025)."""
-        return sorted({r for f in self.failures for r in f.records})
+        """Records that do not print because they are invalid: a quantity that is not a
+        whole number from 0 to 10,000, or a barcode that cannot be encoded (ADR-0025)."""
+        return [p.record for p in self.record_plans() if p.result is Result.SKIP]
 
     def printed_records(self) -> list[int]:
         """Each record that prints, once. A label with counters and no data source prints
         its one record as many times as "numbers". The position in this list gives the
         counter numbers (ADR-0026)."""
-        skipped = set(self.skipped)
-        records = [r for r in self.choices.records if r not in skipped]
+        records = [p.record for p in self.record_plans() if p.result is Result.PRINT]
         if self.counted and records:
             records = records[:1] * clamp(self.choices.numbers)
         return records
 
     def plan(self) -> list[tuple[int, int]]:
-        """(record, position) of each printed label: copies repeat each in turn, with the
-        same counter numbers."""
-        copies = clamp(self.choices.copies)
-        return [(r, p) for p, r in enumerate(self.printed_records()) for _ in range(copies)]
+        """(record, position) of each printed label: the copies of a record follow each
+        other, with the same counter numbers."""
+        quantities = {p.record: p.quantity for p in self.record_plans()}
+        if self.counted:
+            quantities = dict.fromkeys(quantities, clamp(self.choices.copies))
+        return [(r, p) for p, r in enumerate(self.printed_records()) for _ in range(quantities[r])]
 
     def label_records(self) -> list[int]:
         """The record of each printed label."""
@@ -154,27 +354,85 @@ class Job:
         problems = []
         if profile is not None:
             problems += preflight(self.document, scene, profile, checked, dpi)
-        problems += data_problems(self.document, values_for, self.choices.records)
+        printing = sorted(set(self.printed_records()))
+        problems += data_problems(self.document, values_for, printing)
         problems += [f.problem for f in self.failures]
+        problems += self._quantity_problems()
         problems += reprinted_problems(
             self.document, self.choices.first, len(self.printed_records())
         )
         return problems
 
+    def _quantity_problems(self) -> list[Problem]:
+        """The records that a quantity skips, one problem for each kind of reason."""
+        found: dict[str, list[int]] = {}
+        for plan in self.record_plans():
+            for reason in plan.reasons:
+                if reason.code.startswith("quantity-"):
+                    found.setdefault(reason.code, []).append(plan.record)
+        quantity = self.quantity_field()
+        if quantity is None:
+            return []
+        what = {
+            "quantity-unavailable": "has no value",
+            "quantity-blank": "is empty",
+            "quantity-not-whole": "is not a whole number",
+            "quantity-range": f"is not from 0 to {MAX_QUANTITY:,}",
+        }
+        problems = []
+        for code, records in found.items():
+            them = "it is" if len(records) == 1 else "they are"
+            problems.append(
+                Problem(
+                    f'The quantity "{quantity.name}" {what[code]} in {record_list(records)}, '
+                    f"so {them} skipped."
+                )
+            )
+        return problems
+
     def blocked(self) -> str | None:
         """Why the job cannot print at all, or None."""
+        if not self.choices.records:
+            return "No records are selected."
         if not self.plan():
+            plans = self.record_plans()
+            if plans and all(p.result is Result.ZERO for p in plans):
+                return "No label prints: the quantity is 0 in every selected record."
             return "No label can print: every record is skipped."
         return None
+
+
+def _data_reasons(
+    values: Mapping[str, Value], used: Sequence[str], names: Mapping[str, str]
+) -> list[Reason]:
+    """Provisional and empty values of the fields that the label uses (ADR-0025)."""
+    reasons = []
+    for variable in used:
+        value = values.get(variable)
+        if value is None:
+            continue
+        if value.provisional:
+            why = f": {value.problem}" if value.problem else "."
+            message = f'"{names[variable]}" uses its provisional value "{value.text}"{why}'
+            reasons.append(Reason("missing-value", message, variable))
+        elif not value.text.strip():
+            reasons.append(Reason("missing-value", f'"{names[variable]}" is empty.', variable))
+    return reasons
 
 
 def plan(
     document: LabelDocument, values_for: ValuesFor, record_count: int, choices: Choices
 ) -> Job:
     """Make a job. A label with counters and no data source prints `choices.numbers`."""
-    counted = bool(used_counters(document)) and record_count == 0
-    failures = barcode_failures(document, values_for, choices.records)
-    return Job(document, choices, counted, failures)
+    return plan_snapshot(document, Snapshot(document, record_count, values_for), choices)
+
+
+def plan_snapshot(document: LabelDocument, snapshot: Snapshot, choices: Choices) -> Job:
+    """Make a job from one data snapshot. `choices.records` are the selected records, for
+    example from `selection.selected`."""
+    counted = bool(used_counters(document)) and not snapshot.driven
+    failures = barcode_failures(document, snapshot.values, choices.records)
+    return Job(document, choices, counted, failures, snapshot)
 
 
 def submit(
