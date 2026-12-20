@@ -469,52 +469,72 @@ def test_right_click_selects_and_brackets_restack(serve, example, run_steps):
     assert state["order"][0] == "part-number-qr"  # Ctrl+Shift+[ sent it to the back
 
 
+# Each action is a step with its own 20 s watchdog. The drawer closes after a server round
+# trip and an animation, which can take over a second on a busy CI VM (#289). A state
+# that does not come in 8 s fails the step with what the page shows.
+INSPECTOR = (
+    KEYS
+    + """
+const button = [...document.querySelectorAll("button")]
+    .find(b => b.innerText.includes("Inspector"));
+const aside = () => document.querySelector("aside");
+const visible = () => aside().getBoundingClientRect().x < innerWidth;
+const focus = () => document.activeElement === button ? "Inspector button"
+    : `${document.activeElement.tagName} ${(document.activeElement.innerText || "").slice(0, 40)}`;
+const until = async (test, what) => {
+  const start = Date.now();
+  let seen = 0;
+  while (Date.now() - start < 8000) {
+    seen = test() ? seen + 1 : 0;
+    if (seen >= 2) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  const drawer = visible() ? "shown" : "hidden";
+  throw new Error(`no ${what} after 8 s: drawer ${drawer}, focus ${focus()}`);
+};
+"""
+)
+
+
 def test_inspector_in_narrow_windows(serve, example, run_steps):
-    # Fixed pauses: waits that poll for the state timed out on the CI VM only (#277).
-    body = (
-        KEYS
-        + """
+    steps = [
+        """
         canvas.select(["part-number-text"]);
         await pause();
-        const button = [...document.querySelectorAll("button")]
-            .find(b => b.innerText.includes("Inspector"));
-        const visible = () => document.querySelector("aside").getBoundingClientRect().x
-            < innerWidth;
         const initial = visible();
         button.click();
-        await pause(500);
-        const closed = !visible() && document.activeElement === button;
-        const key = press("F4");
-        await pause(500);
-        const focused = document.activeElement.innerText;
-        const tabs = document.querySelectorAll("aside .q-tab");
-        tabs[1].click();
-        await pause();
-        const data = document.querySelector("aside").innerText.includes("Sources");
-        press("F4");
-        await pause(500);
-        button.click();
-        await pause(500);
-        return [innerWidth, initial, closed, key, focused, data, visible(),
-                document.activeElement.innerText, canvas.selectedIds()];
+        await until(() => !visible(), "hidden drawer");
+        await until(() => document.activeElement === button, "focus on the Inspector button");
+        return [innerWidth, initial];
+        """,
         """
-    )
-    widths = (960, 1023, 1024)
-    steps = [body]
-    for width in widths[1:]:
-        steps += [{"width": width}, body]  # one browser, a new page for each width
-    results = run_steps(serve(example), steps, width=widths[0])
-    for width, result in zip(widths, results, strict=True):
-        assert result == [
-            width,
+        const key = press("F4");
+        await until(() => visible() && aside().contains(document.activeElement),
+                    "shown drawer with focus");
+        return [key, document.activeElement.innerText];
+        """,
+        """
+        document.querySelectorAll("aside .q-tab")[1].click();
+        await until(() => aside().innerText.includes("Sources"), "Data tab");
+        press("F4");
+        await until(() => !visible(), "drawer hidden by F4");
+        return true;
+        """,
+        """
+        button.click();
+        await until(() => visible() && aside().contains(document.activeElement),
+                    "drawer shown by the button, with focus");
+        return [document.activeElement.innerText, canvas.selectedIds()];
+        """,
+    ]
+    url = serve(example)
+    for width in (960, 1023, 1024):
+        results = run_steps(url, [INSPECTOR + step for step in steps], width=width)
+        assert results == [
+            [width, True],
+            [True, "Properties"],
             True,
-            True,
-            True,
-            "Properties",
-            True,
-            True,
-            "Data",
-            ["part-number-text"],
+            ["Data", ["part-number-text"]],
         ]
 
 
@@ -714,3 +734,48 @@ def test_tool_rail_workspace(serve, example, run_steps):
             ["part-number-qr"],
             "rgb(34, 57, 83)",
         ]
+
+
+def test_control_focus_canvas_nudges_and_fit(serve, example, run_steps):
+    (result,) = run_steps(
+        serve(example),
+        [
+            KEYS
+            + SETTLE
+            + """
+        const id = "part-number-text";
+        const x = () => canvas.scene.nodes.find(n => n.id === id).x;
+        const tool = name => document.querySelector('button[aria-label^="' + name + '"]');
+        const fit = () => tool('Fit (').getAttribute('aria-pressed');
+        canvas.select([id]);
+        const names = await settled(() =>
+            tool("Remove text run 1") && tool("Remove text run 2"));
+        const overflow = () => ['.ol-top','.ol-tools','.ol-foot','.ol-rail']
+            .some(s => {
+                const el = document.querySelector(s);
+                return el.scrollWidth > el.clientWidth;
+            });
+        const fits = !overflow() && [...document.querySelectorAll('.ol-tools button')]
+            .every(b => b.clientHeight >= b.scrollHeight);
+        const before = x();
+        const preview = tool("Preview (");
+        preview.focus();
+        const claimed = press("ArrowRight", {}, document.activeElement);
+        const p = canvas.stagePoint(id, 5, 2.5);
+        await canvas.pointerDrag(p, p, 1);
+        const nudged = press("ArrowRight", {}, document.activeElement);
+        const moved = await settled(() => Math.abs(x() - before - 0.1) < 0.001);
+        canvas.fitView();
+        const active = await settled(() => fit() === 'true');
+        const zoom = canvas.viewState().percent;
+        canvas.panBy(0, -40);
+        const panned = await settled(() => fit() === 'false');
+        canvas.fitView();
+        const restored = await settled(() => fit() === 'true');
+        return [names, fits, claimed, nudged, moved, active, panned, restored,
+                zoom === canvas.viewState().percent];
+        """
+        ],
+        width=640,
+    )
+    assert result == [True, True, False, True, True, True, True, True, True]

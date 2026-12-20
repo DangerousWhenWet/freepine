@@ -118,12 +118,15 @@ async def test_remove_a_source_asks_first(folder):
         await user.open("/")
         user.find(marker="tab-data").click()
         await user.should_see(marker="source-0-remove")
+        assert widget(user, "source-0-refresh").props["aria-label"] == "Refresh source Parts"
+        assert widget(user, "source-0-remove").props["aria-label"] == "Remove source Parts"
         user.find(marker="source-0-remove").click()
         await user.should_see(marker="remove-source-dialog")
         await user.should_see(
             'Its fields "PartNumber" and "Description" are removed too, also from the text '
             "and barcodes that use them."
         )
+        assert widget(user, "remove-source-cancel").props["autofocus"]
         user.find(marker="remove-source-cancel").click()
         await user.should_not_see(marker="remove-source-dialog")
         assert len(session.document.sources) == 1

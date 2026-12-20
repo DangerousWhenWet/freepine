@@ -177,6 +177,8 @@ WORKSPACE = """
     font-weight: 650;
     padding: 0 13px;
 }
+.ol-tools .q-btn, .ol-foot .q-btn { flex: none; }
+.ol-tools .q-btn__content, .ol-foot .q-btn__content { flex-wrap: nowrap; }
 .ol-tools {
     height: var(--ol-tools-height);
     border-bottom: 1px solid var(--ol-line);
@@ -200,11 +202,18 @@ WORKSPACE = """
     background: var(--ol-rail);
     border-right: 1px solid var(--ol-line);
     overflow-y: auto;
+    scrollbar-width: thin;
 }
-.ol-rail .q-btn { width: 46px; height: 50px; font-size: 11px; padding: 0; flex: none; }
+.ol-rail .q-btn {
+    max-width: 100%; width: 46px; height: 50px; font-size: 11px; padding: 0; flex: none;
+}
 .ol-rail .q-btn .q-icon { font-size: 20px; }
+@media (max-height: 585px) {
+    .ol-rail { gap: 2px; padding-top: 3px; }
+    .ol-rail .q-btn { height: 38px; }
+}
 .ol-rail .q-separator { width: 32px; align-self: center; }
-:is(.ol-tools,.ol-rail) .q-btn:is([aria-pressed=true],[aria-expanded=true]) {
+:is(.ol-tools,.ol-rail,.ol-foot) .q-btn:is([aria-pressed=true],[aria-expanded=true]) {
     background: var(--ol-wash);
     color: var(--ol-active);
 }
@@ -253,6 +262,29 @@ WORKSPACE = """
 .ol-quick .q-field__native > input { min-width: 0; }
 .ol-quick .q-select .q-field__native > input { width: 1px; }
 .ol-quick .q-select .q-field__native > input:focus { width: auto; }
+/* Keep the full set of controls in Properties at narrow widths. */
+@media (max-width: 820px) {
+    .ol-quick > :is(.ol-level,.ol-geometry:last-child) { display: none; }
+    .ol-tools { padding-inline: 5px; }
+    .ol-quick { gap: 4px; }
+    .ol-foot .ol-selection { display: none; }
+}
+@media (max-width: 735px) {
+    .ol-quick > .ol-align { display: none; }
+    .ol-tools .q-btn { padding-inline: 4px; }
+}
+@media (max-width: 700px) {
+    .ol-quick > :is(.ol-module,.ol-geometry) { display: none; }
+}
+@media (max-width: 760px) {
+    .ol-foot:has(.ol-warning) .ol-dimensions { display: none; }
+}
+@media (max-width: 620px) {
+    .ol-foot .ol-dimensions { display: none; }
+}
+@media (max-width: 600px) {
+    .ol-quick > :not(:first-child) { display: none; }
+}
 """
 
 

@@ -519,7 +519,7 @@ class PropertiesPanel(BoundFields):
             self._fields.append((choice, lambda: entry.id if entry else NOT_IN_LIBRARY))
             choice.on_value_change(lambda e: self._use_entry(e.value))
             ui.button(icon="bookmark_add", on_click=self._save_to_library).props(
-                "flat round dense"
+                'flat round dense aria-label="Save media to library"'
             ).tooltip("Save this media to your library").mark("media-save")
         if library.problem:
             ui.label(library.problem).classes("text-xs text-negative").mark("media-library-problem")
@@ -765,7 +765,9 @@ class PropertiesPanel(BoundFields):
                     self._run_toggle(index, name, icon)
                 ui.button(
                     icon="close", on_click=lambda i=index: self._edit_runs("Delete text", i)
-                ).props("flat dense round size=sm").tooltip("Remove").mark(f"run-{index}-remove")
+                ).props(
+                    f'flat dense round size=sm aria-label="Remove text run {index + 1}"'
+                ).tooltip("Remove").mark(f"run-{index}-remove")
         with ui.row().classes("gap-1"):
             ui.button(
                 "Text", icon="add", on_click=lambda: self._edit_runs("Add text", None, "literal")
@@ -1189,7 +1191,9 @@ class PropertiesPanel(BoundFields):
                 self._field(widget, get, make)
                 ui.button(
                     icon="close", on_click=lambda i=index: self._edit_runs("Delete data", i)
-                ).props("flat dense round size=sm").tooltip("Remove").mark(f"part-{index}-remove")
+                ).props(
+                    f'flat dense round size=sm aria-label="Remove barcode part {index + 1}"'
+                ).tooltip("Remove").mark(f"part-{index}-remove")
         with ui.row().classes("gap-1"):
             ui.button(
                 "Text", icon="add", on_click=lambda: self._edit_runs("Add data", None, "literal")

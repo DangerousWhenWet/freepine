@@ -132,9 +132,9 @@ def run_steps():
 
 
 # Workers for the Qt browser tests. Concurrent WebEngine processes can delay pointer
-# events and timers on a busy runner (#255): with one group, the browser tests took
-# most of the CI pytest time. The CI VM has 6 vCPUs now; two groups are safe (#277).
-BROWSER_GROUPS = 2
+# events and timers on a busy runner (#255). Two groups timed out on the 6-vCPU CI VM
+# when other jobs ran at the same time (#289).
+BROWSER_GROUPS = 1
 
 
 def pytest_collection_modifyitems(items):

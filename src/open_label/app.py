@@ -617,7 +617,7 @@ class LabelView:
         if self.zoom_label is not None:
             self.zoom_label.text = f"{percent:.0f} %"
         if self.fit_button is not None:
-            self.fit_button.props["color"] = "primary" if fit else "grey-9"
+            self.fit_button.props["aria-pressed"] = str(fit).lower()
 
     def shortcut(self, action: str) -> None:
         """Carry out a keyboard shortcut from the canvas."""
@@ -905,7 +905,8 @@ class LabelView:
 
     def offer_recovery(self, found: list[recovery.Leftover]) -> None:
         """Recovery copies from a session that did not exit normally: restore or discard."""
-        with ui.dialog().props("persistent") as dialog:
+        with ui.dialog().props("no-backdrop-dismiss") as dialog:
+            dialog.on("hide", dialog.delete)
             frame = Frame("OpenLabel did not close normally", 640, "recovery-dialog")
         with frame.body:
             ui.label("These documents have unsaved changes:")
@@ -914,9 +915,9 @@ class LabelView:
                     self._recovery_row(dialog, rows, leftover, index)
             with frame.actions:
                 ui.space()
-                ui.button("Later", on_click=lambda: _close_dialog(dialog)).props("flat").mark(
-                    "recovery-later"
-                )
+                ui.button("Later", on_click=lambda: _close_dialog(dialog)).props(
+                    "flat autofocus"
+                ).mark("recovery-later")
         dialog.open()
 
     def _recovery_row(
@@ -1075,7 +1076,7 @@ class LabelView:
     @ui.refreshable_method
     def selection_status(self) -> None:
         media = self.session.document.media
-        with ui.row().classes("items-center no-wrap gap-2"):
+        with ui.row().classes("ol-dimensions items-center no-wrap gap-2"):
             ui.icon("straighten", size="16px")
             ui.label(f"{media.kind.capitalize()}  {media.width:g} \u00d7 {media.height:g} mm").mark(
                 "media-size"
@@ -1209,7 +1210,12 @@ class LabelView:
             )
             ui.space()
             self.snap_button = _tool(
-                "border_inner", "Snap (hold Alt to pause)", self.toggle_snap, "snap", "Snap"
+                "border_inner",
+                "Snap (Alt pauses snapping and resizes from the center. "
+                "Turn Snap off to resize from one edge without snapping.)",
+                self.toggle_snap,
+                "snap",
+                "Snap",
             )
             self.snap_button.props["aria-pressed"] = "true"
             self.grid_button = _tool("grid_4x4", "Toggle workspace grid", self.toggle_grid, "grid")
@@ -1382,6 +1388,7 @@ class LabelView:
             self.zoom_label = ui.label("100 %").classes("text-center").mark("zoom")
             _tool("zoom_in", "Zoom in (Ctrl+=)", self.zoom_in, "zoom-in")
             self.fit_button = _tool("fit_screen", "Fit (Ctrl+0)", self.zoom_fit, "zoom-fit")
+            self.fit_button.props["aria-pressed"] = "true"
             _tool(None, "Actual size (Ctrl+1)", self.zoom_actual, "zoom-100", "1:1")
             ui.separator().props("vertical inset")
             ui.label(f"{TITLE} {display_version()}").mark("app-version")

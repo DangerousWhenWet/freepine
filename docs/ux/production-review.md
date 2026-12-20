@@ -1,80 +1,68 @@
-# Production printing study (#281)
+# Printing study (#281)
 
-Open [the interactive study](production.html) locally. It runs offline.
-Allow about ten minutes. Start with the six tasks. Compare A and B on
-the same task before reading the recommendations below.
+Open [the interactive comparison](production.html) locally. Each task opens
+on the layout selected in [ADR-0045](../adr/0045-print-forms.md). A and B
+refer to each task separately. The study runs offline.
 
-## Review protocol
+## How the views fit together
 
-1. At 1366 × 768, open Operator. Enter `4021` and press Enter. Open
-   History and return. The unfinished work order should remain. Type
-   `LOT-7` and press Enter. Focus should move to Print.
-2. Change the layout with the A and B buttons. Compare how easily you
-   can identify the printer, the next input and the total. Reset the task.
-   Try `40` and `9999`. A malformed order blocks progress. An unknown
-   order leaves the customer blank and requires confirmation.
-3. In Records, choose Ranges and enter `1-3,5`. With Qty enabled, expect
-   six labels. Record 2 has quantity zero. Select Checked, then search
-   for `nut`. Search narrows the list. The Open filter narrows the job.
-   Switch off Qty and check the total with two copies.
-4. In Per label, enter the same order and lot. Press Enter after each.
-   Enter `2.35` and press Enter. Confirm Print label. The next box
-   starts empty. Try `2.356`. Stop the series. Check how many were sent.
-5. In Preflight, decide how many labels would print before you open
-   the confirmation. Inspect records 3, 4 and 5. In Data panel, move
-   Lot before Work order. Change the caption and inspect its preview.
-6. Repeat Print and your preferred operator layout at 960 × 680.
-   At 740 × 600, check whether you can still see the next action.
-   Try a keyboard pass without touching the pointer.
+The six examples show different responsibilities. A user can print a
+simple label without visiting each example.
 
-Each task has a preference and a notes field below the example.
-Switching layouts keeps the job. Changing tasks starts a fresh example.
-The review retains all six preferences in memory until reload. Copy
-the text under **Your review** before closing the page.
+| Where | Responsibility |
+| --- | --- |
+| Data panel | The designer defines what to ask and when. This is part of editing the label. |
+| Print or Operator | Start one job. Print opens from the editor. Operator is a dedicated window with the same job controls and no design tools. |
+| Records | Choose the input rows and quantities for a data-driven job. Keep rows to one line. Show brief warnings beside the list. |
+| Preflight | Check the proposed output. Show the reason and outcome for each selected row. Return to Records to change the selection. |
+| Per label | When the design requires individual values, replace the form in place for each label. Check the current values before sending. |
 
-## My starting recommendations
+Run the checks even for a simple job. The study provides a review button
+to demonstrate both views. A separate review step need not interrupt
+a clean job. Warnings still require the applicable confirmation.
 
-These are hypotheses from an inspection. No operators have been timed.
+## Try a designer-defined form
 
-| Task | First choice | Reason and trade-off |
-| --- | --- | --- |
-| Print | A · Open job | A designer can catch a wrong printer or copy count before sending. B saves space when settings rarely change. |
-| Records | A · Table first | Start with the rows that define the job. Keep the proof beside the table. B gives the proof the first position but needs more scrolling at 740. |
-| Operator | B · Scan station | Keep the scan fields and proof together. Keep the active printer and count visible even with settings closed. Prefer A at stations that change printers often. |
-| Per label | B · Weight first | The large value and box number are easy to locate again between boxes. Use A if operators must verify the customer on each box. |
-| Preflight | A · Issue list | A short list makes the skip or clip consequence explicit. Keep B as a way to inspect every row when reconciling totals. |
-| Data panel | B · Field detail | The field list stays in place when the selection changes. At small sizes the detail pane needs an internal scroll. Compare A in the real dock before committing. |
+1. In **Data panel**, select Host. Change the caption to Presenter and
+   edit the help. Move it earlier. Check the highlighted preview.
+2. Open **Operator**. Enter a name and press Enter. Focus follows the new
+   order. Open History and return. The unfinished form should remain.
+3. Enter `4021` for the event and press Enter. Focus moves to Print.
+   Try `40` for malformed input and `9999` for an unknown event. Compare
+   the blocking check with the missing value that needs confirmation.
+4. The designer can enable **Operator · Print on final Enter** in Data
+   for the operator example. Try the form again. The operator sees how
+   Enter works. This setting starts off.
+5. In **Per label**, confirm the job inputs. Enter Alex for the first
+   badge and Lee for the second. Confirm each label. Stop before the third.
+   Verify the sent count and the job context.
 
-The key distinction is between four outcomes. Invalid input blocks the
-job. A missing lookup value needs confirmation. An invalid quantity or
-barcode skips a record after confirmation. A zero quantity needs no warning.
-In the preflight sample, five selected records produce five labels from
-two records. Show both counts to prevent a misleading coincidence.
+The event and guest names are sample content. The form renderer uses
+the field definitions for captions, help, ordering, checks and focus.
+The badge illustration and immediate lookup are specific to this sample.
+Changing tasks starts a new job. Field edits persist until reload.
 
-## Evidence and limits
+## Review a record-based job
 
-I exercised all 36 initial states in Qt WebEngine. I measured six tasks,
-two layouts and three viewport sizes. The first pass put some actions
-below the viewport. After reducing the study header and bounding the body,
-all action rows fit. No job body had horizontal overflow. At 740 × 600
-the Records body needed 10 px of vertical scrolling in A and 67 px in B.
-Data B needed 61 px. These distances apply to the example data only.
+- In **Records**, choose Ranges and enter `1-3,5`. With Qty enabled, expect
+  five labels after skipping record 3. Search in Checked to narrow the list. Use Open to narrow
+  the job. Switch to All and scroll the compact warnings independently.
+  Choose **Review preflight**.
+- In **Preflight**, compare the Check and Result columns. Record 2 has
+  a zero quantity. Records 3 and 4 will be skipped. Record 5 will print
+  clipped. Five selected records produce five labels from two records.
+  Inspect a record. Choose **Edit records** to change the same job.
+  The selection, filter, quantity settings and preview carry over.
 
-Ten scripted checks covered form validation, selection and quantities,
-history and final Enter, per-label entry, warning review, field order,
-review notes, offline and missing data, stopping a series, and empty or
-invalid selections. They exercise a prototype. Production behavior still
-needs integration tests with the planner and real input devices.
+## Scope
 
-The sample uses immediate lookups and separate tasks. The actual operator
-window must provide record selection and reload as well as history.
-Before implementation, test a delayed lookup followed by an edit or Stop,
-a scanner that sends repeated Enter, printer failure during a series,
-large jobs and the return from a cancelled confirmation. Check the same
-job in the editor and operator mode. Keep reservations and reprints in
-the shared print model. A simulation cannot validate those guarantees.
+Records and Preflight share one job. The other examples illustrate
+individual tasks. The simulation uses a fixed sample history, simple text
+fields and an illustrated proof. It cannot validate real devices, delayed
+lookups, persistent defaults, counter reservations or actual output.
+The application must follow ADR-0039 and ADR-0041 for those behaviors.
 
-See [ADR-0039](../adr/0039-print-job-model.md),
-[ADR-0041](../adr/0041-prompted-fields-and-forms.md) and
-[ADR-0044](../adr/0044-compact-dialogs.md). This study does not change
-those decisions. The implementation tickets remain #237, #239 and #251.
+The Qt WebEngine checks exercise both alternatives for all six tasks
+at 1366 × 768, 960 × 680 and 740 × 600. They also cover keyboard entry,
+history, invalid data, skipped rows, stopping a series, form edits across
+tasks and the selected defaults. These checks apply to the study only.
