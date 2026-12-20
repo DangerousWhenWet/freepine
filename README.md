@@ -2,22 +2,53 @@
 
 An open-source desktop application to design and print labels.
 
-Status: early design. Nothing works yet.
+Status: pre-release (version 0.0.1rc1). It is not ready for daily use yet. The file
+format can still change before the first release.
+
+## What works now
+
+- An editor for labels: text, barcodes, images, shapes, lines and groups, with undo.
+- Text with mixed styles, shaped with HarfBuzz. Fonts can be included in the document.
+- Barcodes: QR, Data Matrix, Aztec, PDF417, Code 128, Code 39, EAN-13, UPC-A, ITF-14,
+  GS1-128, GS1 QR and GS1 Data Matrix.
+- Variable data from CSV files and from SQLite, PostgreSQL, MySQL or MariaDB. Serial
+  numbers that continue from one print job to the next.
+- A print preview, and PDF export from it.
+- Printing through CUPS on Linux, with printer profiles and calibration. It was tested
+  with a Brother PT-D600 label tape printer.
+- Crash recovery: the app keeps a copy of unsaved changes.
+- Packages: an AppImage for Linux, and an installer and a portable zip for Windows.
+
+## Platform support
+
+| Platform | Status |
+| --- | --- |
+| Linux | Editor, PDF export and CUPS printing. |
+| Windows | Editor and PDF export. Printing through Windows printer drivers is not done yet (#89). Until then, export a PDF and print it. |
+| macOS | Not supported now. Planned only if practical. |
 
 ## Goals
 
+These are not done yet:
+
 - Edit labels with the quality of a word processor or desktop publishing tool.
 - Make a quick one-off label, for example a Gridfinity bin label, without setup.
-- Print variable data: serial numbers, part numbers and records from CSV, XLSX or SQL.
-- Support many barcode types, with priority on QR, Data Matrix and GS1.
+- Variable data from XLSX files.
 - Print to many printers: label tape, label rolls and sheets of labels.
-- Run on Windows and Linux. macOS if practical.
 
-The planned stack is Python with NiceGUI, a canvas in the browser layer, and a desktop window.
+## Try it
+
+Set up a development environment as described in
+[docs/development.md](docs/development.md). Then open the sample label:
+
+```sh
+.venv/bin/python -m open_label examples/part-label.olabel
+```
 
 ## Documentation
 
 - [Development setup](docs/development.md)
+- [Sample labels](examples/)
 - [File format](docs/file-format.md)
 - [Make a release](docs/release.md) and [release keys](docs/release-keys.md)
 - [Architecture decision records](docs/adr/README.md)
