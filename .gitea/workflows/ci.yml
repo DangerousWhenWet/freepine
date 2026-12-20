@@ -60,6 +60,9 @@ jobs:
       # Debian 13 with the system packages: .gitea/ci-images/test.Dockerfile (#278).
       # CI_IMAGES (an Actions variable) is the registry host and owner.
       image: ${{ vars.CI_IMAGES }}/open-label-ci:test-e7da9901138a
+      # 4x the CPU share of other job containers. Package and appimage jobs can run at
+      # the same time; with equal shares the browser tests starved and timed out.
+      options: --cpu-shares 4096
     services:
       postgres:
         image: postgres:17-alpine
