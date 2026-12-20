@@ -193,6 +193,7 @@ class Job:
     fits: TextFitCache = field(default_factory=dict, repr=False)  # can outlive the job
     _plans: list[RecordPlan] | None = field(default=None, repr=False)
     _next: dict[str, int] | None = field(default=None, repr=False)
+    moment: datetime | None = field(default=None, repr=False)  # the time the labels print
 
     def quantity_field(self) -> Variable | None:
         settings = self.document.print
@@ -363,7 +364,7 @@ class Job:
 
     def scenes(self, scene_for: SceneFor, dpi: float) -> list[Scene]:
         """One scene per printed label, in order, all with the same print time."""
-        moment = datetime.now()
+        self.moment = moment = self.moment or datetime.now()
         return [scene_for(r, dpi, self.counter_values(p, moment)) for r, p in self.plan()]
 
     def problems(

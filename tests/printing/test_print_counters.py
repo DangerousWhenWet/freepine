@@ -20,6 +20,8 @@ from open_label.document.model import (
     VariableRun,
 )
 from open_label.printing.check import reprinted_problems
+from open_label.printing.history import document_hash
+from open_label.printing.history import history as history_view
 from open_label.printing.state import StateFile, state_path
 
 EXAMPLES = Path(__file__).parent.parent.parent / "examples"
@@ -122,7 +124,12 @@ async def test_the_first_print_asks_then_makes_the_state_file(printing, saved):
     assert events[0]["value"] == 1043  # the label's old next value
     assert events[1]["counters"] == [{"variable": "serial", "first": 1043, "last": 1045, "step": 1}]
     assert events[2]["outcome"] == "submitted"
-    assert events[3]["printer"] == "PT-D600" and events[3]["labels"] == 6
+    assert events[3]["printer"] == "PT-D600" and events[3]["label_count"] == 6
+    assert events[3]["labels"] == [
+        {"record": 1, "copies": 2, "values": {}, "serials": {"serial": f"00{n}"}}
+        for n in (1043, 1044, 1045)
+    ]
+    assert events[3]["document_hash"] == document_hash(session.document)  # as it printed
     assert next_value(saved) == 1046
     on_disk = container.load(saved).document
     assert on_disk.variables[0].counter.next == 1043  # the label file is not written
@@ -477,7 +484,10 @@ async def test_each_label_step_reserves_its_own_number(printing, stepped):
     assert [printed(job) for job in printing.jobs] == [["1043"], ["1044"]]
     reserves = [e for e in history(stepped) if e["type"] == "reserve"]
     assert [r["counters"][0]["first"] for r in reserves] == [1043, 1044]
-    assert [e["records"] for e in history(stepped) if e["type"] == "job"] == [[1], [2]]
+    jobs = [e for e in history(stepped) if e["type"] == "job"]
+    assert [e["records"] for e in jobs] == [[1], [2]]
+    assert [e["labels"][0]["values"]["part-number"] for e in jobs] == ["A", "B"]  # the entries
+    assert [e["labels"][0]["serials"] for e in jobs] == [{"serial": "1043"}, {"serial": "1044"}]
     assert next_value(stepped) == 1045
 
 
@@ -497,3 +507,67 @@ async def test_a_step_whose_number_was_taken_meanwhile_prints_nothing(printing, 
     assert [printed(job) for job in printing.jobs] == [["1043"]]
     result = history(stepped)[-1]
     assert (result["type"], result["outcome"]) == ("result", "voided")
+
+
+# ---------------------------------------------------------------- history and reprint
+
+
+async def test_the_history_lists_jobs_and_a_reprint_uses_the_stored_numbers(
+    printing, saved, monkeypatch
+):
+    from open_label.print_dialog import PrintDialog
+
+    opened = []
+    original = PrintDialog.open
+
+    def open_dialog(self, **options):
+        opened.append(self)
+        original(self, **options)
+
+    monkeypatch.setattr(PrintDialog, "open", open_dialog)
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    session = app._current_session()
+    async with user_simulation(root=app.root) as user:
+        await open_print(user)
+        widget(user, "print-numbers").value = 2
+        user.find(marker="print-send").click()
+        await user.should_see("Sent 2 labels")
+        (first,) = history_view(session.state.jobs())
+        assert (first.outcome_text, first.printer, first.records, first.label_count) == (
+            "Printed", "PT-D600", [1], 2,
+        )  # fmt: skip
+        assert [(r.first, r.last) for r in first.numbers] == [(1043, 1044)]
+        assert first.can_reprint and first.reprint_of is None
+
+        session.document.elements[0].runs[0].text = "No "  # the design changes
+        user.find(marker="label-canvas").trigger("shortcut", {"action": "print"})
+        await user.should_see(marker="print")
+        with opened[-1].dialog:  # as from a button in the dialog
+            await opened[-1].reprint(first.job_id)
+        await user.should_see("Sent 2 labels to PT-D600")
+    assert printed(printing.jobs[1]) == ["No 001043", "No 001044"]  # the stored numbers
+    newest, _ = history_view(session.state.jobs())
+    assert newest.reprint_of == first.job_id and newest.numbers == []
+    assert newest.can_reprint  # its labels are stored too
+    assert next_value(saved) == 1045  # no new numbers
+
+
+def test_a_reprint_warns_when_the_design_changed_and_refuses_failed_jobs(saved):
+    from open_label.printing.history import CHANGED, ReprintError, reprint
+    from open_label.printing.state import JobRecord
+
+    document = container.load(saved).document
+    labels = [{"record": 2, "copies": 3, "values": {"x": "A"}, "serials": {"serial": "7"}}]
+    details = {"labels": labels, "document_hash": document_hash(document), "start": 4}
+    done = JobRecord("j", {"counters": []}, {"outcome": "submitted"}, details)
+    again = reprint(document, done)
+    assert again.warning is None
+    assert len(again.labels) == 3 and again.labels[0][0] == 1
+    assert {k: v.text for k, v in again.labels[0][1].items()} == {"x": "A", "serial": "7"}
+    assert again.job(document).choices.start == 4
+    document.media.width += 1
+    assert reprint(document, done).warning == CHANGED
+    with pytest.raises(ReprintError, match="Only a job that printed"):
+        reprint(document, JobRecord("v", {}, {"outcome": "voided"}, details))
+    with pytest.raises(ReprintError, match="no stored labels"):
+        reprint(document, JobRecord("o", {}, {"outcome": "submitted"}, {"printer": "p"}))

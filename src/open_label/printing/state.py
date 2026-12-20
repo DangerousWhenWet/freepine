@@ -108,6 +108,11 @@ class JobRecord:
             for r in self.reserve.get("counters", [])
         ]
 
+    @property
+    def reprint_of(self) -> str | None:
+        """The job ID of the job that this one printed again, or None."""
+        return self.reserve.get("reprint_of")
+
 
 @dataclass
 class State:
@@ -362,6 +367,7 @@ class StateFile:
         first: Mapping[str, int] | None = None,
         job_id: str | None = None,
         seed: Mapping[str, int] | None = None,
+        reprint_of: str | None = None,
     ) -> tuple[str, list[Reservation]]:
         """Reserve `counts[variable]` numbers of each counter, before the job is sent. The
         first number is the next value read under the lock, unless the user set one in
@@ -391,6 +397,7 @@ class StateFile:
                     "time": self.clock().isoformat(),
                     **_who(),
                     "counters": [r.to_json() for r in made],
+                    **({"reprint_of": reprint_of} if reprint_of else {}),
                 },
             ]
 
@@ -580,6 +587,25 @@ class LabelState:
             return None, made
         self.read()  # refuses a foreign or newer file before anything is written
         return self.file.reserve(counters, counts, first, seed=self._seed())
+
+    def reserve_reprint(self, job_id: str) -> str:
+        """Reserve a reprint of an earlier job: no new numbers (ADR-0036). Returns the new
+        job ID. Raises StateError."""
+        if self.file is None:
+            raise StateError("Save the label to print from its history.")
+        self.read()
+        new_id, _ = self.file.reserve(_counters(self.document), {}, reprint_of=job_id)
+        return new_id
+
+    def jobs(self) -> list[JobRecord]:
+        """The jobs of the label's history, oldest first. Empty for an unsaved label or a
+        state file that cannot be read."""
+        if self.file is None:
+            return []
+        try:
+            return self.read().jobs()
+        except StateError:
+            return []
 
     def finish(
         self,

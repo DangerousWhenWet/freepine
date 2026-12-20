@@ -7,7 +7,6 @@ import asyncio
 import base64
 from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
-from datetime import datetime
 from functools import partial
 from typing import Any
 
@@ -34,6 +33,13 @@ from open_label.printing.compose import (
 )
 from open_label.printing.cups import PrintError
 from open_label.printing.form import FormState, LabelSteps, Remembered, StaleProof, form
+from open_label.printing.history import (
+    Reprint,
+    ReprintError,
+    job_details,
+    label_entries,
+    reprint,
+)
 from open_label.printing.planner import MAX_COPIES, Choices, Job, clamp
 from open_label.printing.profiles import (
     PrinterIdentity,
@@ -136,20 +142,6 @@ def count_text(labels: int, pages: int, media: Media) -> str:
     elif imposed(media):
         text += f" in {pages} row{'s' if pages != 1 else ''}"
     return text
-
-
-def job_details(
-    queue: str, profile: Profile, print_job: str, records: Sequence[int], labels: int
-) -> dict[str, Any]:
-    """What the state file keeps of an accepted job (ADR-0036)."""
-    return {
-        "time": datetime.now().isoformat(timespec="seconds"),
-        "printer": queue,
-        "print_job": print_job,
-        "media": profile.media,
-        "records": [record + 1 for record in records],
-        "labels": labels,
-    }
 
 
 class PrintDialog:
@@ -1063,6 +1055,29 @@ class PrintDialog:
             scenes = job.scenes(self._scene, dpi)
         await self._send(scenes, job, self.title(), skipped, state, job_id)
 
+    async def reprint(self, job_id: str) -> None:
+        """Send a job of the label's history again: the same values and serial numbers,
+        no new numbers (ADR-0036). The current design draws it; the History view shows
+        `Reprint.warning` first when the design changed. Needs a chosen printer."""
+        if self.busy or self.queue is None or self.profile is None:
+            return
+        state = self.label_state()
+        source = next((j for j in state.jobs() if j.job_id == job_id), None)
+        if source is None:
+            ui.notify("This job is not in the label's history.", type="negative")
+            return
+        document = self.document()
+        try:
+            again = reprint(document, source)
+            new_id = await run.io_bound(state.reserve_reprint, job_id)
+        except (ReprintError, StateError) as error:
+            ui.notify(f"Nothing was printed. {error}", type="negative", multi_line=True)
+            return
+        dpi = self.backend.resolution(self.queue)
+        scenes = again.scenes(self.scene_for, dpi)
+        title = f"{self.title()} (reprint)"
+        await self._send(scenes, again.job(document), title, "", state, new_id, again=again)
+
     async def _reserve(
         self, state: LabelState, counts: Mapping[str, int], first: Mapping[str, int]
     ) -> tuple[str | None, list[Reservation]] | None:
@@ -1163,24 +1178,27 @@ class PrintDialog:
         state: LabelState,
         job_id: str | None = None,
         test: bool = False,
+        again: Reprint | None = None,
     ) -> None:
         """Submit the job, then write the print system's answer to the state file. The
         reserved numbers stay used also when the job fails (ADR-0036). A test print
-        uses no numbers."""
+        uses no numbers. `again` is a reprint: its labels are stored as they were."""
         assert self.queue is not None and self.profile is not None
         queue, profile, media = self.queue, self.profile, job.document.media
+        document = self.document()  # another label can be open when the job ends (#189)
         self.busy = True
         self.dialog.props("persistent")
         self.frame.card.props("inert")
         saved_state = deepcopy(self.state)
-        step = self.proof.step if self.steps and self.proof and not test else None
+        stepping = bool(self.steps) and not test and again is None
+        step = self.proof.step if stepping and self.proof else None
         self.send.set_enabled(False)
         self.test.set_enabled(False)
         try:
             send = partial(
                 planner.submit, self.backend, queue, scenes, job, self.fonts, title, profile
             )
-            if self.steps and not test:
+            if stepping:
                 result = await run.io_bound(self.steps.send, self.proof, lambda proof: send())
             else:
                 result = await run.io_bound(send)
@@ -1202,11 +1220,15 @@ class PrintDialog:
         if test:
             await self._record(state, None, True, test_printer=queue)
         else:
-            records = [step.record] if step else job.printed_records()
-            labels = len(scenes) if step else len(job.plan())
-            details = job_details(queue, profile, result.job_id, records, labels)
+            if again is not None:
+                labels = (again.source.details or {}).get("labels", [])
+            elif step:
+                labels = label_entries(job, saved_state.values(), [(step.record, step.position)])
+            else:
+                labels = label_entries(job)
+            details = job_details(document, job, queue, profile, result.job_id, labels)
             await self._record(state, job_id, True, details=details if job_id else None)
-            if not self.steps:
+            if not self.steps and again is None:
                 self.first, self.chosen = {}, set()
         try:  # a preference: it must not stop the counters or the report (#188)
             changed = self.settings.last_printer.get(media_key(media)) != queue
@@ -1222,6 +1244,9 @@ class PrintDialog:
             else count_text(result.labels or len(scenes), result.pages, media)
         )
         ui.notify(f"Sent {count} to {queue} (job {result.job_id}).{note}", type="positive")
+        if again is not None:
+            self.refresh()
+            return
         if not test:
             self._accepted(queue, count, result.job_id, saved_state)
         elif not self.operator and not self.steps:
