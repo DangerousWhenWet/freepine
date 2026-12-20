@@ -167,7 +167,47 @@ reach Gitea through the address that the runner gives them.
 
 Start only the new service: `docker compose up -d runner`. Gitea keeps running.
 
-### 7. Check
+### 7. CI images
+
+The `test` and `package` jobs run in images that already have their Debian packages
+(#278). The Dockerfiles are in `.gitea/ci-images/`. The images go to the container
+registry of Gitea, under your user. `ci.yml` names each image by the start of its
+Dockerfile's SHA-256, and `tests/test_ci_images.py` fails when a Dockerfile and
+`ci.yml` do not match.
+
+Once:
+
+1. Docker on the runner host must trust Gitea's certificate. With a private CA:
+
+   ```sh
+   sudo mkdir -p /etc/docker/certs.d/gitea.example.com
+   sudo cp /path/to/your-ca.crt /etc/docker/certs.d/gitea.example.com/ca.crt
+   ```
+
+   Docker reads this folder at each pull. No restart is needed.
+2. In Gitea, **Settings → Actions → Variables** of the repository: add `CI_IMAGES`
+   with the registry host and your user, for example `gitea.example.com/you`.
+3. Packages of a public user are public, so jobs pull them without a login. For a
+   private user, give the runner a login instead.
+
+To build and push the images, when a Dockerfile changes, and from time to time for
+Debian's updates:
+
+1. Make a Gitea access token with the scope **package: Read and Write**
+   (**Settings → Applications**).
+2. On the runner host, in a checkout of the repository:
+
+   ```sh
+   docker login gitea.example.com        # your user; the token as the password
+   .gitea/ci-images/build.sh gitea.example.com/you
+   docker logout gitea.example.com
+   ```
+
+3. A changed Dockerfile has a new tag. `build.sh` prints it. Put it in `ci.yml`.
+
+A rebuild of an unchanged Dockerfile keeps its tag: jobs then pull the newer image.
+
+### 8. Check
 
 Push any commit, or re-run the latest workflow on the **Actions** tab. The `CI`
 workflow installs OpenLabel, runs ruff, and runs pytest with Postgres and MariaDB. The

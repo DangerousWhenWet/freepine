@@ -52,12 +52,17 @@ jobs:
           fi
         env:
           PACKAGE_PATHS: >-
-            ^(packaging/|\.gitea/workflows/|pyproject\.toml$|src/open_label/(selftest|__main__|revision)\.py$)
+            ^(packaging/|\.gitea/workflows/|\.gitea/ci-images/|pyproject\.toml$|src/open_label/(selftest|__main__|revision)\.py$)
 
   test:
     runs-on: ubuntu-latest
     container:
-      image: python:3.13-slim  # Debian 13
+      # Debian 13 with the system packages: .gitea/ci-images/test.Dockerfile (#278).
+      # CI_IMAGES (an Actions variable) is the registry host and owner.
+      image: ${{ vars.CI_IMAGES }}/open-label-ci:test-e7da9901138a
+      # 4x the CPU share of other job containers. Package and appimage jobs can run at
+      # the same time; with equal shares the browser tests starved and timed out.
+      options: --cpu-shares 4096
     services:
       postgres:
         image: postgres:17-alpine
@@ -86,18 +91,6 @@ jobs:
             cp "$NODE_EXTRA_CA_CERTS" /usr/local/share/ca-certificates/runner-ca.crt
             update-ca-certificates
           fi
-
-      - name: System packages
-        run: |
-          apt-get update
-          # Skia, fonts, Ghostscript (dot test), CUPS and the ptouch driver (driver
-          # test), minisign (release test), and Qt WebEngine (browser tests).
-          apt-get install -y --no-install-recommends \
-            git nodejs postgresql-client mariadb-client \
-            libgl1 libegl1 libfontconfig1 libglib2.0-0 fontconfig fonts-dejavu-core \
-            ghostscript cups cups-client printer-driver-ptouch minisign \
-            libnss3 libxkbcommon0 libxkbfile1 libxcomposite1 libxdamage1 libxfixes3 \
-            libxrandr2 libxtst6 libasound2t64
 
       - uses: actions/checkout@v4
 
@@ -143,7 +136,8 @@ jobs:
     if: needs.changes.outputs.package == 'true'
     runs-on: ubuntu-latest
     container:
-      image: python:3.13-slim-bookworm
+      # Debian 12 with the system packages: .gitea/ci-images/package.Dockerfile (#278).
+      image: ${{ vars.CI_IMAGES }}/open-label-ci:package-7f9e535840f7
     steps:
       - name: Trust the runner's CA
         run: |
@@ -151,15 +145,6 @@ jobs:
             cp "$NODE_EXTRA_CA_CERTS" /usr/local/share/ca-certificates/runner-ca.crt
             update-ca-certificates
           fi
-
-      - name: System packages
-        run: |
-          # objdump and file for the build; Skia; Qt WebEngine for the bundle and the self-test.
-          apt-get update
-          apt-get install -y --no-install-recommends git nodejs binutils file \
-            libgl1 libegl1 libfontconfig1 libglib2.0-0 \
-            libnss3 libxkbcommon0 libxkbfile1 libxcomposite1 libxdamage1 libxfixes3 \
-            libxrandr2 libxtst6 libasound2 libdbus-1-3
 
       - uses: actions/checkout@v4
 
