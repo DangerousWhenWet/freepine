@@ -9,6 +9,45 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    # Does this run need the package jobs (package, appimage, windows)? Always on main.
+    # On a PR, only when it changes the packaging, the workflows or the pinned packages.
+    # The test job always runs: it is the required check.
+    runs-on: ubuntu-latest
+    container:
+      image: node:22-bookworm  # git and node, for checkout and the diff
+    outputs:
+      package: ${{ steps.diff.outputs.package }}
+    steps:
+      - name: Trust the runner's CA
+        run: |
+          if [ -f "${NODE_EXTRA_CA_CERTS:-}" ]; then
+            cp "$NODE_EXTRA_CA_CERTS" /usr/local/share/ca-certificates/runner-ca.crt
+            update-ca-certificates
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Changed files
+        id: diff
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            echo "package=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git diff --name-only "origin/$GITHUB_BASE_REF...HEAD" | tee changed.txt
+          if grep -qE "$PACKAGE_PATHS" changed.txt; then
+            echo "package=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "package=false" >> "$GITHUB_OUTPUT"
+            echo "No packaging change: the package jobs run on main after the merge."
+          fi
+        env:
+          PACKAGE_PATHS: >-
+            ^(packaging/|\.gitea/workflows/|pyproject\.toml$|src/open_label/(selftest|__main__|revision)\.py$)
+
   test:
     runs-on: ubuntu-latest
     container:
@@ -87,11 +126,13 @@ jobs:
         run: tests/printing/driver/setup-queue.sh "$OPEN_LABEL_TEST_PTOUCH_QUEUE"
 
       - name: Pytest
-        run: .venv/bin/pytest
+        run: .venv/bin/pytest -n auto --dist loadgroup
 
   package:
     # The PyInstaller folder, its self-test, and the AppImage (ADR-0030). Built on
     # Debian 12 (glibc 2.36), so it runs on newer systems too. Not a required check.
+    needs: changes
+    if: needs.changes.outputs.package == 'true'
     runs-on: ubuntu-latest
     container:
       image: python:3.13-slim-bookworm
@@ -168,6 +209,8 @@ jobs:
     # pytest, the PyInstaller folder, the installer and the zip on the Windows runner, and
     # the self-tests of the folder and of the installed program (ADR-0032).
     # Jobs run directly on the VM, not in a container. Not a required check.
+    needs: changes
+    if: needs.changes.outputs.package == 'true'
     runs-on: windows
     timeout-minutes: 45
     defaults:
@@ -191,7 +234,7 @@ jobs:
           .venv\Scripts\python packaging\lock.py check --extra-ok
 
       - name: Pytest
-        run: .venv\Scripts\python -m pytest
+        run: .venv\Scripts\python -m pytest -n auto --dist loadgroup
 
       - name: Build and self-test
         if: success() || failure()  # also when a test fails: one run shows both results

@@ -25,7 +25,10 @@ from open_label.text.fonts import default_library
 
 QUEUE = os.environ.get("OPEN_LABEL_TEST_PTOUCH_QUEUE", "")
 OUT = Path(os.environ.get("OPEN_LABEL_TEST_PTOUCH_OUT", "/var/spool/open-label-capture"))
-pytestmark = pytest.mark.skipif(not QUEUE, reason="no ptouch test queue (issue #159)")
+pytestmark = [
+    pytest.mark.skipif(not QUEUE, reason="no ptouch test queue (issue #159)"),
+    pytest.mark.xdist_group("ptouch-queue"),  # one queue, one output folder: one worker
+]
 
 TAPE = Media(kind="tape", width=70, height=24)
 DPI = 180

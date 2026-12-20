@@ -38,6 +38,7 @@ dev = [
     "pypdfium2>=5",
     "pytest>=9",
     "pytest-asyncio>=1",
+    "pytest-xdist>=3.6",
     "ruff>=0.17",
     "zxing-cpp>=3.2",
 ]
