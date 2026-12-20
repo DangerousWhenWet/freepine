@@ -52,6 +52,7 @@ from open_label.session import DocumentSession
 from open_label.sql_dialog import SqlDialog
 from open_label.text.fonts import default_library
 from open_label.text.missing import missing_fonts, missing_message
+from open_label.update_dialog import UpdateDialog
 from open_label.window_guard import UNSAVED_MARK, guard_window
 
 TITLE = "OpenLabel"
@@ -954,6 +955,9 @@ class LabelView:
         """The desktop window was asked to close with unsaved changes (window_guard.py)."""
         if not await self.keep_changes_safe():
             return
+        self._quit()
+
+    def _quit(self) -> None:
         window = app.native.main_window
         if window is not None:
             window.set_title(f"{display_name(self.session)} - {TITLE}")  # lets the close through
@@ -1237,6 +1241,7 @@ class LabelView:
     def build(self) -> None:
         self.client = context.client
         ui.add_css(theme.COMPACT + theme.CONTROLS + theme.WORKSPACE + theme.DIALOGS)
+        self.updates = UpdateDialog(self.keep_changes_safe, self._quit)
         with ui.header().classes("ol-header"):
             bar = ui.row().classes("ol-top no-wrap items-center")
             with bar:
@@ -1258,6 +1263,10 @@ class LabelView:
                         lambda: self.save(save_as=True),
                         "save-as",
                         "Ctrl+Shift+S",
+                    )
+                    ui.separator()
+                    self.menu_entry(
+                        "Check for updates…", "system_update_alt", self.updates.open, "open-updates"
                     )
                 _tool("save", "Save (Ctrl+S)", self.save, "save")
                 ui.separator().props("vertical inset dark")
