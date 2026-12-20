@@ -11,6 +11,7 @@ import hashlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import groupby
 from typing import Any
 
 from freepine.data.dataset import Value
@@ -45,12 +46,12 @@ def label_entries(
     job, for example one label step; `inputs` are that step's own entries."""
     counters = {v.id for v in used_counters(job.document)}
     entries: list[dict[str, Any]] = []
-    previous = None
-    for record, position in job.plan() if plan is None else plan:
-        if entries and previous == (record, position):
-            entries[-1]["copies"] += 1
-            continue
-        previous = (record, position)
+    runs = (
+        job.runs()
+        if plan is None
+        else [(r, p, len(list(copies))) for (r, p), copies in groupby(plan)]
+    )
+    for record, position, copies in runs:
         values = {**job.snapshot.values(record), **(inputs or {})}
         if inputs and job.snapshot.lookup is not None:  # a step's entry can be a key
             values = dict(job.snapshot.lookup(values))
@@ -58,7 +59,7 @@ def label_entries(
         entries.append(
             {
                 "record": record + 1,
-                "copies": 1,
+                "copies": copies,
                 "values": {k: v.text for k, v in values.items() if k not in counters},
                 "serials": {k: v.text for k, v in values.items() if k in counters},
             }
@@ -157,7 +158,11 @@ class Reprint:
 
     def scenes(self, scene_for: SceneFor, dpi: float | None) -> list[Scene]:
         """The labels with the stored values. The current design draws them."""
-        return [scene_for(record, dpi, values) for record, values in self.labels]
+        scenes = []
+        for (record, values), copies in groupby(self.labels):
+            scene = scene_for(record, dpi, values)
+            scenes.extend(scene for _ in copies)
+        return scenes
 
     def job(self, document: LabelDocument) -> Job:
         """A job for the print system: the media and the start slot of the first job."""

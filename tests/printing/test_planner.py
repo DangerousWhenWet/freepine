@@ -82,6 +82,8 @@ def test_copies_repeat_each_record_with_its_counter_position():
     document = serial_label()
     job = planner.plan(document, no_values, 3, Choices(records=[0, 1, 2], copies=2))
     assert job.plan() == [(0, 0), (0, 0), (1, 1), (1, 1), (2, 2), (2, 2)]
+    assert job.label_count() == 6
+    assert job.plan(limit=3) == [(0, 0), (0, 0), (1, 1)]
     assert job.label_records() == [0, 0, 1, 1, 2, 2]
     texts = [job.counter_values(p, MOMENT)["serial"].text for _, p in job.plan()]
     assert texts == ["7", "7", "8", "8", "9", "9"]  # copies share a number (ADR-0026)
@@ -127,14 +129,14 @@ def test_all_labels_of_a_job_share_one_time(monkeypatch):
             return MOMENT + timedelta(days=cls.calls)  # a slow job: the clock moves on
 
     monkeypatch.setattr(planner, "datetime", Clock)
-    job = planner.plan(serial_label(), no_values, 0, Choices(records=[0], numbers=3))
+    job = planner.plan(serial_label(), no_values, 0, Choices(records=[0], numbers=3, copies=2))
     seen = []
 
     def scene_for(record, dpi, counters):
         seen.append(f"{counters['serial'].text} {counters['day'].text}")
         return record
 
-    assert job.scenes(scene_for, 300) == [0, 0, 0]
+    assert job.scenes(scene_for, 300) == [0] * 6
     assert seen == ["7 19.12.2026", "8 19.12.2026", "9 19.12.2026"]
     assert Clock.calls == 1
 

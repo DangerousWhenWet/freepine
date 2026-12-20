@@ -15,6 +15,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from enum import Enum
+from itertools import islice
 from threading import Event
 from typing import Any
 
@@ -265,7 +266,7 @@ class Job:
 
     def totals(self, cancel: Event | None = None) -> Totals:
         plans = self.record_plans(cancel)
-        labels = len(self.plan())
+        labels = self.label_count()
         pages = None
         if imposed(self.document.media):
             try:
@@ -299,13 +300,21 @@ class Job:
             records = records[:1] * clamp(self.choices.numbers)
         return records
 
-    def plan(self) -> list[tuple[int, int]]:
-        """(record, position) of each printed label: the copies of a record follow each
-        other, with the same counter numbers."""
+    def runs(self) -> list[tuple[int, int, int]]:
+        """Record, counter position and copies for each distinct output in order."""
         quantities = {p.record: p.quantity for p in self.record_plans()}
         if self.counted:
             quantities = dict.fromkeys(quantities, clamp(self.choices.copies))
-        return [(r, p) for p, r in enumerate(self.printed_records()) for _ in range(quantities[r])]
+        return [(r, p, quantities[r]) for p, r in enumerate(self.printed_records())]
+
+    def label_count(self) -> int:
+        """Count labels without allocating a pair for every copy."""
+        return sum(copies for _, _, copies in self.runs())
+
+    def plan(self, limit: int | None = None) -> list[tuple[int, int]]:
+        """Record and counter position of each label, including every copy."""
+        labels = ((r, p) for r, p, copies in self.runs() for _ in range(copies))
+        return list(islice(labels, limit))
 
     def label_records(self) -> list[int]:
         """The record of each printed label."""
@@ -323,7 +332,7 @@ class Job:
         media = self.document.media
         if not imposed(media):
             return [[]]
-        return used_slots(media, len(self.plan()), self.slots())
+        return used_slots(media, self.label_count(), self.slots())
 
     def counter_values(self, position: int, moment: datetime | None = None) -> dict[str, Value]:
         """The counter values of the label at this position among the numbers of the job,
@@ -365,7 +374,12 @@ class Job:
     def scenes(self, scene_for: SceneFor, dpi: float) -> list[Scene]:
         """One scene per printed label, in order, all with the same print time."""
         self.moment = moment = self.moment or datetime.now()
-        return [scene_for(r, dpi, self.counter_values(p, moment)) for r, p in self.plan()]
+        scenes = []
+        for record, position, copies in self.runs():
+            scene = scene_for(record, dpi, self.counter_values(position, moment))
+            # The print backends read the scene. Only its placement varies by copy.
+            scenes.extend([scene] * copies)
+        return scenes
 
     def problems(
         self,
@@ -448,7 +462,7 @@ class Job:
             return too_many
         if not self.choices.records:
             return "No records are selected."
-        if not self.plan():
+        if not self.label_count():
             plans = self.record_plans()
             if plans and all(p.result is Result.ZERO for p in plans):
                 return "No label prints: the quantity is 0 in every selected record."

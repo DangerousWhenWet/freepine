@@ -1283,6 +1283,7 @@ class LabelView:
             save_defaults=self.save_print_defaults,
             reload_data=self.reload_print_data,
             data=lambda: self.session.data,
+            assets=lambda: self.session.package.assets,
         )
 
     def build(self) -> None:
