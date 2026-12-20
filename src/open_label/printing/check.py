@@ -251,6 +251,7 @@ def data_problems(
     names = {v.id: v.name for v in document.variables}
     provisional: dict[str, Value] = {}
     empty: dict[str, list[int]] = {}
+    unmatched: dict[str, list[int]] = {}  # lookups without a row (ADR-0037)
     for record in sorted(set(records)):
         values = values_for(record)
         for variable in used:
@@ -259,6 +260,8 @@ def data_problems(
                 continue
             if value.provisional:
                 provisional.setdefault(variable, value)
+            elif value.no_match:
+                unmatched.setdefault(variable, []).append(record)
             elif not value.text.strip():
                 empty.setdefault(variable, []).append(record)
     problems = []
@@ -272,6 +275,11 @@ def data_problems(
         if variable in empty:
             problems.append(
                 Problem(f'"{names[variable]}" is empty in {record_list(empty[variable])}.')
+            )
+        if variable in unmatched:
+            where = record_list(unmatched[variable])
+            problems.append(
+                Problem(f'"{names[variable]}" is empty in {where}: the lookup found no row.')
             )
     return problems
 

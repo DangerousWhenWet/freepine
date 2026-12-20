@@ -32,6 +32,9 @@ class Snapshot:
     # Values from the print form (`FormState.values("job")`): they replace the stored
     # stand-ins of prompted fields in every record.
     inputs: Mapping[str, Value] = field(default_factory=dict)
+    # Fills the fields of lookup sources again after the inputs (ADR-0037): a prompted
+    # field can be the key of a lookup. `DataSet.lookups`.
+    lookup: Callable[[Mapping[str, Value]], Mapping[str, Value]] | None = None
     _cache: dict[RecordId, Mapping[str, Value]] = field(default_factory=dict, repr=False)
 
     @property
@@ -48,7 +51,10 @@ class Snapshot:
         """Every field's value for a record, checked or not, selected or not."""
         if record not in self._cache:
             values = self.values_for(record)
-            self._cache[record] = {**values, **self.inputs} if self.inputs else values
+            if self.inputs:
+                values = {**values, **self.inputs}
+                values = self.lookup(values) if self.lookup is not None else values
+            self._cache[record] = values
         return self._cache[record]
 
     def fingerprint(self, record: RecordId) -> str:

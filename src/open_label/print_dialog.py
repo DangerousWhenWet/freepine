@@ -161,6 +161,7 @@ class PrintDialog:
         profile_changed: Callable[[], None] = lambda: None,
         values_for: Callable[[int], Mapping[str, Value]] = lambda _record: {},
         label_state: Callable[[], LabelState] | None = None,
+        lookups: Callable[[Mapping[str, Value]], Mapping[str, Value]] | None = None,
         counters_changed: Callable[[LabelState], None] = lambda _state: None,
         save_defaults: Callable | None = None,
         reload_data: Callable = lambda: None,
@@ -170,6 +171,8 @@ class PrintDialog:
         # The open label's counters and print history (ADR-0036). A job keeps the state of
         # the label that submitted it, also if another label is open when it ends (#189).
         self.label_state = label_state or (lambda: LabelState(self.document()))
+        # Fills looked-up fields again when an input is their key (ADR-0037)
+        self.lookups = lookups or (lambda values: values)
         self.counters_changed = counters_changed
         self.first: dict[str, int] = {}  # the first number of each counter in this job
         self.chosen: set[str] = set()  # counters whose first number the user typed
@@ -525,6 +528,7 @@ class PrintDialog:
             self.record_count(),
             self.values_for,
             inputs=self.state.values(),
+            lookup=self.lookups,
         )
 
     def _navigate(self, delta):
@@ -791,8 +795,9 @@ class PrintDialog:
                     current.record,
                     dpi,
                     {
-                        **job.snapshot.values(current.record),
-                        **self.state.values(),
+                        **self.lookups(
+                            {**job.snapshot.values(current.record), **self.state.values()}
+                        ),
                         **job.counter_values(current.position),
                     },
                 )
@@ -800,7 +805,11 @@ class PrintDialog:
             scene = self.proof.scene
             # Check the values for this step with its own counter numbers.
             snapshot = Snapshot(
-                document, job.snapshot.count, job.snapshot.values, inputs=self.state.values()
+                document,
+                job.snapshot.count,
+                job.snapshot.values,
+                inputs=self.state.values(),
+                lookup=self.lookups,
             )
             first = {
                 v.id: job.choices.first[v.id] + step.position * v.counter.step

@@ -16,7 +16,7 @@ import uuid
 from collections.abc import Iterator
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -65,6 +65,20 @@ class Model(BaseModel):
 # ---------------------------------------------------------------- data
 
 
+class Lookup(Model):
+    """A lookup source gives one row per record: the row whose `key_column` equals the
+    value of the field `key_field` (ADR-0037). A source without a lookup drives the
+    records. A lookup without its key is incomplete: the label does not print."""
+
+    key_column: str | None = None
+    key_field: Id | None = None
+    ignore_case: bool = False
+
+    @property
+    def complete(self) -> bool:
+        return self.key_column is not None and self.key_field is not None
+
+
 class CsvSource(Model):
     """A CSV file. The path is relative to the document when possible."""
 
@@ -76,6 +90,7 @@ class CsvSource(Model):
     encoding: str = "utf-8"
     delimiter: Annotated[str, Field(min_length=1, max_length=1)] = ","
     has_header: bool = True
+    lookup: Lookup | None = None  # None: the driving source
 
 
 SQL_DRIVERS = ("sqlite", "postgresql", "mysql", "odbc")
@@ -108,6 +123,7 @@ class SqlSource(Model):
     query: str
     parameters: list[SqlParameter] = Field(default_factory=list)
     row_limit: Literal[100, 1000, 10000, 100000] = 10000
+    lookup: Lookup | None = None  # None: the driving source
 
     @model_validator(mode="after")
     def _sqlite_needs_a_path(self) -> SqlSource:
@@ -680,6 +696,7 @@ class LabelDocument(Model):
                     f"variable {variable.name!r} refers to unknown source {variable.source!r}"
                 )
 
+        self._check_sources()
         self._check_print()
 
         hashes = [a.sha256 for a in self.assets]
@@ -702,6 +719,51 @@ class LabelDocument(Model):
             for ref in refs:
                 if ref not in variable_ids:
                     raise ValueError(f"element {element.id!r} refers to unknown variable {ref!r}")
+
+    def driving(self) -> CsvSource | SqlSource | None:
+        """The source that gives the records, or None: then the label has one record."""
+        return next((s for s in self.sources if s.lookup is None), None)
+
+    def lookup_order(self) -> list[CsvSource | SqlSource]:
+        """The complete lookup sources, each after the sources that its key comes from."""
+        fields = {v.id: v for v in self.variables}
+        waiting = [s for s in self.sources if s.lookup is not None and s.lookup.complete]
+        done: set[str] = {s.id for s in self.sources if s.lookup is None}
+        order = []
+        while waiting:
+            ready = [s for s in waiting if fields[s.lookup.key_field].source in (None, *done)]
+            if not ready:  # a cycle: _check_sources refuses it
+                break
+            for source in ready:
+                order.append(source)
+                done.add(source.id)
+                waiting.remove(source)
+        return order
+
+    def incomplete_lookups(self) -> list[str]:
+        """Messages for lookup sources without a key: the label does not print."""
+        return [
+            f'Choose the key column and the key field of the lookup source "{s.name}".'
+            for s in self.sources
+            if s.lookup is not None and not s.lookup.complete
+        ]
+
+    def _check_sources(self) -> None:
+        if sum(s.lookup is None for s in self.sources) > 1:
+            raise ValueError("only one source can drive the records; the others are lookups")
+        fields = {v.id: v for v in self.variables}
+        for source in self.sources:
+            lookup = source.lookup
+            if lookup is None or lookup.key_field is None:
+                continue
+            if lookup.key_field not in fields:
+                name, key = source.name, lookup.key_field
+                raise ValueError(f"the lookup source {name!r} refers to unknown field {key!r}")
+            if fields[lookup.key_field].source == source.id:
+                raise ValueError(f"the lookup source {source.name!r} cannot use its own field")
+        complete = [s for s in self.sources if s.lookup is not None and s.lookup.complete]
+        if len(self.lookup_order()) != len(complete):
+            raise ValueError("the lookup sources depend on each other in a cycle")
 
     def _check_print(self) -> None:
         settings = self.print
@@ -737,6 +799,24 @@ class LabelDocument(Model):
         order = [i for i in (self.print.form if self.print else []) if i in prompted]
         order += [i for i in prompted if i not in order]
         return [prompted[i] for i in order]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _roles(cls, data: Any) -> Any:
+        """A file from before ADR-0037 can have several sources without roles: the first
+        drives the records, the others become lookups without a key."""
+        if isinstance(data, dict) and isinstance(data.get("sources"), list):
+            sources = data["sources"]
+            seen = False
+            changed = []
+            for source in sources:
+                if isinstance(source, dict) and "lookup" not in source:
+                    if seen:
+                        source = {**source, "lookup": {}}
+                    seen = True
+                changed.append(source)
+            data = {**data, "sources": changed}
+        return data
 
     @model_validator(mode="after")
     def _check(self) -> LabelDocument:

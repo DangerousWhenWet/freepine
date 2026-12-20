@@ -13,7 +13,6 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from open_label.data.dataset import ONE_SOURCE
 from open_label.document.model import (
     FIT,
     Asset,
@@ -23,6 +22,7 @@ from open_label.document.model import (
     GroupElement,
     Guides,
     LabelDocument,
+    Lookup,
     Media,
     PrintSettings,
     SqlSource,
@@ -336,15 +336,18 @@ def _variable(document: LabelDocument, variable_id: str) -> Variable:
 class AddSource(Command):
     """Link a data source (ADR-0027)."""
 
-    source: CsvSource
+    source: CsvSource | SqlSource
     label: str = "Link data"
 
     def apply(self, document: LabelDocument) -> None:
+        """A source linked to a label that has a driving source becomes a lookup source
+        without a key: the user chooses the key next (ADR-0037)."""
         if any(s.id == self.source.id for s in document.sources):
             raise EditError("A source with the same ID already exists.")
-        if document.sources:  # until lookup sources exist (ADR-0037, #249)
-            raise EditError(ONE_SOURCE)
-        document.sources.append(self.source.model_copy(deep=True))
+        source = self.source.model_copy(deep=True)
+        if source.lookup is None and document.driving() is not None:
+            source.lookup = Lookup()
+        document.sources.append(source)
 
     def revert(self, document: LabelDocument) -> None:
         document.sources = [s for s in document.sources if s.id != self.source.id]
@@ -433,6 +436,9 @@ class RemoveVariables(Command):
         document.variables = [v for v in document.variables if v.id not in gone]
         if self.source_id is not None:
             document.sources = [s for s in document.sources if s.id != self.source_id]
+        for source in document.sources:  # a lookup whose key is gone needs a new one
+            if source.lookup is not None and source.lookup.key_field in gone:
+                source.lookup.key_field = None
 
     def revert(self, document: LabelDocument) -> None:
         document.sources = [s.model_copy(deep=True) for s in self._old_sources]
