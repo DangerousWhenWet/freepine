@@ -141,6 +141,21 @@ same as in [release-keys.md](release-keys.md). Change both places together.
 `tests/fixtures/release-0.0.1rc1/` holds a checksum file that the release workflow signed
 with key 1.
 
+`src/open_label/update_install.py` installs a checked update:
+
+- Windows, installed with the installer (`unins000.exe` is in the program folder): the
+  new installer must have a valid Authenticode signature (WinVerifyTrust). It runs with
+  `/SILENT /CLOSEAPPLICATIONS`, in the same mode as the running copy (`/CURRENTUSER`, or
+  `/ALLUSERS` under Program Files), and with `/relaunch=1`, which starts OpenLabel again
+  at the end (`open-label.iss`). The app quits after it starts the installer.
+- Linux, run as an AppImage (`$APPIMAGE`): the new AppImage is downloaded into the same
+  folder and replaces the old file, under the same name, after all checks.
+- The portable zip, a Python install and other copies do not update themselves. The
+  user gets the link to the release page.
+
+The installer signed with the test certificate (issue #186) is valid only on machines that
+trust that certificate.
+
 ## Change the file format
 
 The format is described in [`file-format.md`](file-format.md).
