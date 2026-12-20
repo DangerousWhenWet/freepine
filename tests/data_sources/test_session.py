@@ -103,6 +103,32 @@ def test_save_as_to_another_folder_keeps_the_link(workspace):
     assert reopened.data.values()[part.id].text == "0001"
 
 
+def test_a_failed_save_as_changes_nothing(tmp_path):
+    """Issue #190: a Save As that fails keeps the links and the file of the document."""
+    original = tmp_path / "original"
+    original.mkdir()
+    linked_session, source, part = linked((original, _write(original / "parts.csv", "0001")))
+    _write(tmp_path / "parts.csv", "9999")  # what "../parts.csv" would find
+    before = (source.path, source.absolute_path)
+    with pytest.raises(OSError):
+        linked_session.save(original / "missing" / "label.olabel")
+    assert (source.path, source.absolute_path) == before
+    assert linked_session.path == original / "label.olabel"
+    assert linked_session.data.document_dir == original
+    linked_session.refresh()
+    assert linked_session.data.values()[part.id].text == "0001"
+    # The next save goes to the old file, with the old link.
+    linked_session.save()
+    reopened = DocumentSession.open(original / "label.olabel")
+    assert reopened.document.sources[0].path == "parts.csv"
+    assert reopened.data.values()[part.id].text == "0001"
+
+
+def _write(path, part_number):
+    path.write_text(f"PN,Description\n{part_number},Bolt\n", encoding="utf-8")
+    return path
+
+
 def test_unsaved_document_links_with_an_absolute_path(workspace):
     folder, csv = workspace
     session = DocumentSession.new(Media(width=62, height=29))
