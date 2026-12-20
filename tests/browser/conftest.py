@@ -1,3 +1,4 @@
+import itertools
 import json
 import os
 import shutil
@@ -14,10 +15,25 @@ ROOT = Path(__file__).parent.parent.parent
 DRIVER = Path(__file__).parent / "driver.py"
 
 
+# Ports for the app servers. Each pytest-xdist worker has its own range, below the
+# ranges that Linux (32768-60999) and Windows (49152-65535) give to new connections. A port
+# from bind(0) is free only until it is released: another worker could then start its
+# server on it, and this test would talk to that server.
+PORTS_PER_WORKER = 400
+_worker = os.environ.get("PYTEST_XDIST_WORKER", "gw0").removeprefix("gw")
+_ports = itertools.count(20000 + PORTS_PER_WORKER * (int(_worker) if _worker.isdigit() else 0))
+
+
 def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    for _ in range(PORTS_PER_WORKER):
+        port = next(_ports)
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue  # used by another program
+        return port
+    raise RuntimeError("no free port for the app server")
 
 
 def _clean_env() -> dict[str, str]:
@@ -35,6 +51,12 @@ def serve():
     servers: list[subprocess.Popen] = []
 
     def start(document: Path) -> str:
+        for _ in range(3):  # a server that exits at once could not use its port
+            if url := attempt(document):
+                return url
+        pytest.fail("the app did not start")
+
+    def attempt(document: Path) -> str | None:
         port = _free_port()
         server = subprocess.Popen(
             [
@@ -54,11 +76,15 @@ def serve():
         servers.append(server)
         url = f"http://127.0.0.1:{port}/"
         for _ in range(100):
+            if server.poll() is not None:
+                return None
             try:
                 urllib.request.urlopen(url, timeout=1)
-                return url
             except OSError:
                 time.sleep(0.1)
+                continue
+            time.sleep(0.2)
+            return url if server.poll() is None else None  # the answer came from this server
         pytest.fail("the app did not start")
 
     yield start
@@ -92,7 +118,7 @@ def run_steps():
         assert lines, f"driver failed: {result.stderr[-1500:]}"
         results = json.loads(lines[-1])
         errors = [r for r in results if "error" in r]
-        assert not errors, errors
+        assert not errors, f"{errors}\n{result.stderr[-3000:]}"
         return [r["ok"] for r in results]
 
     return run
