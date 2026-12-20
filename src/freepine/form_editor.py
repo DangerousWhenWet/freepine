@@ -4,8 +4,17 @@ from collections.abc import Callable
 
 from nicegui import ui
 
+from freepine.data.dataset import DataSet
 from freepine.document.model import INPUTS, LabelDocument, PrintSettings, Prompt, Variable
-from freepine.editing.commands import AddVariable, EditError, History, SetPrint, SetVariable
+from freepine.editing.commands import (
+    AddVariable,
+    EditError,
+    History,
+    SetPrint,
+    SetVariable,
+    rename_field,
+)
+from freepine.expression_input import expression_input
 from freepine.form_view import FormView
 from freepine.printing.form import FormState, form
 from freepine.properties import BoundFields
@@ -54,9 +63,13 @@ class FormEditor(BoundFields):
         document: Callable[[], LabelDocument],
         history: Callable[[], History],
         free_name: Callable[[LabelDocument, str], str],
+        data: Callable[[], DataSet],
+        current: Callable[[], int],
     ) -> None:
         super().__init__(history)
         self.document = document
+        self.data = data
+        self.current = current
         self.free_name = free_name
         self.selected: str | None = None
         self.shape = None
@@ -160,7 +173,25 @@ class FormEditor(BoundFields):
                 self.view = FormView(state, "preview", self._choose)
                 self.view.section("job", FREQUENCY[False])
                 self.view.section("label", FREQUENCY[True])
+            _, keys = self.document().dependent_fields(set(self.view.inputs))
+            for key, widget in self.view.inputs.items():
+                if key in keys and isinstance(widget, ui.input):
+                    widget.on("blur", self.update_defaults)
+                    widget.on("keydown.enter", self.update_defaults)
+                else:
+                    widget.on_value_change(self.update_defaults)
+        self.update_defaults()
         self.view.highlight(self.selected)
+
+    def update_defaults(self):
+        if not self.opened or not self.view or self.view.showing:
+            return
+        state = self.view.state
+        if not any(item.prompt.default for item in state.form.fields):
+            return
+        data = self.data()
+        values = data.lookups({**data.values(self.current()), **state.values()})
+        self.view.show(state.update_defaults(values))
 
     def select(self, field: str) -> None:
         self.selected = field
@@ -281,7 +312,7 @@ class FormEditor(BoundFields):
         self._field(
             self.name,
             lambda: self._variable(v.id).name,
-            lambda name: SetVariable.build(self.document(), v.id, "Rename field", name=name),
+            lambda name: rename_field(self.document(), v.id, name),
         )
         self._text("caption", "Caption")
         self._text("help", "Help")
@@ -302,13 +333,15 @@ class FormEditor(BoundFields):
             self._text(key, title, True)
         if v.prompt.input == "choice":
             self._choices(len(v.prompt.choices))
-        default = self._input("Default", "default")
-        default.tooltip("Use quotes for text, for example 'Hello'. Enter numbers without quotes.")
-        self._field(
-            default,
-            lambda: p.text if (p := self._prompt().default) else "",
-            lambda text: self._change("default", {"text": text} if text else None),
-        )
+        expression_input(
+            self,
+            self.document,
+            lambda: self._prompt().default,
+            lambda value: self._change("default", value),
+            "prompt-default",
+            "Default",
+            "'Hello' or 1 + 2",
+        ).tooltip("Enter an expression, for example 'Hello', 1 + 2 or a field name.")
         for key, label in [("required", "Required"), ("remember", "Remember last entry")]:
             self._field(
                 ui.checkbox(label).props("dense").mark(f"prompt-{key}"),

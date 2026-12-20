@@ -228,3 +228,31 @@ async def test_preview_group_order_and_moving_across_groups(part_label):
         widget(user, "prompt-input").value = "date"
         widget(user, "preview-2-input").value = "invalid"
         assert "date" in widget(user, "preview-2-error").text
+
+
+async def test_default_binds_to_the_field_after_rename(part_label):
+    async with user_simulation(root=app.root) as user:
+        await open_data(user)
+        widget(user, "data-view").value = "form"
+        user.find(marker="add-prompt").click()
+        widget(user, "prompt-name").value = "Greeting"
+        widget(user, "prompt-default").value = "'Hi'"
+        user.find(marker="add-prompt").click()
+        widget(user, "prompt-default").value = "greeting + '!'"
+        first, second = part_label.document.prompted()
+        assert second.prompt.default.refs == {"greeting": first.id}
+        user.find(marker="show-form-preview").click()
+        assert widget(user, "preview-2-input").value == "Hi!"
+        widget(user, "preview-1-input").value = "Trial"
+        assert widget(user, "preview-2-input").value == "Trial!"
+        widget(user, "preview-2-input").value = "Override"
+        widget(user, "preview-1-input").value = "Changed"
+        assert widget(user, "preview-2-input").value == "Override"
+        user.find(marker="reset-preview").click()
+        user.find(marker="preview-1").click()
+        widget(user, "prompt-name").value = "Welcome"
+        user.find(marker="preview-2").click()
+        assert widget(user, "prompt-default").value == "welcome + '!'"
+        assert widget(user, "preview-2-input").value == "Hi!"
+        widget(user, "prompt-default").value = "welcome +"
+        assert "character" in widget(user, "prompt-default-error").text

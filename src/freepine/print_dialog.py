@@ -423,7 +423,7 @@ class PrintDialog:
                 )
 
     def _edit_key(self, key):
-        if self.busy or not self.dialog.value:
+        if self.form_view.showing or self.busy or not self.dialog.value:
             return
         self.editing_key = key
         self.waiting_enter = None
@@ -737,7 +737,7 @@ class PrintDialog:
         self.profile_changed()
 
     def _changed(self, _event: object = None) -> None:
-        if self.dialog.value:  # only while open: open() refreshes anyway
+        if self.dialog.value and not self.form_view.showing:
             self.refresh()
 
     def _profile(self) -> Profile | None:
