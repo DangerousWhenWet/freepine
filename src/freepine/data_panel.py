@@ -97,9 +97,11 @@ class DataPanel(BoundFields):
         source_read: Callable[[], None],
         review: Callable[[str], None] = lambda source_id: None,
         edit_sql: Callable[[str | None], None] = lambda source_id: None,
+        current: Callable[[], int] = lambda: 0,
     ) -> None:
         super().__init__(lambda: session().history)
         self.session = session
+        self.current = current
         self.pick_csv = pick_csv
         self.source_read = source_read
         self.review = review  # ask whether a query that has not run may run (ADR-0028)
@@ -115,7 +117,9 @@ class DataPanel(BoundFields):
             .mark("data-view")
         )
         self.switch = switch
-        self.form_editor = FormEditor(self.document, self.history, free_name)
+        self.form_editor = FormEditor(
+            self.document, self.history, free_name, lambda: self.session().data, self.current
+        )
         self.form_editor.container.bind_visibility_from(switch, "value", value="form")
         self.container = ui.column().classes("w-full ol-inspector").mark("data-panel")
         self.container.bind_visibility_from(switch, "value", value="data")
