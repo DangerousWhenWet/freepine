@@ -376,6 +376,40 @@ class SetSource(Command):
                 document.sources[index] = self._old.model_copy(deep=True)
 
 
+def set_lookup(document: LabelDocument, source_id: str, lookup: Lookup) -> SetSource:
+    """The command that gives a lookup source a new key (ADR-0037). Raises EditError for a
+    key that would make a cycle."""
+    source = next((s for s in document.sources if s.id == source_id), None)
+    if source is None or source.lookup is None:
+        raise EditError("The source is not a lookup source.")
+    command = SetSource(source.model_copy(update={"lookup": lookup}, deep=True), "Change lookup")
+    _check_with(document, command)
+    return command
+
+
+@dataclass
+class MakeDriving(Command):
+    """Make a lookup source drive the records. The old driving source becomes a lookup
+    without a key: the user chooses one next (ADR-0037)."""
+
+    source_id: str
+    label: str = "Make driving source"
+    _old: list = field(default_factory=list)
+
+    def apply(self, document: LabelDocument) -> None:
+        if not any(s.id == self.source_id for s in document.sources):
+            raise EditError("The source does not exist.")
+        self._old = [s.model_copy(deep=True) for s in document.sources]
+        for source in document.sources:
+            if source.id == self.source_id:
+                source.lookup = None
+            elif source.lookup is None:
+                source.lookup = Lookup()
+
+    def revert(self, document: LabelDocument) -> None:
+        document.sources = [s.model_copy(deep=True) for s in self._old]
+
+
 def variable_uses(document: LabelDocument, variable_ids: set[str]) -> list[ElementBase]:
     """The text and barcode elements that use any of these variables."""
     found = []
