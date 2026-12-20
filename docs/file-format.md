@@ -163,13 +163,21 @@ first print of a saved label.
   A file with another document ID belongs to another label and is not used.
 - Events: `reserve` (before a job is sent: `job`, `time`, `computer`, `user`, and
   `counters`, each with `variable`, `first`, `last` and `step`), `result` (`job`, `outcome`
-  `submitted` or `voided`, and `error` for `voided`), `job` (the details of an accepted job),
+  `submitted` or `voided`, and `error` for `voided`), `job` (an accepted job: `time`, `printer`, `profile`, `print_job`, `media`, `document_hash`, `records`, `copies`, `start`, `label_count`, and `labels`: for each run of copies its `record`, `copies`, `values` and `serials`),
   `test` (`time`, `printer`), `next` (`variable`, `value`: set in the Data panel) and `note`.
 - A counter's next value is the largest of its start, its last `next` event and its highest
   reserved number plus the step. Reserved numbers count also when their job has no result.
 - Every job of a saved label is reserved before it is sent, also without counters. A
   label without a document ID must be saved before it prints. A test print writes a
   `test` event only to a state file that exists.
+- A reprint has its own `reserve` with no counters and `reprint_of` (the first job's ID),
+  then `result` and `job`. It prints the stored values with the current design.
+  `document_hash` is the SHA-256 of the canonical `document.json` of the open label: when
+  it differs, the History view says "The label changed since this job."
+- The `job` events hold the printed values, which can be personal or business data. Keep
+  the state file with the same care as the data sources.
+- In Git, commit `*.olabel-state` to keep the history with the label, or add it to
+  `.gitignore` to keep only the design.
 - A writer holds `part-label.olabel-state.lock`, made with exclusive create, while it reads
   the new lines and appends. A lock older than 60 seconds is removed, with a `note`.
 
