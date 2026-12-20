@@ -111,6 +111,11 @@ These rules come from the review of the design against the dialog study (#233, #
   the second is missing data that needs **Print anyway**.
 - **Defaults:** a remembered value wins over the default expression. A remembered per-label
   value is filled in, and the operator confirms it for each label with Enter.
+- **Default details (#346):** a default is calculated with the record's values, after the
+  lookups and computed fields. The form shows it for the current record; each printed record
+  uses its own. A checkbox without a default is unchecked, also in the editor. A default
+  that fails, or a checkbox default that is not true or false, gives an empty value. A date
+  default keeps only the date.
 - **Per-label steps:** Enter in the last job-level input goes to label 1. In a label step, the
   last per-label input acts like the last input of the form: it moves to **Print label**, or
   prints when `print_when_complete` is on. Only the current label's inputs are checked. A job

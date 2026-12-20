@@ -28,7 +28,6 @@ from freepine.printing.form import (
     Remembered,
     StaleProof,
     check_value,
-    default_text,
     form,
     needs_steps,
 )
@@ -114,15 +113,6 @@ def test_input_checks(prompt, text, state, message):
     assert result.state == state
     assert message in result.message
     assert result.blocks is (state in ("empty", "malformed"))
-
-
-@pytest.mark.parametrize(
-    ("text", "value"),
-    [("'L1'", "L1"), ("12", "12"), ("1.5", "1.5"), ("True", "true"), ("lot | upper", ""), ("", "")],
-)
-def test_literal_defaults_until_expressions_exist(text, value):
-    assert default_text(Expression(text=text)) == value
-    assert default_text(None) == ""
 
 
 def two_inputs() -> Form:

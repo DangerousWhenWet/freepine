@@ -8,7 +8,6 @@ stale. The views own focus and Enter. Nothing here imports NiceGUI.
 
 from __future__ import annotations
 
-import ast
 import json
 import os
 import re
@@ -19,8 +18,9 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Literal
 
+from freepine.data.computed import Expressions
 from freepine.data.dataset import Value
-from freepine.document.model import Expression, LabelDocument, Prompt
+from freepine.document.model import LabelDocument, Prompt
 from freepine.printing.planner import Check, Job, Reason, RecordPlan, Result
 from freepine.printing.selection import RecordId
 from freepine.render.scene import Scene
@@ -38,6 +38,9 @@ class FormField:
     help: str
     group: str
     prompt: Prompt
+    # The default without data: literals and expressions of literals. The print dialog
+    # calculates it again with the record's values (#346).
+    default: str = ""
 
 
 @dataclass(frozen=True)
@@ -78,8 +81,17 @@ def _grouped(fields: list[FormField]) -> tuple[FormField, ...]:
 
 def form(document: LabelDocument) -> Form:
     """The form of a label, from `LabelDocument.prompted()`."""
+    expressions = Expressions(document)
     fields = [
-        FormField(v.id, v.name, v.prompt.caption or v.name, v.prompt.help, v.prompt.group, v.prompt)
+        FormField(
+            v.id,
+            v.name,
+            v.prompt.caption or v.name,
+            v.prompt.help,
+            v.prompt.group,
+            v.prompt,
+            expressions.default_text(v, {}.get),
+        )
         for v in document.prompted()
         if v.prompt is not None
     ]
@@ -171,22 +183,6 @@ def _in_range(prompt: Prompt, value, parse: Callable) -> InputCheck:
     return VALID
 
 
-def default_text(default: Expression | None) -> str:
-    """A default as text. Until expressions are evaluated (#238), only a literal (text,
-    number or true/false) gives a value; any other expression gives an empty default."""
-    if default is None:
-        return ""
-    try:
-        value = ast.literal_eval(default.text.strip())
-    except (ValueError, SyntaxError, MemoryError, RecursionError):
-        return ""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (str, int, float)):
-        return str(value)
-    return ""
-
-
 # ---------------------------------------------------------------- state
 
 
@@ -206,10 +202,7 @@ class FormState:
     @classmethod
     def start(cls, form: Form, remembered: Mapping[str, str] | None = None) -> FormState:
         """A new form: defaults from the prompts, remembered values for `remember` fields."""
-        defaults = {f.id: default_text(f.prompt.default) for f in form.fields}
-        for item in form.fields:  # a box that nobody checked has its unchecked value
-            if item.prompt.input == "checkbox" and not defaults[item.id]:
-                defaults[item.id] = item.prompt.unchecked_value
+        defaults = {f.id: f.default for f in form.fields}
         kept = {
             f.id: (remembered or {})[f.id]
             for f in form.fields
@@ -239,6 +232,24 @@ class FormState:
         keeps winning."""
         self.defaults[field_id] = text
 
+    def from_default(self, field_id: str) -> bool:
+        """Nobody typed a value, and none is remembered: the default shows."""
+        return field_id not in self.typed and field_id not in self.remembered
+
+    def update_defaults(self, values: Mapping[str, Value]) -> list[str]:
+        """Take the defaults that the data calculated (#346): `values` are the record's
+        values with `values()` laid over them, after lookups. Returns the fields whose
+        shown value changed."""
+        changed = []
+        for item in self.form.fields:
+            value = values.get(item.id)
+            if value is None or not value.defaulted or value.text == self.defaults.get(item.id):
+                continue
+            self.set_default(item.id, value.text)
+            if self.from_default(item.id):
+                changed.append(item.id)
+        return changed
+
     def check(self, field_id: str) -> InputCheck:
         result = check_value(self.form.field(field_id).prompt, self.value(field_id))
         if result.state == "valid" and field_id in self._no_match:
@@ -261,7 +272,7 @@ class FormState:
     def values(self, level: Level | None = None) -> dict[str, Value]:
         """The entered values, as the planner overlays them on the record's values."""
         fields = self.form.fields if level is None else self.fields(level)
-        return {f.id: Value(self.value(f.id)) for f in fields}
+        return {f.id: Value(self.value(f.id), defaulted=self.from_default(f.id)) for f in fields}
 
     # Lookups run off the UI thread (#252). The view starts one when a key input loses
     # focus or gets Enter, and waits while it is pending.
