@@ -1391,7 +1391,8 @@ class LabelView:
             self.fit_button.props["aria-pressed"] = "true"
             _tool(None, "Actual size (Ctrl+1)", self.zoom_actual, "zoom-100", "1:1")
             ui.separator().props("vertical inset")
-            ui.label(f"{TITLE} {display_version()}").mark("app-version")
+            version = f"{TITLE} {display_version()}"
+            ui.label(version).classes("ol-version").props(f'title="{version}"').mark("app-version")
 
         self.load(self.session, self.open_error)
 
