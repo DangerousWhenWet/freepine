@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenLabel · Dialog lab</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#20344d;--navy:#223953;--muted:#526980;--line:#c2cfdd;--blue:#155da5;--wash:#e4effb;--paper:#fff;--work:#e8edf3;--warn:#824511}
+body{margin:0;background:#f2f5f9;color:var(--ink);font:14px/1.45 system-ui,sans-serif}
+main{max-width:1430px;margin:auto;padding:0 24px 40px}
+header,nav,.row,.title,.actions,.pills{display:flex;align-items:center;gap:8px}
+header{padding:18px 0;border-bottom:1px solid var(--line)}
+header b{font-size:17px}header small,h3{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted)}
+h1{font-size:25px;letter-spacing:-.5px;margin:20px 0 6px}
+h2{font-size:18px;margin:0}h3{margin:0 0 8px}p{margin:5px 0 12px}
+nav{margin:12px 0;flex-wrap:wrap}
+a{color:var(--blue)}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:4px;padding:0 9px;height:30px;min-width:0;background:white}
+button{cursor:pointer;white-space:nowrap;font-weight:550}
+button:hover{background:#eef5fe;border-color:#6a96bf}
+button[aria-pressed=true]{background:var(--wash);color:#104d89;border-color:#6396c8}
+button:disabled{opacity:.5;cursor:default}
+button.primary,nav#tasks button[aria-pressed=true]{background:var(--blue);color:white;border-color:var(--blue)}
+button.primary:hover{background:#124982}
+button.danger{background:#a52d32;color:white}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid #d8871e;outline-offset:2px}
+.fill{flex:1;min-width:0}.muted,small{color:var(--muted)}small{font-size:12px}
+#frame{margin:auto;position:relative;overflow:hidden;box-shadow:0 3px 18px #21395221;outline:1px solid #adbdcd}
+#desktop{position:absolute;top:0;left:0;transform-origin:top left;display:grid;grid-template:100% / 100%;place-items:center;font-size:13px;background:var(--work)}
+#desktop>img{width:100%;height:100%;position:absolute;inset:0}
+#desktop:before{content:"";position:absolute;inset:0;background:#152a417a;z-index:1}
+#desktop.live:before{display:none}
+.dialog{position:relative;z-index:2;background:white;border-radius:8px;width:680px;max-width:calc(100% - 40px);max-height:calc(100% - 40px);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 14px 40px #10243740}
+.title{padding:0 16px;height:44px;flex:none;background:var(--navy);color:white}
+.title strong{font-size:15px}.title button{background:none;color:white;border:none;font-size:21px}.title button:hover{background:#466281}
+.title small{color:#dceafa}
+.content{overflow:auto;padding:16px;min-height:0}
+.actions{padding:10px 16px;border-top:1px solid var(--line);background:#f8fafc;flex:none}
+.actions small{max-width:52%}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.form{display:grid;gap:12px;align-content:start;min-width:0}
+label{display:grid;gap:4px;font-weight:550;min-width:0}
+label :is(input,select,textarea){width:100%;font-weight:400}
+label.check{display:flex;align-items:center;font-weight:400;gap:7px}
+input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--blue)}
+textarea{height:80px;padding:8px;font:13px/1.45 monospace}
+.box,.notice,pre{border-radius:5px;background:#f2f6fa;padding:12px;margin:0;white-space:normal;overflow-wrap:anywhere}
+.notice{background:#fff1da;color:var(--warn);border-left:3px solid #c97a19}
+.good{background:#e3f4eb;color:#205e43;border-left:3px solid #359563}
+.pills{gap:4px}.pills button{flex:1}
+.stock{width:100%;display:flex;align-items:center;text-align:left;height:44px;gap:8px}
+.stock span{display:grid;line-height:1.3}.stock small{font-weight:400}
+.stage{background:var(--work);border:1px solid #d2dce6;border-radius:5px;position:relative;min-height:148px;display:grid;place-items:center;padding:18px;overflow:hidden}
+.stage img,.blank{width:100%;box-shadow:0 2px 9px #263b5433;background:white;outline:1px solid #9cb0c4}
+.blank{display:grid;place-items:center;color:#405977;font-size:12px}
+.stage>b{position:absolute;left:10px;top:8px;color:#49617a;font-size:11px;letter-spacing:.6px}
+.preview .stage{min-height:220px}
+.preview .split{grid-template-columns:minmax(0,1fr) 186px}
+.summary{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
+#hint{margin:14px 0;color:var(--muted);min-height:24px}
+#note{margin:15px 0;border-left:3px solid var(--blue);padding:10px 14px;background:white}
+#survey{margin-top:30px}details{background:white;padding:12px 16px;border-bottom:1px solid var(--line)}
+summary{cursor:pointer;font-weight:600}details p{max-width:85ch}
+details img{width:100%;max-width:850px;display:block;border:1px solid var(--line);margin-top:8px}
+#toast{position:absolute;top:8px;z-index:4;background:#123e60;color:white;padding:6px 14px;border-radius:5px;box-shadow:0 2px 9px #142d4933}
+#toast:empty{display:none}
+code{background:#e4eaf1;padding:1px 4px}
+@media(max-width:850px){main{padding:0 10px 20px}header{flex-wrap:wrap}nav{gap:5px}nav button{font-size:13px}}
+</style>
+<main>
+<header><b>OpenLabel</b><small>Design study / 04</small><span class="fill"></span><a href="#survey">Audit · 13 dialogs</a></header>
+<h1>From a blank label to a printed batch</h1>
+<p class="muted">Try the same task in two layouts. All actions are simulated. Nothing is saved, printed, downloaded or sent.</p>
+<nav id="tasks"></nav>
+<nav id="modes"></nav>
+<div id="frame"><div id="desktop"></div></div>
+<div id="hint"></div>
+<div id="note"></div>
+<section id="survey"><h1>Dialog audit</h1>
+<p>Qt WebEngine · 87e8a003 · sample part label · simulated printer. Each entry includes both original window captures. The data prompts use fictitious connection details.</p>
+<p>Compare the action row, the first field and the way the dialog explains its consequences. The two browser upload dialogs have native file pickers on desktop. The proposed screens use the newer 91c21dc9 editor as their backdrop.</p>
+<div id="gallery"></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const photo=name=>'dialogs/'+name+'.png';
+const labelImage=i=>'workspace/part'+i+'.png';
+const audit={
+ new:['New label','The stock name and dimensions repeat. Tape, roll and sheet occupy one list. Try a 12 mm tape and a Letter sheet without knowing the product code.'],
+ preview:['Preview / PDF','At 740 × 600 the 820 px dialog clips both sides. The Save PDF button ends at x = 764. Keep the action row fixed and let only the proof shrink.'],
+ print:['Print','The 620 × 507 dialog fits the tape case. A warning sits below the preview, away from Calibrate. Compare the job count and the warning before approving a batch.'],
+ calibration:['Calibration','At 740 × 600 the 688 px body has 552 px available. The last action ends at y = 696. Split the instructions from readings and keep actions visible.'],
+ sql:['SQL source','The source form changes width between captures. Keep the query editor flexible and the row limit visible. Test and Add have different consequences.'],
+ trust:['Query approval','The persistent permission has the strongest emphasis. Prefer Run once. Explain exactly which query and connection will be remembered.'],
+ password:['Database password','The keyring explanation uses small, light text. Name the account, destination and storage effect before the user submits.'],
+ remove:['Remove source','The warning names the dependent fields. Preserve that detail and separate the destructive action from Cancel. Test long field lists.'],
+ media:['Save media','A short naming task needs one focused field, an explicit Save and a clear duplicate-name error.'],
+ unsaved:['Unsaved changes','The dialog already names the document. Separate discard from save so adjacent clicks have less risk.'],
+ recovery:['Recovery','Restore and Discard sit together for each document. Emphasize restoration and keep the timestamp next to the filename. Test a long list.'],
+ open:['Browser · Open document','Before a file is chosen the upload widget shows zero progress. Lead with Choose file and the expected extension.'],
+ image:['Browser · Add image','The format hint helps. Use the same picker pattern as Open and keep the supported formats visible.']
+};
+const tasks={new:'New label',preview:'Preview / PDF',print:'Print',sql:'Data',unsaved:'Confirmations',updates:'Updates'};
+const modes={new:['Stock browser','Quick picker'],preview:['Wide proof','Side controls'],print:['Job summary','Preview first'],sql:['Connection first','Query first'],unsaved:['Separated actions','Grouped actions'],updates:['One panel','Separate settings']};
+const hints={new:'Find 12 mm tape. Change the length to 64 mm. Compare it with Avery 5160, then return to tape.',preview:'Inspect the second record, change resolution and save all records. Check both actions at 740 × 600.',print:'Set two copies of all four records. Can you confirm eight labels and find the calibration warning?',sql:'Try a file source, then switch to SQL. Follow Test through to query approval.',unsaved:'Compare the distance between Save and Discard. Try removing a linked source and recovering a document.',updates:'Start without a release address. Use the sample feed, check manually, and try the failed verification scenario.'};
+const notes={new:'A exposes the collection and dimensions together. B suits a familiar stock and needs fewer controls. The adjustable tape length here is a proposal.',preview:'A gives the proof more width. B keeps resolution and output scope in a separate column. Both reserve the bottom row for actions.',print:'A keeps printer, copies and total together. B gives more space to the proof. The example uses the current tape job and a simulated printer.',sql:'A keeps connection fields before the query. B puts the editor first. CSV uses a native picker in the desktop app. The review step is proposed.',unsaved:'A keeps the destructive choice apart from the default. B clusters all decisions at the right. Neither option makes discard the default.',updates:'A keeps preferences in view. B separates settings from release notes. Manual checks are independent of automatic checks. Verification and installation here are simulations.'};
+let task='new',mode=0,width=1366,live=false,closed=false;
+const stocks=[['Roll','Brother DK-11209',62,29],['Roll','Brother DK-11204',54,17],['Roll','Brother DK-11202',100,62],['Tape','12 mm tape',50,12],['Tape','18 mm tape',50,18],['Tape','24 mm tape',50,24],['Sheet','Avery 5160',66.675,25.4],['Sheet','Avery 5163',101.6,50.8]];
+let stock=0,lengthMM=50,record=0,all=false,copies=1,dpi=300,smooth=false,db='CSV',confirm='unsaved',scenario='Available',phase='idle',automatic=false,pre=false,feed=false,prefs=false,cal=false;
+const btn=(text,action,cls='',active=null)=>`<button class="${cls}" data-do="${action}" ${active===null?'':'aria-pressed="'+active+'"'}>${text}</button>`;
+const pick=(name,id,options,current)=>`<label>${name}<select id="${id}">${options.map((o,i)=>`<option ${o===current?'selected':''}>${o}</option>`).join('')}</select></label>`;
+const check=(text,id,on)=>`<label class="check"><input type="checkbox" id="${id}" ${on?'checked':''}>${text}</label>`;
+const space='<span class="fill"></span>';
+function panel(title,body,actions,size=660,cls=''){
+ return `<section data-size="${size}" class="dialog ${cls}" aria-label="${title}"><div class="title"><strong>${title}</strong>${space}<small>OpenLabel</small>${btn('×','close')}</div><div class="content">${body}</div><div class="actions">${actions}</div></section>`
+}
+function create(){
+ let [kind,name,w,h]=stocks[stock];if(kind==='Tape')w=lengthMM;
+ const subset=stocks.filter(s=>s[0]===kind);
+ let tabs='<div class="pills">'+['Roll','Tape','Sheet'].map(k=>btn(k,'type'+k,'',kind===k)).join('')+'</div>';
+ let rows=subset.map(s=>btn(`<span>${s[1]}<small>${kind==='Tape'?'Continuous':s[2]+' × '+s[3]+' mm'}</small></span>`,'stock'+stocks.indexOf(s),'stock',name===s[1])).join('');
+ let sizes=kind==='Tape'?`<label>Label length (mm)<input id="length" type="number" min="10" max="300" value="${w}"></label>`:`<div class="box"><b>${w} × ${h} mm</b><br>${kind==='Roll'?'One label per position':stock===6?'Letter · 3 across × 10 down':'Letter · 2 across × 5 down'}</div>`;
+ const diagram=kind==='Sheet'?`<div style="display:grid;grid-template-columns:repeat(${stock===6?3:2},1fr);gap:2px;width:96px;height:122px;padding:6px;background:white">${'<i style="background:#d9e6f5;border:1px solid #92a9c4"></i>'.repeat(stock===6?30:10)}</div>`:`<div class="blank" style="width:${Math.min(245,w*110/h)}px;aspect-ratio:${w}/${h};min-height:10px;border-radius:${kind==='Roll'?6:0}px"></div>`;
+ const proof=`<div class="stage">${diagram}</div>`;
+ return panel('New label',mode?`<div class="form">${pick('Stock','stock',stocks.map(s=>s[1]),name)}${sizes}${proof}</div>`:`<div class="split"><div class="form">${tabs}${rows}</div><div class="form">${proof}${sizes}</div></div>`,`<small>${w} × ${h} mm per label</small>`+space+btn('Cancel','close')+btn('Create label','finish','primary'),mode?420:650)
+}
+function output(){
+ const print=task==='print',n=(all?4:1)*copies;
+ const proof=`<div class="stage"><b>50 × 12 mm</b><img style="image-rendering:${smooth?'auto':'pixelated'}" alt="Sample part label" src="${labelImage(record)}"></div>`;
+ const scope=`<div class="pills">${btn('This record','one','',!all)}${btn('All 4 records','all','',all)}</div>`;
+ const browse=`<div class="row">${btn('‹','prev')} Record ${record+1} of 4 ${btn('›','next')}${space}<small>2 sample records</small></div>`;
+ if(!print){
+  const settings=pick('Resolution (dpi)','dpi',[180,203,300,600],dpi)+check('Smooth edges','smooth',smooth);
+  const dots=`<small>${Math.round(50*dpi/25.4)} × ${Math.round(12*dpi/25.4)} dots</small>`;
+  return panel('Preview / PDF',mode?`<div class="split"><div class="form">${proof}${browse}</div><div class="form">${settings}${dots}<h3>PDF pages</h3>${pick('Records','range',['This record','All 4 records'],all?'All 4 records':'This record')}</div></div>`:`<div class="form"><div class="row">${settings}${space}${dots}</div>${proof}${browse}</div>`,(mode?'':scope)+space+btn('Close','close')+btn('Save PDF','finish','primary'),880,'preview')
+ }
+ if(cal)return panel('Calibrate · Studio 300',`<div class="form"><h3>12 mm tape</h3><div class="box">1　Print a calibration label on the selected tape.</div><div class="notice">2　Hold the label as shown in the editor. Find the first complete block on each edge. Measure its gap in mm.</div><div class="split">${['Top','Bottom','Left','Right'].map(k=>`<label>${k} gap (mm)<input type="number" min="0" step=".25"></label>`).join('')}</div></div>`,btn('Back to Print','cal')+space+btn('Print calibration label','finish','primary'));
+ const job=`<div class="form">${pick('Printer','printer',['Studio 300 · Idle','No printer'],offline?'No printer':'Studio 300 · Idle')}${scope}<label>Copies per record<input type="number" min="1" max="99" id="copies" value="${copies}"></label></div>`;
+ const issue=offline?'<div class="notice">No printer available. Select a printer to continue.</div>':`<div class="notice row"><span class="fill"><b>Printable area unknown</b><br>Check the margins before printing.</span>${btn('Calibrate','cal')}</div>`;
+ return panel('Print',`<div class="form">${mode?proof+job:`<div class="split">${job}${proof}</div>`}${issue}</div>`,`<b>${n} label${n===1?'':'s'} · 12 mm tape</b>`+space+btn('Cancel','close')+(offline?'<button disabled>Print</button>':btn('Test print','finish')+btn('Print anyway','finish','primary')),mode?540:680)
+}
+let offline=false,trust=false,notesOpen=false;
+function data(){
+ const tabs='<div class="pills">'+['CSV','SQLite','PostgreSQL'].map(d=>btn(d,'db'+d,'',db===d)).join('')+'</div>';
+ const sql=`<label>Query<textarea readonly>SELECT part_number, description
+FROM parts</textarea></label>`;
+ if(trust)return panel('Allow this query?',`<div class="form"><b>Catalogue · ${db} · ${db==='PostgreSQL'?'example.invalid / parts':'parts.sqlite'}</b>${sql}<small>Run once applies to this session. Always allow remembers this query on this computer.</small></div>`,btn('Not now','trust')+space+btn('Always allow this query','finish')+btn('Run once','finish','primary'),540);
+ const conn=db==='PostgreSQL'?'<div class="split"><label>Connection<input value="example.invalid" readonly></label><label>Database<input value="parts" readonly></label></div>':`<div class="box row">${db==='CSV'?'parts.csv':'parts.sqlite'}${space}${btn('Choose file','finish')}</div>`;
+ const fields='<div class="box"><h3>First record · 4 rows</h3><p>PartNumber　 PN-0001</p>Description　 Hex bolt M6 × 20</div>';
+ const body=db==='CSV'?(mode?fields+conn:conn+fields):(mode?sql+conn:conn+sql)+pick('Row limit','limit',[100,1000,10000,100000],10000);
+ return panel('Link a data source',`<div class="form">${tabs}${body}</div>`,(db==='CSV'?'':btn('Test','trust'))+space+btn('Cancel','close')+btn(db==='CSV'?'Link CSV':'Add source','finish','primary'),550)
+}
+function decision(){
+ const [title,copy,bad,good]={
+ unsaved:['Save changes?','Save edits to part-label.olabel before closing?','Discard','Save'],
+ remove:['Remove Parts?','This also removes PartNumber and Description from the text and barcode that use them.','Remove source','Keep source'],
+ recovery:['Recover document?','part-label.olabel has unsaved changes from the previous session.','Discard copy','Restore']
+ }[confirm];
+ const discard=btn(bad,'finish','danger');
+ return panel(title,`<p>${copy}</p>`,(!mode?discard:'')+space+btn(confirm==='recovery'?'Later':'Cancel','close')+(mode?discard:'')+btn(good,'finish','primary'),490)
+}
+function updates(){
+ if(phase==='install')return panel('Install update?', '<div class="box"><h2>OpenLabel 0.1.0</h2><p>Save open documents before closing the application. This example assumes platform verification succeeded.</p></div>',space+btn('Later','later')+btn('Install and close','finish','primary'),460);
+ const settings=`<div class="form"><h3>Update preferences</h3>${check('Check at most once a day','automatic',automatic)}${check('Include pre-releases','pre',pre)}<label>Release list · sample<input value="${feed?'https://example.invalid/releases':''}" placeholder="No release address configured" readonly></label>${btn(feed?'Clear sample address':'Use sample address','feed')}<small>For this study only. No network requests.</small></div>`;
+ const states={
+ idle:['Check for updates',feed?'Check now to look for a newer version.':'Set a release address before checking. Automatic checks are off by default.'],
+ available:['Version 0.1.0 available','Download the package to verify it before installation.'],
+ current:['Up to date','No newer version is available on this channel.'],
+ failed:['Could not check for updates','The release list is unavailable. Check your connection or address and try again.'],
+ blocked:['Verification failed','The package could not be verified. Installation is blocked. Retry from a trusted release source.'],
+ verified:['Verified download','Package checks passed in this simulation. Save your work before installing.'],
+ missing:['Release address required','Use the sample address in settings and check again.']
+ };
+ const [title,desc]=states[phase];
+ const status=`<div class="form"><h3>Installed · 0.0.1rc1</h3><div class="${['blocked','missing','failed'].includes(phase)?'notice':phase==='verified'?'box good':'box'}"><h2>${title}</h2><p>${desc}</p>${phase==='available'?btn(notesOpen?'Hide release notes':'Read release notes','notes')+(notesOpen?'<p>Sample release · Improved tape alignment and sheet previews.</p>':''):''}</div><small>${automatic?'Daily checks on':'Manual checks only'} · ${pre?'Includes pre-releases':'Stable releases'}</small></div>`;
+ const next=phase==='available'?btn('Download and verify','download','primary'):phase==='verified'?btn('Install update…','install','primary'):'';
+ const actions=mode&&prefs?space+btn('Done','prefs','primary'):(mode?btn('Settings','prefs'):'')+space+btn('Close','close')+btn('Check now','check',next?'':'primary')+next;
+ return panel(mode&&prefs?'Update settings':'Software updates',mode?(prefs?settings:status):`<div class="split">${status}${settings}</div>`,actions,mode?480:690)
+}
+function resize(){
+ const w=Math.min(width,$('tasks').clientWidth),scale=w/width;
+ $('frame').style.cssText='width:'+w+'px;height:'+scale*(width===740?600:768)+'px';
+ $('desktop').style.transform='scale('+scale+')'
+}
+function render(){
+ const focus=document.activeElement;
+ const prior=focus?.dataset?.do, id=focus?.id;
+ $('tasks').innerHTML=Object.entries(tasks).map(([k,t])=>btn(t,'task'+k,'',task===k)).join('');
+ const extras=task==='unsaved'?pick('Example','example',['unsaved','remove','recovery'],confirm):task==='updates'?pick('Scenario','scenario',['Available','Current','Offline','Verification fails'],scenario):'';
+ $('modes').innerHTML=modes[task].map((v,i)=>btn((i?'B · ':'A · ')+v,'mode'+i,'',i===mode&&!live)).join('')+extras+space+(task==='updates'?'':btn(task==='sql'&&!trust?'Current SQL':'Current','current','',live))+btn('1366 × 768','wide','',width===1366)+btn('740 × 600','small','',width===740)+btn('Reset','reset');
+ const desktop=$('desktop');
+ desktop.style.width=width+'px';desktop.style.height=(width===740?600:768)+'px';
+ desktop.className=live?'live':'';
+ const key=task==='unsaved'?confirm:task==='sql'&&trust?'trust':task==='print'&&cal?'calibration':task;
+ const image=live?photo('dlg-'+key+width):photo('editor'+width);
+ desktop.innerHTML=`<img src="${image}" alt="${live?'Current dialog':'Editor background'}">`+(live?'':closed?btn('Reopen dialog','open','primary'):{new:create,preview:output,print:output,sql:data,unsaved:decision,updates:updates}[task]())+'<div id="toast" role="status"></div>';
+ if(closed&&!live)desktop.querySelector('button').style.cssText='position:relative;z-index:3';
+ const d=document.querySelector('.dialog');
+ if(d)d.style.width=d.dataset.size+'px';
+ $('hint').textContent=hints[task];
+ $('note').textContent=live?audit[key][1]:notes[task];
+ resize();
+ if(prior)document.querySelector('[data-do="'+prior+'"]')?.focus({preventScroll:true});
+ else if(id)$(id)?.focus({preventScroll:true})
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-do]');if(!b)return;
+ const a=b.dataset.do;let message='';
+ if(a==='reset'){location.reload();return}
+ if(a.startsWith('task')){task=a.slice(4);live=closed=cal=trust=prefs=false}
+ if(a.startsWith('mode')){mode=+a.slice(-1);closed=live=prefs=false}
+ if(a==='close')closed=true;
+ if(a==='open')closed=false;
+ if(a==='current')live=!live;
+ if(a==='wide'||a==='small')width=a==='wide'?1366:740;
+ if(a.startsWith('type'))stock=stocks.findIndex(s=>s[0]===a.slice(4));
+ if(a.startsWith('stock'))stock=+a.slice(5);
+ if(a==='next'||a==='prev')record=1-record;
+ if(a==='one'||a==='all')all=a==='all';
+ if(a==='cal')cal=!cal;
+ if(a.startsWith('db'))db=a.slice(2);
+ if(a==='trust')trust=!trust;
+ if(a==='prefs')prefs=!prefs;
+ if(a==='feed'){feed=!feed;phase='idle'}
+ if(a==='check')phase=!feed?'missing':scenario==='Offline'?'failed':scenario==='Current'?'current':'available';
+ if(a==='install')phase='install';
+ if(a==='later')phase='verified';
+ if(a==='notes')notesOpen=!notesOpen;
+ if(a==='download')phase=scenario==='Verification fails'?'blocked':'verified';
+ if(a==='finish')message=b.innerText+' · Simulation only';
+ render();$('toast').textContent=message
+});
+document.addEventListener('change',e=>{
+ const t=e.target,v=t.value;
+ switch(t.id){
+ case 'stock':stock=t.selectedIndex;break;
+ case 'length':lengthMM=Math.max(10,Math.min(300,+v||50));break;
+ case 'range':all=!!t.selectedIndex;break;
+ case 'copies':copies=Math.max(1,Math.min(99,Math.round(+v)||1));break;
+ case 'printer':offline=!!t.selectedIndex;break;
+ case 'dpi':dpi=+v;break;
+ case 'smooth':smooth=t.checked;break;
+ case 'example':confirm=v;break;
+ case 'scenario':scenario=v;phase='idle';prefs=false;break;
+ case 'automatic':automatic=t.checked;break;
+ case 'pre':pre=t.checked;phase='idle';break;
+ default:return
+ }
+ render()
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!live){closed=true;render()}});
+window.addEventListener('resize',resize);
+$('gallery').innerHTML=Object.entries(audit).map(([k,[title,desc]])=>`<details><summary>${title}</summary><p>${desc}</p>${[740,1366].map(w=>`<h3>${w} px</h3><img loading="lazy" alt="${title} at ${w} pixels" src="${photo('dlg-'+k+w)}">`).join('')}</details>`).join('');
+render();
+</script></html>

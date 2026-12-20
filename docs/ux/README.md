@@ -11,6 +11,14 @@ Keep the PNG files beside the Compact study.
 
 The studies include alternatives. See the [ADRs](../adr/README.md) for accepted decisions.
 
+## Dialog study (#225)
+
+Read the [dialog audit](dialog-audit.md) and open the
+[interactive comparison](dialogs.html). Keep the `dialogs` and `workspace`
+folders beside it. The study includes 26 original captures and six tasks.
+Try both sizes. Select an alternative for each task independently. The
+update scenarios for #156 run offline and simulate all checks.
+
 ## Workspace study (#212)
 
 Open [the interactive study](workspace.html) locally. Keep the `workspace`
