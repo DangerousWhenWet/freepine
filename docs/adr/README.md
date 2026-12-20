@@ -57,3 +57,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0044](0044-compact-dialogs.md) | Compact dialogs | Accepted |
 | [0045](0045-print-forms.md) | Print forms and record review | Accepted |
 | [0046](0046-project-name-freepine.md) | Project name Freepine | Accepted |
+| [0047](0047-shrink-text-to-fit.md) | Shrink text to fit | Accepted |

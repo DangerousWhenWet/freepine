@@ -665,12 +665,18 @@ class PropertiesPanel(BoundFields):
     def _text_fields(self, element: TextElement) -> None:
         theme.section("Content")
         self._runs(element)
-        overflow = ui.label("Text extends beyond this box. Enlarge it or reduce the font size.")
-        overflow.classes("text-xs text-brown-9").mark("text-overflow")
+        overflow = ui.label().classes("text-xs text-brown-9").mark("text-overflow")
 
         def show_overflow() -> None:
             scene = self.scene()
             node = scene.find(element.id) if scene else None
+            smallest = self.element().shrink_min
+            overflow.text = (
+                f"Text extends beyond this box even at {smallest:g} pt. Enlarge the box or "
+                "lower the smallest size."
+                if smallest is not None
+                else "Text extends beyond this box. Enlarge it or reduce the font size."
+            )
             overflow.set_visibility(bool(node and node.text_overflows))
 
         self._watchers.append(show_overflow)
@@ -716,6 +722,32 @@ class PropertiesPanel(BoundFields):
             self._field(italic, self._style("italic"), lambda v: self._set_style(italic=v))
             wrap = ui.checkbox("Wrap lines").props("dense").mark("prop-wrap")
             self._field(wrap, self._attr("wrap"), lambda v: self._set("Change wrapping", wrap=v))
+
+        with ui.row().classes("w-full no-wrap gap-2 items-center"):
+            # ADR-0047: each record uses the largest size that fits, down to the smallest
+            shrink = ui.checkbox("Shrink to fit").props("dense").mark("prop-shrink")
+            shrink.tooltip("Each record uses the largest size that fits the box")
+            self._field(
+                shrink,
+                lambda: self.element().shrink_min is not None,
+                lambda v: self._set(
+                    "Shrink to fit",
+                    shrink_min=round(min(6.0, self.element().style.size / 2), 1) if v else None,
+                ),
+            )
+            smallest = ui.number(step=0.5, min=0.5, format="%.1f")
+            smallest.props('aria-label="Smallest size" prefix="min" suffix="pt"')
+            smallest.classes("w-24").mark("prop-shrink-min").tooltip("Smallest size")
+            self._field(
+                smallest,
+                self._attr("shrink_min"),
+                lambda v: self._set("Smallest size", shrink_min=float(v) if v else None),
+            )
+
+            def show_smallest() -> None:
+                smallest.set_visibility(self.element().shrink_min is not None)
+
+            self._watchers.append(show_smallest)
 
         color = theme.color_control().mark("prop-color")
         self._field(color, self._style("color"), lambda v: self._set_style(color=v.lower()))

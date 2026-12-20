@@ -6,6 +6,7 @@ It keeps the element tree, so each node can be matched to its element. Units: mm
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
@@ -242,17 +243,55 @@ def _image(element: ImageElement, document: LabelDocument, assets: Mapping[str, 
     return node
 
 
+SHRINK_STEP = 0.1  # pt: the sizes that shrink to fit tries (ADR-0047)
+
+
 def text_layout(element: TextElement, spans: Sequence[Span], fonts: FontLibrary) -> TextLayout:
-    """Lay out a text element's spans in its box."""
-    return layout(
-        list(spans),
-        fonts,
-        element.width,
-        element.height,
-        wrap=element.wrap,
-        align=element.align,
-        vertical_align=element.vertical_align,
-        base=_style(element.style, None),
+    """Lay out a text element's spans in its box. With shrink to fit, the largest size
+    from the style's size down to `shrink_min` that fits; at the smallest size, text that
+    still does not fit overflows."""
+    base = _style(element.style, None)
+
+    def at(scale: float) -> TextLayout:
+        def scaled(style: Style) -> Style:
+            return replace(style, size=style.size * scale) if scale != 1 else style
+
+        return layout(
+            [replace(s, style=scaled(s.style)) for s in spans],
+            fonts,
+            element.width,
+            element.height,
+            wrap=element.wrap,
+            align=element.align,
+            vertical_align=element.vertical_align,
+            base=scaled(base),
+        )
+
+    full = at(1.0)
+    if element.shrink_min is None or element.shrink_min >= base.size or _fits(full, element):
+        return full
+    # The text fits at size step `low` (or nothing does) and not at step `high`. Fit grows
+    # with a smaller size, apart from rare wrapping cases: a binary search is enough.
+    low = max(1, math.ceil(element.shrink_min / SHRINK_STEP - 1e-9))
+    high = math.floor(base.size / SHRINK_STEP + 1e-9)
+    if high <= low:
+        return at(low * SHRINK_STEP / base.size)
+    best = at(low * SHRINK_STEP / base.size)
+    if not _fits(best, element):
+        return best  # it overflows even at the smallest size
+    while high - low > 1:
+        middle = (low + high) // 2
+        result = at(middle * SHRINK_STEP / base.size)
+        if _fits(result, element):
+            low, best = middle, result
+        else:
+            high = middle
+    return best
+
+
+def _fits(result: TextLayout, element: TextElement) -> bool:
+    return result.height <= element.height + 1e-6 and all(
+        line.width <= element.width + 1e-6 for line in result.lines
     )
 
 

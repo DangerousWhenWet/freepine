@@ -504,12 +504,14 @@ class Job:
 
 def _text_reason(fit: TextFit) -> Reason:
     name = element_name(fit.element)
+    smallest = fit.element.shrink_min
+    even = f" even at {smallest:g} pt" if smallest is not None else ""  # ADR-0047
     if fit.unbreakable:
-        message = f"A word in {name} is wider than its box: it prints past the edge."
+        message = f"A word in {name} is wider than its box{even}: it prints past the edge."
         return Reason("word-too-wide", message, element=fit.element.id)
     return Reason(
         "text-overflow",
-        f"{name} does not fit its box: it prints past the edge.",
+        f"{name} does not fit its box{even}: it prints past the edge.",
         element=fit.element.id,
     )
 

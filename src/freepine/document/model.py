@@ -433,6 +433,9 @@ class TextElement(ElementBase):
     vertical_align: Literal["top", "middle", "bottom"] = "top"
     wrap: bool = True
     runs: list[Run] = Field(default_factory=list)
+    # Shrink to fit (ADR-0047): each record uses the largest size that fits the box, from
+    # the style's size down to this size. Runs with their own size shrink in proportion.
+    shrink_min: Points | None = None
 
 
 class BarcodeElement(ElementBase):

@@ -115,7 +115,7 @@ the group.
 
 | `type` | Other keys |
 | --- | --- |
-| `text` | `width`, `height`, `style` (`family`, `size`, `weight`, `italic`, `color`), `align`, `vertical_align`, `wrap`, `runs` |
+| `text` | `width`, `height`, `style` (`family`, `size`, `weight`, `italic`, `color`), `align`, `vertical_align`, `wrap`, `runs`, `shrink_min` (points; shrink to fit, ADR-0047) |
 | `barcode` | `symbology` (`qr`, `datamatrix`, `pdf417`, `aztec`, `code128`, `code39`, `ean13`, `ean8`, `upca`, `upce`, `itf14`, `gs1_128`, `gs1_datamatrix` or `gs1_qr`), `data`, `module_size` (the narrow bar of 1D symbols), `quiet_zone` (in modules, default 4; 1D symbols always include the quiet zones of their standard, and this adds to them), `error_correction` (QR and Aztec: `L`, `M`, `Q` or `H`, default `M`; for Aztec 10, 23, 36 or 50 %), `allow_rectangle` (Data Matrix, default `false`), `bar_height` (1D, mm, default 10), `show_text` (1D readable line, default `true`), `wide_ratio` (Code 39 and ITF-14, 2 to 3, default 3), `data_columns` (PDF417, 0 to 30, 0 is automatic) |
 | `image` | `width`, `height`, `asset` (SHA-256 of an entry in `assets`) |
 | `shape` | `shape` (`rectangle`, `ellipse` or `polygon`), `width`, `height`, `corner_radius` (rectangle), `sides` (polygon, 3 to 12), `fill`, `stroke` |
