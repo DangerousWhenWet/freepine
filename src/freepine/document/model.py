@@ -13,12 +13,14 @@ from __future__ import annotations
 import re
 import secrets
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from freepine.expressions import unique_names
 
 FORMAT = "freepine"
 FORMAT_VERSION = 1  # until the first release (ADR-0016)
@@ -154,12 +156,29 @@ def joins(source: CsvSource | SqlSource) -> bool:
     return lookup is not None and (lookup.complete or bool(field_parameters(source)))
 
 
+def field_inputs(field_ids: Iterable[str], fields: dict) -> set[str]:
+    """These fields and every field that their expressions use, through computed fields
+    (ADR-0040). Unknown IDs are kept; a cycle ends."""
+    found: set[str] = set()
+    waiting = list(field_ids)
+    while waiting:
+        field_id = waiting.pop()
+        if field_id in found:
+            continue
+        found.add(field_id)
+        variable = fields.get(field_id)
+        if variable is not None and variable.expression is not None:
+            waiting.extend(variable.expression.refs.values())
+    return found
+
+
 def source_needs(source: CsvSource | SqlSource, fields: dict) -> list[str]:
     """The sources whose values a lookup needs first: the source of its key field and of
-    the fields its parameters take (ADR-0037)."""
+    the fields its parameters take (ADR-0037), also through computed fields (ADR-0040)."""
     used = [source.lookup.key_field] if source.lookup and source.lookup.key_field else []
     used += [p.field for p in getattr(source, "parameters", []) if p.field]
-    return [fields[f].source for f in used if f in fields and fields[f].source is not None]
+    reached = field_inputs(used, fields)
+    return [fields[f].source for f in reached if f in fields and fields[f].source is not None]
 
 
 MAX_COUNTER = 10**15  # whole numbers stay exact in JSON readers that use doubles
@@ -326,9 +345,19 @@ class Variable(Model):
     format: ValueFormat | None = None  # not for counters: they have `digits`
     clock: Literal["date", "time"] | None = None  # the time the job is made (ADR-0027)
     prompt: Prompt | None = None  # entered when the label prints (ADR-0041)
+    expression: Expression | None = None  # a computed field (ADR-0040)
 
     @model_validator(mode="after")
     def _column_needs_source(self) -> Variable:
+        if self.expression is not None and (
+            self.source is not None
+            or self.counter is not None
+            or self.clock is not None
+            or self.prompt is not None
+        ):
+            raise ValueError(
+                "a computed field has no source, counter, print date or time, or prompt"
+            )
         if self.prompt is not None and (
             self.source is not None or self.counter is not None or self.clock is not None
         ):
@@ -347,6 +376,10 @@ class Variable(Model):
             ):
                 raise ValueError("only a print date has a format, and only a date format")
         return self
+
+
+def _per_label(variable: Variable) -> bool:
+    return variable.prompt is not None and variable.prompt.per_label
 
 
 # ---------------------------------------------------------------- text
@@ -420,6 +453,7 @@ class ElementBase(Model):
     x: Mm = 0.0
     y: Mm = 0.0
     rotation: Degrees = 0.0
+    visible_when: Expression | None = None  # prints only when true (ADR-0040)
 
 
 class TextElement(ElementBase):
@@ -723,6 +757,7 @@ class LabelDocument(Model):
                     f"variable {variable.name!r} refers to unknown source {variable.source!r}"
                 )
 
+        self._check_expressions()
         self._check_sources()
         self._check_print()
 
@@ -746,6 +781,46 @@ class LabelDocument(Model):
             for ref in refs:
                 if ref not in variable_ids:
                     raise ValueError(f"element {element.id!r} refers to unknown variable {ref!r}")
+
+    def expression_names(self) -> dict[str, str]:
+        """Each field's name in expressions, unique, by field ID (ADR-0040)."""
+        names = unique_names([v.name for v in self.variables])
+        return dict(zip((v.id for v in self.variables), names, strict=True))
+
+    def expressions(self) -> Iterator[tuple[str, Expression]]:
+        """Every expression with a description of its place: computed fields, conditions
+        of elements, and defaults of prompts."""
+        for variable in self.variables:
+            if variable.expression is not None:
+                yield f"the field {variable.name!r}", variable.expression
+            if variable.prompt is not None and variable.prompt.default is not None:
+                yield f"the default of {variable.name!r}", variable.prompt.default
+        for element in self.walk():
+            if element.visible_when is not None:
+                yield f"the condition of element {element.id!r}", element.visible_when
+
+    def _check_expressions(self) -> None:
+        fields = {v.id: v for v in self.variables}
+        for place, expression in self.expressions():
+            for name, field_id in expression.refs.items():
+                if field_id not in fields:
+                    raise ValueError(
+                        f"{place} uses {name!r}, which refers to unknown field {field_id!r}"
+                    )
+        state: dict[str, bool] = {}  # False: being visited, True: done
+
+        def visit(variable: Variable) -> None:
+            state[variable.id] = False
+            for used in variable.expression.refs.values() if variable.expression else ():
+                if state.get(used) is False:
+                    raise ValueError(f"the computed field {fields[used].name!r} uses itself")
+                if used not in state:
+                    visit(fields[used])
+            state[variable.id] = True
+
+        for variable in self.variables:
+            if variable.id not in state:
+                visit(variable)
 
     def driving(self) -> CsvSource | SqlSource | None:
         """The source that gives the records, or None: then the label has one record."""
@@ -798,7 +873,8 @@ class LabelDocument(Model):
             if lookup.key_field not in fields:
                 name, key = source.name, lookup.key_field
                 raise ValueError(f"the lookup source {name!r} refers to unknown field {key!r}")
-            if fields[lookup.key_field].source == source.id:
+            inputs = field_inputs([lookup.key_field], fields)
+            if any(fields[f].source == source.id for f in inputs):
                 raise ValueError(f"the lookup source {source.name!r} cannot use its own field")
         for source in self.sources:
             for parameter in getattr(source, "parameters", []):
@@ -810,18 +886,19 @@ class LabelDocument(Model):
                         f"the parameter :{parameter.name} refers to unknown field "
                         f"{parameter.field!r}"
                     )
-                if source.lookup is None and (used.source is not None or used.counter):
+                inputs = [fields[f] for f in field_inputs([used.id], fields)]
+                if source.lookup is None and any(v.source or v.counter for v in inputs):
                     raise ValueError(
                         f"the parameter :{parameter.name} of the driving source cannot use "
                         f"{used.name!r}: it changes with the records"
                     )
-                if source.lookup is None and used.prompt is not None and used.prompt.per_label:
+                if source.lookup is None and any(_per_label(v) for v in inputs):
                     raise ValueError(  # the records are read once for the job (#335)
                         f"the parameter :{parameter.name} of the driving source cannot use "
                         f"{used.name!r}: it is asked for each label, and the records are read "
                         "once for the job"
                     )
-                if used.source == source.id:
+                if any(v.source == source.id for v in inputs):
                     raise ValueError(
                         f"the parameter :{parameter.name} cannot use a field of its own source"
                     )
@@ -840,13 +917,16 @@ class LabelDocument(Model):
             return variables[variable_id]
 
         # Per-label values cannot change the selection, the filter or the quantity (ADR-0041).
+        def per_label(variable: Variable) -> bool:  # also through computed fields
+            return any(_per_label(variables[f]) for f in field_inputs([variable.id], variables))
+
         if settings.quantity_field is not None:
             quantity = known(settings.quantity_field, "quantity")
-            if quantity.prompt is not None and quantity.prompt.per_label:
+            if per_label(quantity):
                 raise ValueError("the quantity field cannot be asked for each label")
         for condition in settings.filter:
             tested = known(condition.field, "filter")
-            if tested.prompt is not None and tested.prompt.per_label:
+            if per_label(tested):
                 raise ValueError(
                     f"the filter cannot test {tested.name!r}: it is asked for each label"
                 )

@@ -782,14 +782,20 @@ def name_positions(text: str) -> list[tuple[str, int, int]]:
     return sorted(found, key=lambda f: f[1])
 
 
-def rename(text: str, old: str, new: str) -> str:
-    """The expression with the field name `old` replaced by `new`, at the positions that
-    `ast` gives, so that text literals and function names do not change."""
+def rebind(text: str, names: Mapping[str, str]) -> str:
+    """The expression with each field name in `names` replaced by its new name, all at
+    once, at the positions that `ast` gives: text literals and function names do not
+    change, and two names can swap."""
     result = text
     for name, start, end in reversed(name_positions(text)):
-        if name == old and result[start:end] == old:
-            result = result[:start] + new + result[end:]
+        if name in names and result[start:end] == name:
+            result = result[:start] + names[name] + result[end:]
     return result
+
+
+def rename(text: str, old: str, new: str) -> str:
+    """The expression with the field name `old` replaced by `new`."""
+    return rebind(text, {old: new})
 
 
 __all__ = [
@@ -803,6 +809,7 @@ __all__ = [
     "expression_name",
     "format_date",
     "name_positions",
+    "rebind",
     "rename",
     "to_text",
     "truthy",

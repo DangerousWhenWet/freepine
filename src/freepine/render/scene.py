@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from freepine.barcode.encode import GS1, BarcodeError, Symbol, encode, snap_module
 from freepine.barcode.encode import Text as SymbolText
 from freepine.barcode.gs1 import zint_data as gs1_zint_data
+from freepine.data.computed import Expressions
 from freepine.data.dataset import Value
 from freepine.document.model import (
     AiPart,
@@ -302,11 +303,16 @@ def _node(
     dpi: float | None,
     document: LabelDocument | None = None,
     assets: Mapping[str, bytes] | None = None,
+    hidden: Mapping[str, str] | None = None,
 ) -> Node | None:
+    if hidden and element.id in hidden:  # its condition is false (ADR-0040)
+        return None
     common = {"id": element.id, "x": element.x, "y": element.y, "rotation": element.rotation}
     if isinstance(element, GroupElement):
         children = [
-            n for c in element.children if (n := _node(c, values, fonts, dpi, document, assets))
+            n
+            for c in element.children
+            if (n := _node(c, values, fonts, dpi, document, assets, hidden))
         ]
         return Node(kind="group", children=children, **common)
     if isinstance(element, BarcodeElement):
@@ -369,7 +375,14 @@ def build_scene(
     if values is None:
         values = provisional_values(document)
     assets = assets or {}
-    nodes = [n for e in document.elements if (n := _node(e, values, fonts, dpi, document, assets))]
+    expressions = Expressions(document)
+    values = expressions.resolve(values)  # after counters and print times (ADR-0040)
+    hidden = expressions.hidden(values)
+    nodes = [
+        n
+        for e in document.elements
+        if (n := _node(e, values, fonts, dpi, document, assets, hidden))
+    ]
     media = document.media
     return Scene(media.width, media.height, nodes, media.corner_radius)
 
