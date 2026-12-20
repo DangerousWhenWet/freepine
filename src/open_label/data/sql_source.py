@@ -7,7 +7,7 @@ import os
 import re
 import sqlite3
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from datetime import time as clock
 from decimal import Decimal
@@ -80,6 +80,18 @@ def table(names: Sequence[str], rows: Sequence[Sequence[object]], row_limit: int
 
 def parameters(source: SqlSource) -> dict[str, str]:
     return {p.name: p.value for p in source.parameters}
+
+
+def bind_fields(source: SqlSource, fields: Mapping[str, str]) -> SqlSource:
+    """The source with the values of the fields that its parameters take (ADR-0037). The
+    values stay parameters: they are never put into the query text."""
+    if not any(p.field for p in source.parameters):
+        return source
+    bound = [
+        p.model_copy(update={"value": fields.get(p.field, ""), "field": None}) if p.field else p
+        for p in source.parameters
+    ]
+    return source.model_copy(update={"parameters": bound})
 
 
 def read_sqlite(

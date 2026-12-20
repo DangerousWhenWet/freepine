@@ -182,3 +182,20 @@ def test_removing_the_key_field_leaves_the_lookup_without_a_key(folder):
     assert session.document.driving() is None and weights.lookup.key_field is None
     session.history.undo()
     assert session.document.sources[1].lookup.key_field == "part-number"
+
+
+def test_a_lookup_keyed_by_a_lookup_without_a_key_is_not_a_cycle():
+    from open_label.editing.commands import History, MakeDriving
+
+    media = Media(width=50, height=20)
+    a = CsvSource(name="a", path="a.csv")
+    b = CsvSource(name="b", path="b.csv", lookup=Lookup(key_column="K", key_field="of-a"))
+    c = CsvSource(name="c", path="c.csv", lookup=Lookup(key_column="K", key_field="of-b"))
+    fields = [
+        Variable(id="of-a", name="A", source=a.id, column="K"),
+        Variable(id="of-b", name="B", source=b.id, column="K"),
+    ]
+    document = LabelDocument(media=media, sources=[a, b, c], variables=fields)
+    History(document).execute(MakeDriving(c.id))  # a is now a lookup without a key
+    document.check()
+    assert [s.name for s in document.lookup_order()] == ["b"]  # keyed by a field of a

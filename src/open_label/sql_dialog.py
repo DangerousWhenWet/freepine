@@ -34,6 +34,7 @@ class SqlDialog:
         self.pick_sqlite = pick_sqlite
         self.original: SqlSource | None = None
         self.values: dict[str, str] = {}  # parameter values by name
+        self.fields: dict[str, str] = {}  # parameter name: the field that gives the value
         self.revision = 0
         self.dialog: ui.dialog | None = None
         # The dialog lives here, not in the panel that opens it: the panel is rebuilt
@@ -46,6 +47,7 @@ class SqlDialog:
         self.original = found if isinstance(found, SqlSource) else None
         source = self.original
         self.values = {p.name: p.value for p in source.parameters} if source else {}
+        self.fields = {p.name: p.field for p in source.parameters if p.field} if source else {}
         self.close()
         with self.anchor, ui.dialog().props("persistent") as self.dialog:
             self.dialog.mark("sql-dialog")
@@ -173,15 +175,50 @@ class SqlDialog:
         if not names:
             return
         ui.label("Parameters").classes("text-sm font-medium")
-        with ui.row().classes("w-full gap-2"):
-            for name in names:
-                ui.input(
-                    f":{name}",
-                    value=self.values.get(name, ""),
-                    on_change=lambda e, n=name: self.values.__setitem__(n, e.value or ""),
-                ).on_value_change(self._invalidate).props("outlined dense").classes("w-48").mark(
-                    f"sql-param-{name}"
-                )
+        choices = {"": "A fixed value", **self._field_choices()}
+        for name in names:
+            with ui.row().classes("w-full gap-2 items-center no-wrap"):
+                chosen = self.fields.get(name, "")
+                ui.select(
+                    choices,
+                    value=chosen if chosen in choices else "",
+                    label=f":{name} takes",
+                    on_change=lambda e, n=name: self._take_field(n, e.value),
+                ).props("outlined dense").classes("w-56").mark(f"sql-param-{name}-field")
+                if not chosen:
+                    ui.input(
+                        "Value",
+                        value=self.values.get(name, ""),
+                        on_change=lambda e, n=name: self.values.__setitem__(n, e.value or ""),
+                    ).on_value_change(self._invalidate).props("outlined dense").classes(
+                        "w-48"
+                    ).mark(f"sql-param-{name}")
+                else:
+                    ui.label("Test uses the field's provisional value.").classes(
+                        "text-xs text-grey-7"
+                    )
+
+    def _field_choices(self) -> dict[str, str]:
+        """Fields a parameter can take (ADR-0037): a driving source takes only fields that
+        do not change with its records; a lookup also takes fields of other sources."""
+        document = self.session().document
+        own = self.original.id if self.original else None
+        lookup = self.original is not None and self.original.lookup is not None
+        if self.original is None:  # a new source is a lookup when one drives already
+            lookup = document.driving() is not None
+        return {
+            v.id: v.name
+            for v in document.variables
+            if v.source != own and (lookup or (v.source is None and v.counter is None))
+        }
+
+    def _take_field(self, name: str, field: str | None) -> None:
+        if field:
+            self.fields[name] = field
+        else:
+            self.fields.pop(name, None)
+        self._invalidate()
+        self._parameters.refresh()
 
     def _driver_changed(self) -> None:
         driver = self.driver.value
@@ -209,7 +246,7 @@ class SqlDialog:
             "query": (self.query.value or "").strip(),
             "row_limit": self.row_limit.value,
             "parameters": [
-                SqlParameter(name=n, value=self.values.get(n, ""))
+                SqlParameter(name=n, value=self.values.get(n, ""), field=self.fields.get(n))
                 for n in sql_source.query_parameters(self.query.value or "")
             ],
         }
@@ -231,6 +268,7 @@ class SqlDialog:
             fields["user"] = (self.user.value or "").strip() or None
         if self.original is not None:
             fields["id"] = self.original.id
+            fields["lookup"] = self.original.lookup  # its role stays (ADR-0037)
         try:
             return SqlSource(**fields)
         except ValidationError as error:
@@ -274,8 +312,10 @@ class SqlDialog:
             ui.label("Testing query…")
         folder = document_dir(self.session().path)
         password = self.password.value or credentials.get(source)
+        stand_ins = {v.id: v.provisional for v in self.session().document.variables}
+        bound = sql_source.bind_fields(source, stand_ins)
         try:
-            result, _ = await run.io_bound(sql_source.run, source, folder, password)
+            result, _ = await run.io_bound(sql_source.run, bound, folder, password)
         except SourceUnavailable as error:
             if revision == self.revision:
                 self.result.clear()
