@@ -419,6 +419,8 @@ class LabelView:
         """A source was read again: its values and record count may have changed."""
         self.show_record(self.record)
         self.schedule_reads()
+        if self.print_dialog:
+            self.print_dialog.data_changed()
 
     def counters_printed(
         self, advanced: dict[str, int], session: DocumentSession | None = None
@@ -1245,6 +1247,41 @@ class LabelView:
         if self.canvas is not None:
             self.canvas.classes(toggle="ol-grid")
 
+    def save_print_defaults(self, settings):
+        from open_label.editing.commands import SetPrint
+
+        self._run(lambda: (SetPrint.build(self.session.document, settings), self.selection))
+
+    def reload_print_data(self):
+        for source in self.session.document.sources:
+            state = self.session.data.sources.get(source.id)
+            if state and (state.untrusted or state.needs_password):
+                self.ask_about(source.id)
+                return
+            self.session.data.refresh_source(source.id)
+        self.source_read()
+        if self.data_panel:
+            self.data_panel.refresh()
+
+    def build_print(self):
+        self.print_dialog = PrintDialog(
+            self.scene,
+            lambda: self.record_count,
+            lambda: self.record,
+            lambda: self.session.document,
+            lambda: self.session.path.stem if self.session.path else "label",
+            self.fonts,
+            self.print_backend,
+            self.print_settings,
+            self.redraw,
+            lambda record: self.session.data.values(record),
+            self.counters_printed,
+            lambda: self.session.path is not None,
+            bind_counters=self.bind_counters,
+            save_defaults=self.save_print_defaults,
+            reload_data=self.reload_print_data,
+        )
+
     def build(self) -> None:
         self.client = context.client
         ui.add_css(theme.COMPACT + theme.CONTROLS + theme.WORKSPACE + theme.DIALOGS)
@@ -1263,6 +1300,12 @@ class LabelView:
                     ui.menu().props("auto-close"),
                 ):
                     self.menu_entry("New", "note_add", self.new, "new", "Ctrl+N")
+                    self.menu_entry(
+                        "Operator…",
+                        "print",
+                        lambda: self.print_dialog.open(operator=True),
+                        "open-operator",
+                    )
                     self.menu_entry("Open", "folder_open", self.open, "open", "Ctrl+O")
                     self.menu_entry(
                         "Save as",
@@ -1297,21 +1340,7 @@ class LabelView:
                     "open-preview",
                     "Preview / PDF",
                 )
-            self.print_dialog = PrintDialog(
-                self.scene,
-                lambda: self.record_count,
-                lambda: self.record,
-                lambda: self.session.document,
-                lambda: self.session.path.stem if self.session.path else "label",
-                self.fonts,
-                self.print_backend,
-                self.print_settings,
-                self.redraw,
-                lambda record: self.session.data.values(record),
-                self.counters_printed,
-                lambda: self.session.path is not None,
-                bind_counters=self.bind_counters,
-            )
+            self.build_print()
             with bar:
                 _tool(
                     "print", "Print (Ctrl+P)", self.print_dialog.open, "open-print", "Print…"
@@ -1408,6 +1437,26 @@ class LabelView:
         self.session.history.redo()
 
 
+def operator_root() -> None:
+    session = _current_session()
+    ui.add_css(theme.COMPACT + theme.CONTROLS + theme.DIALOGS)
+    if _open_error:
+        ui.label(_open_error)
+        return
+    view = LabelView(session)
+    view.client = context.client
+    view.build_print()
+
+    def start():
+        view.print_dialog.open(operator=True)
+        view.schedule_reads()
+        view.review_queries()
+
+    ui.label(session.path.name if session.path else "OpenLabel").classes("text-lg")
+    ui.button("Open Operator", icon="print", on_click=start).mark("start-operator")
+    start()
+
+
 def root() -> None:
     """Build the main page."""
     global _recovery_offered
@@ -1437,7 +1486,12 @@ def configure_native_backend() -> None:
 
 
 def run(
-    *, native: bool = True, port: int | None = None, file: str | None = None, show: bool = True
+    *,
+    native: bool = True,
+    port: int | None = None,
+    file: str | None = None,
+    show: bool = True,
+    operator: bool = False,
 ) -> None:
     set_document(file)
     # Only this launch's window may use the server (#229).
@@ -1452,7 +1506,7 @@ def run(
         configure_native_backend()
         app.native.window_args["url"] = url  # NiceGUI would open the address without the token
         ui.run(
-            root,
+            operator_root if operator else root,
             title=TITLE,
             native=True,
             window_size=WINDOW_SIZE,
@@ -1465,7 +1519,7 @@ def run(
         if show:
             app.on_startup(lambda: webbrowser.open(url))
         ui.run(
-            root,
+            operator_root if operator else root,
             title=TITLE,
             host="127.0.0.1",
             port=port,
