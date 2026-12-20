@@ -56,6 +56,10 @@ or choose a quantity field. Use **Preflight** to see the check and result
 for each selected record. A zero quantity prints no label. **Print anyway**
 accepts warnings and skips invalid records.
 
+For a lookup, type the key and press Enter or leave the field. Check the
+read-only results for the displayed record. Wait for pending lookups to
+finish. If no row matches, review the missing values before printing.
+
 If the SQL query that supplies the records uses a prompted field, ask for it
 once per job. Changing the input reads the records again and resets the
 selection to the first row. Check **Records** before printing. The editor
