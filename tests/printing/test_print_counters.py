@@ -405,6 +405,45 @@ async def test_a_state_file_that_cannot_be_read_blocks_printing(printing, saved)
         assert blocked.startswith("Cannot read serial.fpine-state:")
 
 
+async def test_large_copy_job_prepares_off_the_ui_thread(printing, saved, monkeypatch):
+    import threading
+
+    from freepine.printing.planner import Job
+
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    ui_thread = threading.get_ident()
+    prepare = Job.scenes
+    started = threading.Event()
+    release = threading.Event()
+
+    def paused(job, scene_for, dpi):
+        assert threading.get_ident() != ui_thread
+        started.set()
+        assert release.wait(10)
+        return prepare(job, scene_for, dpi)
+
+    monkeypatch.setattr(Job, "scenes", paused)
+    async with user_simulation(root=app.root) as user:
+        await open_print(user)
+        widget(user, "print-numbers").value = 100
+        widget(user, "print-copies").value = 100
+        user.find(marker="print-send").click()
+        try:
+            assert await asyncio.to_thread(started.wait, 5)
+            assert not widget(user, "print-send").enabled
+            assert not widget(user, "print-test").enabled
+            assert not printing.jobs
+        finally:
+            release.set()
+        await user.should_see("Sent 10000 labels", retries=60)
+    (job,) = printing.jobs
+    assert printed(job) == [f"SN {1043 + i // 100:06}" for i in range(10000)]
+    assert len({id(scene) for scene in job["scenes"]}) == 100
+    assert next_value(saved) == 1143
+    labels = history(saved)[-1]["labels"]
+    assert [entry["copies"] for entry in labels] == [100] * 100
+
+
 async def test_the_submitted_numbers_count_when_the_dialog_changes_during_the_job(printing, saved):
     """Issue #189: the numbers are those of the submitted labels, not of the controls
     when the printer answers."""
@@ -530,11 +569,12 @@ async def test_the_history_lists_jobs_and_a_reprint_uses_the_stored_numbers(
     async with user_simulation(root=app.root) as user:
         await open_print(user)
         widget(user, "print-numbers").value = 2
+        widget(user, "print-copies").value = 2
         user.find(marker="print-send").click()
-        await user.should_see("Sent 2 labels")
+        await user.should_see("Sent 4 labels")
         (first,) = history_view(session.state.jobs())
         assert (first.outcome_text, first.printer, first.records, first.label_count) == (
-            "Printed", "PT-D600", [1], 2,
+            "Printed", "PT-D600", [1], 4,
         )  # fmt: skip
         assert [(r.first, r.last) for r in first.numbers] == [(1043, 1044)]
         assert first.can_reprint and first.reprint_of is None
@@ -544,8 +584,9 @@ async def test_the_history_lists_jobs_and_a_reprint_uses_the_stored_numbers(
         await user.should_see(marker="print")
         with opened[-1].dialog:  # as from a button in the dialog
             await opened[-1].reprint(first.job_id)
-        await user.should_see("Sent 2 labels to PT-D600")
-    assert printed(printing.jobs[1]) == ["No 001043", "No 001044"]  # the stored numbers
+        await user.should_see("Sent 4 labels to PT-D600")
+    assert printed(printing.jobs[1]) == ["No 001043"] * 2 + ["No 001044"] * 2
+    assert len({id(s) for s in printing.jobs[1]["scenes"]}) == 2
     newest, _ = history_view(session.state.jobs())
     assert newest.reprint_of == first.job_id and newest.numbers == []
     assert newest.can_reprint  # its labels are stored too

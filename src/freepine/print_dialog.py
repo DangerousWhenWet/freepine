@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import contextmanager
 from copy import deepcopy
 from functools import partial
 from typing import Any
@@ -55,7 +56,7 @@ from freepine.printing.state import LabelState, Reservation, StateError
 from freepine.record_review import MODES, RecordReview
 from freepine.recovery import data_dir
 from freepine.render.dots import dots_image, page_dots
-from freepine.render.scene import Scene
+from freepine.render.scene import Scene, build_scene
 from freepine.render.skia_output import draw
 from freepine.text.fonts import FontLibrary
 
@@ -167,7 +168,9 @@ class PrintDialog:
         save_defaults: Callable | None = None,
         reload_data: Callable = lambda: None,
         data: Callable[[], DataSet] | None = None,
+        assets: Callable[[], Mapping[str, bytes]] = dict,
     ) -> None:
+        self.assets = assets
         self.data = data
         self.reload_data = reload_data
         self.scene_for = scene_for
@@ -956,7 +959,7 @@ class PrintDialog:
         media = job.document.media
         width, height = page_size(media)
         profile = self.profile or Profile(PrinterIdentity("", "", "", ""), "")
-        plan = [] if single else job.plan()[: len(first)]
+        plan = [] if single else job.plan(limit=len(first))
         scenes = (
             [single] if single else [self._scene(r, dpi, job.counter_values(p)) for r, p in plan]
         )
@@ -1088,7 +1091,6 @@ class PrintDialog:
             confirm.delete()
             if not approved or self.generation != generation or self.busy or not self.dialog.value:
                 return
-        dpi = self.backend.resolution(self.queue)
         job = self.job
         skipped = f" Skipped {record_list(job.skipped)}." if job.skipped else ""
         state = self.label_state()  # the dialog can change while the printer works (#189)
@@ -1132,7 +1134,7 @@ class PrintDialog:
                 return
             job_id, made = reserved
             job = job.with_first({r.variable: r.first for r in made})
-            scenes = job.scenes(self._scene, dpi)
+            scenes = None
         await self._send(scenes, job, self.title(), skipped, state, job_id)
 
     def _history(self):
@@ -1271,22 +1273,13 @@ class PrintDialog:
         document = self.document()
         try:
             again = reprint(document, source)
-            self.busy = True
-            self.dialog.props("persistent")
-            self.frame.card.props("inert")
-            try:
+            with self._working():
                 new_id = await run.io_bound(state.reserve_reprint, job_id)
-            finally:
-                self.busy = False
-                self.dialog.props(remove="persistent")
-                self.frame.card.props(remove="inert")
         except (ReprintError, StateError) as error:
             ui.notify(f"Nothing was printed. {error}", type="negative", multi_line=True)
             return
-        dpi = self.backend.resolution(self.queue)
-        scenes = again.scenes(self.scene_for, dpi)
         title = f"{self.title()} (reprint)"
-        await self._send(scenes, again.job(document), title, "", state, new_id, again=again)
+        await self._send(None, again.job(document), title, "", state, new_id, again=again)
 
     async def _reserve(
         self, state: LabelState, counts: Mapping[str, int], first: Mapping[str, int]
@@ -1296,7 +1289,8 @@ class PrintDialog:
         if not counts and state.file is None:
             return None, []
         try:
-            return await run.io_bound(state.reserve, counts, first)
+            with self._working():
+                return await run.io_bound(state.reserve, counts, first)
         except StateError as error:
             ui.notify(f"Nothing was printed. {error}", type="negative", multi_line=True)
             return None
@@ -1376,9 +1370,21 @@ class PrintDialog:
         state = self.label_state()
         await self._send([scene], job, f"{self.title()} (test)", "", state, test=True)
 
+    @contextmanager
+    def _working(self):
+        self.busy = True
+        self.dialog.props("persistent")
+        self.frame.card.props("inert")
+        try:
+            yield
+        finally:
+            self.dialog.props(remove="persistent")
+            self.frame.card.props(remove="inert")
+            self.busy = False
+
     async def _send(
         self,
-        scenes: list[Scene],
+        scenes: list[Scene] | None,
         job: Job,
         title: str,
         note: str,
@@ -1393,31 +1399,39 @@ class PrintDialog:
         assert self.queue is not None and self.profile is not None
         queue, profile, media = self.queue, self.profile, job.document.media
         document = self.document()  # another label can be open when the job ends (#189)
-        self.busy = True
-        self.dialog.props("persistent")
-        self.frame.card.props("inert")
         saved_state = deepcopy(self.state)
         stepping = bool(self.steps) and not test and again is None
         step = self.proof.step if stepping and self.proof else None
         self.send.set_enabled(False)
         self.test.set_enabled(False)
         try:
-            send = partial(
-                planner.submit, self.backend, queue, scenes, job, self.fonts, title, profile
-            )
-            if stepping:
-                result = await run.io_bound(self.steps.send, self.proof, lambda proof: send())
-            else:
-                result = await run.io_bound(send)
+            with self._working():
+                if scenes is None:
+                    dpi = self.backend.resolution(queue)
+                    if again is not None:
+                        scenes = await run.io_bound(again.scenes, self.scene_for, dpi)
+                    else:
+                        assets = dict(self.assets())
+                        fonts = self.fonts
+
+                        def draw(record, resolution, counters):
+                            values = {**job.snapshot.values(record), **counters}
+                            return build_scene(job.document, values, fonts, resolution, assets)
+
+                        scenes = await run.io_bound(job.scenes, draw, dpi)
+                send = partial(
+                    planner.submit, self.backend, queue, scenes, job, self.fonts, title, profile
+                )
+                if stepping:
+                    result = await run.io_bound(self.steps.send, self.proof, lambda proof: send())
+                else:
+                    result = await run.io_bound(send)
         except (PrintError, ComposeError, StaleProof) as error:
             ui.notify(str(error), type="negative", multi_line=True)
             failed = str(error)
         else:
             failed = None
         finally:
-            self.dialog.props(remove="persistent")
-            self.frame.card.props(remove="inert")
-            self.busy = False
             self.send.set_enabled(self.blocked is None)
             self.test.set_enabled(self._can_test())
         if failed is not None:  # after the dialog works again: the write can be slow
