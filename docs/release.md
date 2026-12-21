@@ -28,7 +28,10 @@ and [ADR-0033](adr/0033-release-signing-keys.md).
    - Start the AppImage on a desktop.
    - Install the Windows installer on a real Windows 11 (ADR-0031). Open a `.fpine`
      file from Explorer.
-6. Write the release notes in the draft, then click **Publish**.
+6. Write the release notes in the draft, then click **Publish**. The notes become public:
+   do not name the Gitea server in them. The `Publish` workflow then copies the release to
+   GitHub. If it fails, correct the cause and run the job again: an unfinished GitHub draft
+   is replaced.
 7. Set the next development version, for example `1.3.0.dev0`, and merge it.
 
 ## What the workflow does
@@ -43,8 +46,12 @@ and [ADR-0033](adr/0033-release-signing-keys.md).
 If the Actions variable `WINDOWS_SIGNING_SHA1` is set, the `windows` job signs
 `Freepine.exe`, the installer and its uninstaller with Authenticode
 ([`ci-setup.md`](ci-setup.md), part 5). Until the Certum card arrives (issue #161), only
-a self-signed test certificate exists, and a release tag refuses it. A copy of each
-published release to GitHub comes later (issue #184).
+a self-signed test certificate exists, and a release tag refuses it.
+
+`publish.yml` copies each published release to GitHub. It stops when the files are not
+signed or do not match `SHA256SUMS`, when the notes are missing or name the Gitea server,
+or when the mirror does not have the tag at the same commit. A published GitHub release
+is never replaced.
 
 `packaging/release.py` does the steps of the `publish` job. You can run them by hand;
 `python packaging/release.py` shows the usage.

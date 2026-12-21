@@ -1,0 +1,38 @@
+# Copies a published Gitea release to the public GitHub mirror (ADR-0031). Steps:
+# docs/release.md. The files must be signed and match SHA256SUMS, and the mirror must have
+# the tag. The GitHub release stays a draft until it has every file.
+# Secret: MIRROR_RELEASE_TOKEN (docs/ci-setup.md, part 3).
+name: Publish
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  github:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: python:3.13-slim-bookworm
+    steps:
+      - name: Trust the runner's CA
+        run: |
+          if [ -f "${NODE_EXTRA_CA_CERTS:-}" ]; then
+            cp "$NODE_EXTRA_CA_CERTS" /usr/local/share/ca-certificates/runner-ca.crt
+            update-ca-certificates
+          fi
+
+      - name: System packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git nodejs minisign
+
+      - uses: actions/checkout@v4
+
+      - name: Copy the release to GitHub
+        env:
+          GITEA_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MIRROR_REPOSITORY: DangerousWhenWet/freepine
+          MIRROR_RELEASE_TOKEN: ${{ secrets.MIRROR_RELEASE_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: python packaging/release.py copy "$TAG"

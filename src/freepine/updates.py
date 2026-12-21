@@ -30,9 +30,9 @@ from packaging.version import InvalidVersion, Version
 
 from freepine.appdata import data_dir
 
-# The release list. None until the public mirror exists (#184): the check then says that
-# no release address is set. FREEPINE_UPDATE_URL and the settings file override it.
-DEFAULT_RELEASES_URL: str | None = None
+# The release list of the public mirror (ADR-0031). FREEPINE_UPDATE_URL and the settings
+# file override it. Nothing is read until the user checks or turns on the daily check.
+DEFAULT_RELEASES_URL: str | None = "https://api.github.com/repos/DangerousWhenWet/freepine/releases"
 RELEASES_URL_ENV = "FREEPINE_UPDATE_URL"
 
 # The public keys of docs/release-keys.md. Both are trusted (ADR-0033).
