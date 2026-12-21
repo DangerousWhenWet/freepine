@@ -83,6 +83,23 @@ be entered.
 - A built-in profile is a claim of compatibility. Add one only after a measured test
   print (ADR-0010).
 
+## Windows details (#89)
+
+- `printing/gdi.py` calls the Windows print API through `ctypes`. It adds no package.
+  `printing/windows.py` holds the logic, and tests run it with a stand-in on every
+  platform.
+- Tape: the driver's paper that is as wide as the tape, in landscape, with
+  `dmPaperLength` set to the label length. Device x is then design x. Other media: the
+  driver's paper of the page size, in either orientation. Without one, a custom size
+  (`DMPAPER_USER`), and the print dialog says so.
+- The identity has the driver name as the model: Windows names no model.
+- Each page is a Skia bitmap at the device resolution, sent with `StretchDIBits` in bands
+  of 256 rows. The bitmap covers the physical page and starts at
+  (-PHYSICALOFFSETX, -PHYSICALOFFSETY). Black-only printers get the dithered dots of
+  ADR-0023; bands start on the dot grid.
+- CI prints an A4 sheet to "Microsoft Print to PDF" on the Windows runner and checks the
+  PDF.
+
 ## Alternatives considered
 
 - **Trust the driver only.** The Linux `ptouch` driver reports no margins and loses

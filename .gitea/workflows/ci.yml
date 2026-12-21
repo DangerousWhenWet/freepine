@@ -17,7 +17,8 @@ concurrency:
 jobs:
   changes:
     # Does this run need the package jobs (package, appimage, windows)? Always on main.
-    # On a PR, only when it changes the packaging, the workflows or the pinned packages.
+    # On a PR, only when it changes the packaging, the workflows, the pinned packages, or
+    # code that only the Windows job runs (the Windows print API).
     # The test job always runs: it is the required check.
     runs-on: ubuntu-latest
     container:
@@ -52,7 +53,7 @@ jobs:
           fi
         env:
           PACKAGE_PATHS: >-
-            ^(packaging/|\.gitea/workflows/|\.gitea/ci-images/|pyproject\.toml$|src/freepine/(selftest|__main__|revision)\.py$)
+            ^(packaging/|\.gitea/workflows/|\.gitea/ci-images/|pyproject\.toml$|src/freepine/(selftest|__main__|revision|printing/gdi|printing/windows)\.py$)
 
   test:
     runs-on: ubuntu-latest

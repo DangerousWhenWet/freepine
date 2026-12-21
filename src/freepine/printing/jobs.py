@@ -182,6 +182,13 @@ def make_backend():
         if shutil.which("lpstat") is None or shutil.which("lp") is None:
             return UnavailableBackend(NO_CUPS)
         return CupsBackend()
+    if sys.platform == "win32":
+        from freepine.printing.windows import WindowsBackend
+
+        try:
+            return WindowsBackend()
+        except OSError as error:
+            return UnavailableBackend(f"The Windows print system cannot be used: {error}")
     return UnavailableBackend(
         "Printing on this system is not ready yet. Use Preview to save a PDF and print it."
     )
