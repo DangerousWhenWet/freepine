@@ -56,13 +56,15 @@ class PrinterInfo:
 
 @dataclass
 class Band:
-    """Rows of a page in device pixels: a top-down 24-bit BGR DIB, rows padded to 4 bytes."""
+    """Rows of a page in device pixels: a top-down DIB, rows padded to 4 bytes. `depth` 24
+    is BGR. `depth` 1 has one bit per dot, 0 for black and 1 for white."""
 
     x: int  # where the band goes on the device, in device pixels
     y: int
     width: int
     height: int
     bits: bytes
+    depth: int = 24
 
 
 class _PRINTER_INFO_2(ctypes.Structure):
@@ -103,18 +105,38 @@ class _DOCINFOW(ctypes.Structure):
 
 class _BITMAPINFOHEADER(ctypes.Structure):
     _fields_ = [
-        ("biSize", wintypes.DWORD),
-        ("biWidth", wintypes.LONG),
-        ("biHeight", wintypes.LONG),
-        ("biPlanes", wintypes.WORD),
-        ("biBitCount", wintypes.WORD),
-        ("biCompression", wintypes.DWORD),
-        ("biSizeImage", wintypes.DWORD),
-        ("biXPelsPerMeter", wintypes.LONG),
-        ("biYPelsPerMeter", wintypes.LONG),
-        ("biClrUsed", wintypes.DWORD),
-        ("biClrImportant", wintypes.DWORD),
+        ("biSize", ctypes.c_uint32),
+        ("biWidth", ctypes.c_int32),
+        ("biHeight", ctypes.c_int32),
+        ("biPlanes", ctypes.c_uint16),
+        ("biBitCount", ctypes.c_uint16),
+        ("biCompression", ctypes.c_uint32),
+        ("biSizeImage", ctypes.c_uint32),
+        ("biXPelsPerMeter", ctypes.c_int32),
+        ("biYPelsPerMeter", ctypes.c_int32),
+        ("biClrUsed", ctypes.c_uint32),
+        ("biClrImportant", ctypes.c_uint32),
     ]
+
+
+class _BITMAPINFO_MONO(ctypes.Structure):
+    """The header of a 1-bit DIB with its two colours, as 0x00RRGGBB."""
+
+    _fields_ = [("header", _BITMAPINFOHEADER), ("colors", ctypes.c_uint32 * 2)]
+
+
+def bitmap_info(band: Band) -> ctypes.Structure:
+    """The BITMAPINFO of a band."""
+    header = _BITMAPINFOHEADER()
+    header.biSize = ctypes.sizeof(_BITMAPINFOHEADER)
+    header.biWidth = band.width
+    header.biHeight = -band.height  # top-down rows
+    header.biPlanes = 1
+    header.biBitCount = band.depth
+    header.biSizeImage = len(band.bits)
+    if band.depth != 1:
+        return header
+    return _BITMAPINFO_MONO(header, (ctypes.c_uint32 * 2)(0x000000, 0xFFFFFF))
 
 
 class Gdi:
@@ -345,13 +367,7 @@ class Gdi:
             g.DeleteDC(dc)
 
     def _draw(self, dc: int, band: Band) -> None:
-        header = _BITMAPINFOHEADER()
-        header.biSize = ctypes.sizeof(_BITMAPINFOHEADER)
-        header.biWidth = band.width
-        header.biHeight = -band.height  # top-down rows
-        header.biPlanes = 1
-        header.biBitCount = 24
-        header.biSizeImage = len(band.bits)
+        info = bitmap_info(band)
         bits = ctypes.create_string_buffer(band.bits, len(band.bits))
         lines = self.gdi32.StretchDIBits(
             dc,
@@ -364,7 +380,7 @@ class Gdi:
             band.width,
             band.height,
             bits,
-            ctypes.byref(header),
+            ctypes.byref(info),
             DIB_RGB_COLORS,
             SRCCOPY,
         )
