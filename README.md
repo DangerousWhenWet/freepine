@@ -14,8 +14,9 @@ before the first release. Keep a copy of any label you need.
 | Platform | Package | Printing |
 | --- | --- | --- |
 | Linux | AppImage | CUPS. Tested with a Brother PT-D600 tape printer. |
-| Windows | Installer or portable ZIP | Installed printer drivers. Hardware testing is pending. |
+| Windows | Installer or portable ZIP | Installed printer drivers. Tested with a Brother PT-D600 tape printer. |
 
+Download a package from the [releases page](https://github.com/DangerousWhenWet/freepine/releases).
 Freepine does not currently support macOS.
 
 ## Try the parts label
