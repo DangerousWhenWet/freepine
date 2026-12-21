@@ -1,51 +1,64 @@
 # ![Freepine](docs/artwork/freepine.svg)
 
-An open-source desktop application to design and print labels.
+Freepine is a free, open-source label designer for Linux and Windows.
+Design a single label or print a batch from a CSV file or database.
+You can also save labels as a PDF.
 
-Status: pre-release (version 0.0.1rc1). It is not ready for daily use yet. The file
-format can still change before the first release.
+**Pre-release.** Freepine is not ready for daily use. The file format can change
+before the first release. Keep a copy of any label you need.
 
-## What works now
-
-- An editor for labels: text, barcodes, images, shapes, lines and groups, with undo.
-- Text with mixed styles, shaped with HarfBuzz. Fonts can be included in the document.
-- Barcodes: QR, Data Matrix, Aztec, PDF417, Code 128, Code 39, EAN-13, UPC-A, ITF-14,
-  GS1-128, GS1 QR and GS1 Data Matrix.
-- Variable data from CSV files and from SQLite, PostgreSQL, MySQL or MariaDB. Serial
-  numbers that continue from one print job to the next.
-- A print preview, and PDF export from it.
-- Printing through CUPS on Linux, with printer profiles and calibration. It was tested
-  with a Brother PT-D600 label tape printer.
-- Crash recovery: the app keeps a copy of unsaved changes.
-- Packages: an AppImage for Linux, and an installer and a portable zip for Windows.
+![Freepine editing a parts label. The inspector shows the PartNumber field beside the label and its QR code.](docs/artwork/editor.png)
 
 ## Platform support
 
-| Platform | Status |
-| --- | --- |
-| Linux | Editor, PDF export and CUPS printing. |
-| Windows | Editor and PDF export. Printing through Windows printer drivers is not done yet (#89). Until then, export a PDF and print it. |
-| macOS | Not supported now. Planned only if practical. |
+| Platform | Package | Printing |
+| --- | --- | --- |
+| Linux | AppImage | CUPS. Tested with a Brother PT-D600 tape printer. |
+| Windows | Installer or portable ZIP | Installed printer drivers. Hardware testing is pending. |
 
-## Goals
+Freepine does not currently support macOS.
 
-These are not done yet:
+## Try the parts label
 
-- Edit labels with the quality of a word processor or desktop publishing tool.
-- Make a quick one-off label, for example a Gridfinity bin label, without setup.
-- Variable data from XLSX files.
-- Print to many printers: label tape, label rolls and sheets of labels.
+The label above uses the same part number for the text and the QR code.
+You can try all four records without a printer.
 
-## Try it
+1. Download [part-label-24mm.fpine](examples/part-label-24mm.fpine) and
+   [parts.csv](examples/parts.csv) to the same folder.
+2. In Freepine, choose **File → Open** and open `part-label-24mm.fpine`.
+3. Select the part number on the label. Under **Content**, the green
+   `PartNumber` field gets its value from the CSV file.
+4. Click the right arrow beside **Record** at the bottom of the window.
+   The label now shows a hex nut instead of a hex bolt. The QR code changes too.
+5. Choose **Preview / PDF**. To save a PDF, select **This record** or **All records**, then **Save PDF**.
 
-Set up a development environment as described in
-[docs/development.md](docs/development.md). Then open the sample label:
+To run the example from source, follow the [setup instructions](docs/development.md).
+Then run this command from the repository root.
 
 ```sh
-.venv/bin/python -m freepine examples/part-label.fpine
+.venv/bin/python -m freepine examples/part-label-24mm.fpine
 ```
 
+On Windows, use `.venv\Scripts\python` in place of `.venv/bin/python`.
+
+## Design and print labels
+
+- Combine text, images, shapes and barcodes. Group elements or lock them in place.
+- Mix text styles in one line. Embed fonts in the label file to use them on another computer.
+- Read data from CSV files, SQLite, PostgreSQL, MySQL or MariaDB.
+  You can also use ODBC. See [SQL sources](docs/development.md#sql-sources).
+- Use expressions to calculate field values. Continue serial numbers across print jobs.
+- Set up printer profiles and calibrate the label position.
+
+Freepine keeps a recovery copy of unsaved changes.
+
+Supported barcodes include QR Code, Data Matrix, Aztec, PDF417, Code 128, Code 39,
+EAN-13, UPC-A, ITF-14, GS1-128, GS1 QR and GS1 Data Matrix.
+
 ## Print with a form
+
+A print form asks for values when you print. For example, enter a date
+once for the job and a different name for each label.
 
 In **Data → Print form**, add an input. Use its field in a text element or
 barcode. Choose **Once per job** or **Each label**. **Preview** lets you try
@@ -56,6 +69,9 @@ or choose a quantity field. Use **Preflight** to see the check and result
 for each selected record. A zero quantity prints no label. **Print anyway**
 accepts warnings and skips invalid records.
 
+<details>
+<summary>Lookups and SQL queries with form inputs</summary>
+
 For a lookup, type the key and press Enter or leave the field. Check the
 read-only results for the displayed record. Wait for pending lookups to
 finish. If no row matches, review the missing values before printing.
@@ -65,14 +81,22 @@ once per job. Changing the input reads the records again and resets the
 selection to the first row. Check **Records** before printing. The editor
 preview keeps its own data.
 
-Choose **File → Operator** for the print-only view. You can also start it
-directly with `freepine run FILE.fpine`. Operator mode simplifies the
-interface. It does not restrict access to the editor. The History tab shows
-jobs saved for this label. Expand a series to review its individual labels.
-The count shows how many printed, including for a run you stopped early.
-Choose **Reprint** to review the destination printer
-and send the saved values and numbers with the current design. The confirmation
-warns you if the design changed. **Test print** sends a real label to the printer.
+</details>
+
+## Operator mode
+
+**Test print** sends a real label to the printer.
+
+Choose **File → Operator** to print an existing design. You can also start
+Freepine in Operator mode with `freepine run FILE.fpine`. The operator can
+still access the editor.
+
+Open **History** to see previous jobs for this label. Expand a series to
+see which labels printed, even if you stopped the run early.
+
+**Reprint** uses the saved values and serial numbers with the current design.
+Freepine warns you if the design changed. Check the destination printer
+before you confirm the reprint.
 
 ## Documentation
 
