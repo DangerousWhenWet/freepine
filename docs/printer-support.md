@@ -14,8 +14,9 @@ the tester checked. Leave other sizes and drivers unverified.
 | --- | --- | --- | --- |
 | Brother PT-D600 | Linux, CUPS ptouch with PT-P700 PPD | 24 mm tape | The 70 mm label measured 70 mm. Text was legible and the QR code read `PN-0001` (#14). Calibration measurements in #85. |
 | Brother PT-D600 | Windows, Brother PT-D600 driver | 24 mm tape | Calibration measurements in #7. After #371 the QR code scanned, the white areas printed cleanly, and the tester found the length and position accurate (#92). No measured values were recorded for that build. |
+| Sharp BP-70C36 | Windows, installed driver (version not recorded) | Letter sheet, 3 × 10 labels of 66.675 × 25.4 mm | `v0.1.0rc1` printed 29 labels on plain paper from start slot 2, with serial numbers 001 to 029 in order (#92). The position was not measured. |
 
-We have no physical results for sheets or label rolls. The
+We have no physical results for label rolls, or for sheets on Linux. The
 [automated driver test](development.md#driver-test) checks the dots that
 the Linux driver sends. The Windows test uses Microsoft Print to PDF.
 Neither test measures where ink lands on the stock.
