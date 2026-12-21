@@ -74,7 +74,9 @@ class FakeHosts:
         return 200, None, self.files[path.rsplit("/", 1)[1]]
 
     def github(self, method, path, body):
-        if "/commits/tags/" in path:
+        if "/commits/" in path:
+            if not path.endswith(f"/commits/refs/tags/{TAG}"):  # as GitHub: no short form
+                return 422, {"message": "No commit found"}, None
             sha = self.tags.pop(0) if len(self.tags) > 1 else self.tags[0]
             return (200, {"sha": sha}, None) if sha else (422, {"message": "No commit"}, None)
         if method == "GET":

@@ -255,8 +255,9 @@ class GitHub:
         return json.loads(data) if data else None
 
     def tag_commit(self, tag: str) -> str | None:
+        """The commit of a tag. GitHub finds a tag only by its full name, refs/tags/..."""
         try:
-            return self.request("GET", f"/commits/tags/{urllib.parse.quote(tag)}")["sha"]
+            return self.request("GET", f"/commits/refs/tags/{urllib.parse.quote(tag)}")["sha"]
         except ReleaseError as error:
             if error.code in (404, 409, 422):  # no such tag, or an empty repository
                 return None
