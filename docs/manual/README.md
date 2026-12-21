@@ -2,7 +2,7 @@
 
 ## Getting started
 
-[Create your first label](first-label.md) walks you through making a drawer
+[Quickstart — Create your first label](first-label.md) walks you through making a drawer
 label and saving a PDF. You can follow along without a printer.
 
 If you already have a list of parts, try the
