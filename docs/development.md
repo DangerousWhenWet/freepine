@@ -260,6 +260,9 @@ merge, on `main`.
 
 ### Driver test
 
+See [Printer support](printer-support.md) for hardware results and the procedure
+for checking another printer.
+
 `tests/printing/driver/` prints a label through CUPS and the real ptouch driver without a
 printer. `setup-queue.sh` makes a queue that looks like a USB PT-D600, but writes each
 job to a file. The test decodes the PT raster in that file, reads the barcodes back with
