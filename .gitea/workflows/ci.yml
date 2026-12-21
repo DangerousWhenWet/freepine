@@ -165,7 +165,7 @@ jobs:
         with:
           name: appimage
           path: dist/*.AppImage
-          retention-days: 3
+          retention-days: 1  # about 360 MB a run with the Windows files: more fills the server
 
   appimage:
     # The AppImage on clean systems with the usual desktop libraries.
@@ -245,4 +245,4 @@ jobs:
           path: |
             dist/Freepine-*-setup.exe
             dist/Freepine-*-windows-x64.zip
-          retention-days: 3
+          retention-days: 1

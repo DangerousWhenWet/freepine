@@ -228,11 +228,16 @@ If a job fails, open it on the Actions tab. Each step has its own log.
 | Workflow | When | What |
 | --- | --- | --- |
 | `ci.yml`, job `test` (required) | Each push to `main` and each pull request | ruff, ruff format, pytest with Postgres and MariaDB, and the driver test: CUPS and the ptouch driver print to a file |
-| `ci.yml`, job `package` | The same | The PyInstaller folder, its self-test, and the AppImage on Debian 12. The AppImage is kept as an artifact for 3 days |
+| `ci.yml`, job `package` | The same | The PyInstaller folder, its self-test, and the AppImage on Debian 12. The AppImage is kept as an artifact for 1 day |
 | `ci.yml`, job `appimage` | After `package` | The AppImage's self-test on Ubuntu 24.04 and Debian 13 |
-| `ci.yml`, job `windows` | Each push to `main` and each pull request | pytest, the PyInstaller folder and its self-test, the installer and the portable zip on the Windows runner. Then it installs the installer for the runner user, runs the self-test of the installed program, and uninstalls it. The installer and the zip are kept for 3 days. CI installers use fast compression; release installers the maximum. The venv is kept between runs while the pins stay the same (`packaging/ci_venv.py`) |
+| `ci.yml`, job `windows` | Each push to `main` and each pull request | pytest, the PyInstaller folder and its self-test, the installer and the portable zip on the Windows runner. Then it installs the installer for the runner user, runs the self-test of the installed program, and uninstalls it. The installer and the zip are kept for 1 day. CI installers use fast compression; release installers the maximum. The venv is kept between runs while the pins stay the same (`packaging/ci_venv.py`) |
 | `release.yml` | A tag `vX.Y.Z` | The AppImage, wheel and sdist on the Linux runner, the installer and the zip on the Windows VM, `SHA256SUMS` signed with minisign, and a draft release on Gitea ([`release.md`](release.md)) |
 | `publish.yml` | A Gitea release is published or edited, or by hand with a tag | Checks the signature and the checksums, and copies the release with its files to GitHub ([`release.md`](release.md)) |
+
+Each run with the package jobs stores about 360 MB on the Gitea server. When that disk is
+full, Gitea cannot save anything and logins fail with error 500. Gitea removes expired
+artifacts once a day. If many runs a day are normal, put `[storage.actions_artifacts]` on
+a disk that Gitea's database does not use.
 
 A new push to a branch or PR cancels the run of `ci.yml` that is still running for it.
 On `main`, only the newest commit of a quick series of merges gets the package jobs.
