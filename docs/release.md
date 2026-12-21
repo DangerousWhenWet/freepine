@@ -33,7 +33,8 @@ and [ADR-0033](adr/0033-release-signing-keys.md).
    GitHub. If it fails, correct the cause and run the job again: an unfinished GitHub draft
    is replaced. If it does not start, open **Actions → Publish** in Gitea, choose **Run
    workflow** on `main`, and enter the tag.
-7. Set the next development version, for example `1.3.0.dev0`, and merge it.
+7. Set the next development version, for example `1.3.0.dev0`, or
+   `1.2.0rc2.dev0` after `1.2.0rc1`, and merge it.
 
 ## What the workflow does
 

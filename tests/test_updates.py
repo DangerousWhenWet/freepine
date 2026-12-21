@@ -8,6 +8,7 @@ import json
 import shutil
 import subprocess
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -108,6 +109,20 @@ def test_the_built_in_keys_are_the_documented_keys():
         "5A89DC2C502A6657",
         "595EFC1750EE5952",
     ]
+
+
+def test_the_signed_release_checks_with_the_built_in_keys():
+    """The checksum file and signature of v0.1.0rc1 (2026-12-21), signed with key 1 in CI by
+    the minisign program."""
+    folder = Path(__file__).parent / "fixtures" / "release-0.1.0rc1"
+    data = (folder / "SHA256SUMS").read_bytes()
+    signature = (folder / "SHA256SUMS.minisig").read_text()
+    comment = updates.verify_signature(data, signature, updates.trusted_keys())
+    assert comment == "Freepine 0.1.0rc1 2026-12-21"
+    assert updates.comment_version(comment) == Version("0.1.0rc1")
+    assert "Freepine-0.1.0rc1-x86_64.AppImage" in updates.parse_checksums(data.decode())
+    with pytest.raises(UpdateError, match="not valid"):
+        updates.verify_signature(data + b"\n", signature, updates.trusted_keys())
 
 
 @pytest.mark.parametrize("prehash", [True, False])
