@@ -97,6 +97,11 @@ be entered.
   of 256 rows. The bitmap covers the physical page and starts at
   (-PHYSICALOFFSETX, -PHYSICALOFFSETY). Black-only printers get the dithered dots of
   ADR-0023; bands start on the dot grid.
+- The dots go to the driver as a 1-bit bitmap (#369). The Brother PT-D600 driver
+  halftones a 24-bit bitmap, also when it has only black and white pixels, and puts stray
+  dots in the white areas. A test strip on the printer showed this. Monochrome, no-ICM
+  and line-art settings in the DEVMODE did not help. 1-bit bitmaps and filled rectangles
+  printed clean.
 - CI prints an A4 sheet to "Microsoft Print to PDF" on the Windows runner and checks the
   PDF.
 

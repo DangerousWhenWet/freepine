@@ -7,7 +7,8 @@ x runs along the tape, as in the design (ADR-0017). Device and design axes then 
 Each page is drawn by Skia at the printer's resolution, in bands, and sent with
 StretchDIBits. The bitmap covers the whole physical page and is placed at
 (-PHYSICALOFFSETX, -PHYSICALOFFSETY): GDI's origin is the corner of the printable area.
-Black-only printers get dithered dots (ADR-0023), as on Linux.
+Black-only printers get dithered dots (ADR-0023), as on Linux, in a 1-bit bitmap: the
+Brother driver halftones a 24-bit one and puts stray dots in its white areas (#369).
 
 The Windows calls are in `printing.gdi`. Everything here takes a stand-in for them, so it
 is tested on every platform.
@@ -205,6 +206,13 @@ def dib_rows(rgb: np.ndarray) -> bytes:
     return bgr.tobytes()
 
 
+def mono_rows(rgb: np.ndarray) -> bytes:
+    """Black and white pixels as the rows of a 1-bit DIB: 0 is black, 1 is white, and each
+    row is padded to 4 bytes."""
+    packed = np.packbits(rgb[..., 0] >= 128, axis=1)
+    return np.pad(packed, ((0, 0), (0, -packed.shape[1] % 4))).tobytes()
+
+
 def page_bands(
     page: compose.PrinterPage,
     fonts: FontLibrary,
@@ -218,7 +226,8 @@ def page_bands(
     for top in range(0, device.height, band_rows):
         rows = min(band_rows, device.height - top)
         rgb = band_pixels(page, fonts, device, top, rows, black_only)
-        yield Band(-device.offset_x, top - device.offset_y, device.width, rows, dib_rows(rgb))
+        bits, depth = (mono_rows(rgb), 1) if black_only else (dib_rows(rgb), 24)
+        yield Band(-device.offset_x, top - device.offset_y, device.width, rows, bits, depth)
 
 
 # ---------------------------------------------------------------- printers

@@ -13,7 +13,7 @@ import pytest
 
 from freepine.document.model import Fill, LabelDocument, Media, PageSize, ShapeElement
 from freepine.printing import windows
-from freepine.printing.gdi import Band, PrinterInfo
+from freepine.printing.gdi import Band, PrinterInfo, bitmap_info
 from freepine.printing.profiles import PrinterIdentity, resolve
 from freepine.printing.windows import (
     DM_ORIENTATION,
@@ -26,6 +26,7 @@ from freepine.printing.windows import (
     Paper,
     WindowsBackend,
     dib_rows,
+    mono_rows,
     page_setup,
     printer_state,
 )
@@ -104,9 +105,12 @@ def page_image(bands: list[Band], caps: dict) -> np.ndarray:
     """The physical page put together from the bands: grey values, rows by columns."""
     image = np.full((caps["PHYSICALHEIGHT"], caps["PHYSICALWIDTH"]), 255, np.uint8)
     for band in bands:
-        stride = (band.width * 3 + 3) // 4 * 4
+        stride = (band.width * band.depth + 31) // 32 * 4
         rows = np.frombuffer(band.bits, np.uint8).reshape(band.height, stride)
-        grey = rows[:, : band.width * 3 : 3]
+        if band.depth == 1:
+            grey = np.unpackbits(rows, axis=1)[:, : band.width] * 255
+        else:
+            grey = rows[:, : band.width * 3 : 3]
         top = band.y + caps["PHYSICALOFFSETY"]
         left = band.x + caps["PHYSICALOFFSETX"]
         assert left == 0  # the bitmap covers the physical page
@@ -161,6 +165,21 @@ def test_dib_rows_are_bgr_and_padded_to_four_bytes():
     assert dib_rows(rgb) == bytes([3, 2, 1, 6, 5, 4, 9, 8, 7, 0, 0, 0])
 
 
+def test_mono_rows_have_a_bit_per_dot_and_are_padded_to_four_bytes():
+    """#369: 0 is black and 1 is white, from the highest bit."""
+    dots = np.full((1, 10, 3), 255, np.uint8)
+    dots[0, [0, 9]] = 0
+    assert mono_rows(dots) == bytes([0b01111111, 0b10000000, 0, 0])
+    assert len(mono_rows(np.zeros((2, 33, 3), np.uint8))) == 2 * 8
+
+
+def test_the_header_of_a_mono_band_has_black_and_white():
+    info = bytes(bitmap_info(Band(0, 0, 10, 1, bytes(4), 1)))
+    assert struct.unpack_from("<IiiHH", info) == (40, 10, -1, 1, 1)
+    assert info[40:] == bytes([0, 0, 0, 0, 255, 255, 255, 0])
+    assert len(bytes(bitmap_info(Band(0, 0, 1, 1, bytes(4))))) == 40
+
+
 def test_the_backend_lists_printers_and_reports_media_problems():
     backend = WindowsBackend(FakeGdi())
     states = {s.queue: s.state for s in backend.printers()}
@@ -204,8 +223,8 @@ def test_a_tape_label_lands_where_the_design_puts_it(black_only):
     assert image.shape == (round(24 * 180 / 25.4), round(50 * 180 / 25.4))  # 170 x 354
     dark = np.where((image < 128).all(axis=0))[0]
     assert abs(dark[0] - 10 * 180 / 25.4) <= 1 and abs(dark[-1] + 1 - 20 * 180 / 25.4) <= 1
-    if black_only:
-        assert set(np.unique(image)) <= {0, 255}
+    # The Brother driver puts stray dots in the white areas of a 24-bit image (#369).
+    assert {band.depth for band in pages[0]} == {1 if black_only else 24}
 
 
 def test_bands_keep_the_dither_grid():
@@ -233,7 +252,8 @@ PDF_PRINTER = "Microsoft Print to PDF"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the Windows print API")
-def test_print_to_the_microsoft_pdf_printer(tmp_path):
+@pytest.mark.parametrize("black_only", [True, False])
+def test_print_to_the_microsoft_pdf_printer(tmp_path, black_only):
     """The real API end to end: an A4 sheet with one black label in its first slot."""
     import pypdf
 
@@ -259,6 +279,7 @@ def test_print_to_the_microsoft_pdf_printer(tmp_path):
     )
     fonts = default_library()
     profile = backend.profile(PDF_PRINTER, media, None)
+    profile.black_only = black_only
     output = tmp_path / "out.pdf"
     scene = build_scene(document, None, fonts)
     result = backend.print(
@@ -278,3 +299,11 @@ def test_print_to_the_microsoft_pdf_printer(tmp_path):
     box = reader.pages[0].mediabox
     assert abs(float(box.width) - 595.3) < 2 and abs(float(box.height) - 841.9) < 2
     assert reader.pages[0].images  # the page image
+    if black_only:  # the driver stores 1-bit bands as grey pixels: the box is black
+        found = [o.get_object() for o in reader.pages[0]["/Resources"]["/XObject"].values()]
+        pixels = b"".join(image.get_data() for image in found)
+        assert len(pixels) == sum(image["/Width"] * image["/Height"] for image in found)
+        # Count dots, not a share of the page: equal blank bands can be stored once.
+        dpi = backend.resolution(PDF_PRINTER)
+        dark = np.count_nonzero(np.frombuffer(pixels, np.uint8) < 128)
+        assert dark == pytest.approx(60 * 27 * (dpi / 25.4) ** 2, rel=0.01)
