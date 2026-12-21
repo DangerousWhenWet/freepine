@@ -1,4 +1,4 @@
-# Freepine
+# ![Freepine](docs/artwork/freepine.svg)
 
 An open-source desktop application to design and print labels.
 
