@@ -22,6 +22,7 @@ from freepine.printing.windows import (
     DM_PAPERWIDTH,
     DMPAPER_USER,
     LANDSCAPE,
+    PORTRAIT,
     Device,
     Paper,
     WindowsBackend,
@@ -149,6 +150,34 @@ def test_a_sheet_uses_the_paper_of_its_size_in_either_orientation():
     )
     setup, found = page_setup([LETTER, A4], sheet(100, 150))
     assert not found and (setup.width, setup.length, setup.landscape) == (100, 150, False)
+    setup, found = page_setup([LETTER, A4], sheet(150, 100))
+    assert not found and (setup.width, setup.length, setup.landscape) == (100, 150, True)
+
+
+def test_a_wide_roll_label_is_not_turned():
+    """#384: a custom size has the label's width across the print head, in portrait."""
+    roll = Media(kind="roll", width=25.4, height=12.7)
+    setup, found = page_setup([A4], roll)
+    assert not found
+    assert (setup.width, setup.length, setup.landscape) == (25.4, 12.7, False)
+    changes = {offset: value for offset, _, value in setup.changes()}
+    assert changes[DM_ORIENTATION[0]] == PORTRAIT
+    assert (changes[DM_PAPERWIDTH[0]], changes[DM_PAPERLENGTH[0]]) == (254, 127)
+
+    # Labels side by side: the page is one row, 2 x 25.4 mm and a 2 mm gap.
+    setup, _ = page_setup([A4], Media(width=25.4, height=12.7, columns=2, pitch_x=27.4))
+    assert (round(setup.width, 1), setup.length, setup.landscape) == (52.8, 12.7, False)
+
+
+def test_a_roll_uses_a_turned_driver_paper_only_without_a_straight_one():
+    """Some rolls feed along the label's width: the Dymo driver has its 88.9 x 28.6 mm
+    address label as a paper 28.6 mm wide."""
+    turned, straight = Paper(300, "Turned", 28.6, 88.9), Paper(301, "Straight", 88.9, 28.6)
+    roll = Media(kind="roll", width=88.9, height=28.575)
+    setup, found = page_setup([A4, turned], roll)
+    assert found and setup.paper == turned and setup.landscape
+    setup, found = page_setup([turned, straight], roll)
+    assert found and setup.paper == straight and not setup.landscape
 
 
 def test_printer_states_come_from_the_spooler_flags():

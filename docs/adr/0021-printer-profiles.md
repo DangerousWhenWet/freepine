@@ -90,8 +90,10 @@ be entered.
   platform.
 - Tape: the driver's paper that is as wide as the tape, in landscape, with
   `dmPaperLength` set to the label length. Device x is then design x. Other media: the
-  driver's paper of the page size, in either orientation. Without one, a custom size
-  (`DMPAPER_USER`), and the print dialog says so.
+  driver's paper of the page size. A paper turned by 90 degrees is used only when no
+  paper has the page's own orientation. Without one, a custom size (`DMPAPER_USER`), and
+  the print dialog says so. For a roll, the custom size has the label's width across the
+  print head, in portrait. Landscape turned wide labels on a roll printer (#384).
 - The identity has the driver name as the model: Windows names no model.
 - Each page is a Skia bitmap at the device resolution, sent with `StretchDIBits` in bands
   of 256 rows. The bitmap covers the physical page and starts at

@@ -94,7 +94,7 @@ class PageSetup:
     """What the DEVMODE asks the driver for. `paper` is None for a custom size."""
 
     paper: Paper | None
-    width: float  # mm, portrait: the shorter side for sheets, the tape width for tape
+    width: float  # mm, portrait: across the print head. Custom sheets: the shorter side
     length: float  # mm
     landscape: bool
 
@@ -118,7 +118,9 @@ def page_setup(papers: Sequence[Paper], media: Media) -> tuple[PageSetup, bool]:
     """The paper for the media, and whether the driver has a paper of that size.
 
     Tape: the paper as wide as the tape, in landscape, with the label's length. Other
-    media: the paper of the page's size in either orientation. Otherwise a custom size.
+    media: the paper of the page's size, turned only if no paper has the page's own
+    orientation. Otherwise a custom size. For a roll its width is the width across the
+    print head, so a wide label stays in portrait: landscape would turn it (#384).
     """
     if media.kind == "tape":
         for paper in papers:
@@ -131,8 +133,11 @@ def page_setup(papers: Sequence[Paper], media: Media) -> tuple[PageSetup, bool]:
     for paper in papers:
         if abs(paper.width - width) <= PAPER_MATCH and abs(paper.length - height) <= PAPER_MATCH:
             return PageSetup(paper, paper.width, paper.length, False), True
+    for paper in papers:
         if abs(paper.width - height) <= PAPER_MATCH and abs(paper.length - width) <= PAPER_MATCH:
             return PageSetup(paper, paper.width, paper.length, True), True
+    if media.kind == "roll":
+        return PageSetup(None, width, height, False), False
     return PageSetup(None, min(width, height), max(width, height), width > height), False
 
 
