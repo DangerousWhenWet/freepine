@@ -5,8 +5,20 @@
 name: Publish
 
 on:
+  # Gitea reports a published draft whose tag exists as "edited". An edit of a release that
+  # GitHub already has changes nothing there.
   release:
-    types: [published]
+    types: [published, edited]
+  # By hand, for example when the workflow of the tag had a fault.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of a published release"
+        required: true
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
 
 jobs:
   github:
@@ -34,5 +46,5 @@ jobs:
           GITEA_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MIRROR_REPOSITORY: DangerousWhenWet/freepine
           MIRROR_RELEASE_TOKEN: ${{ secrets.MIRROR_RELEASE_TOKEN }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
         run: python packaging/release.py copy "$TAG"
