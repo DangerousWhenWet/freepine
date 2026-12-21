@@ -337,10 +337,15 @@ def wait_for_tag(github: GitHub, tag: str, commit: str, tries: int = 20, pause: 
 
 def copy(tag: str, gitea: Gitea, github: GitHub, keys: list[str], pause: float = 30) -> None:
     """Copy a published Gitea release with all its files to GitHub. It stays a draft there
-    until every file is uploaded. A draft from an earlier run is deleted first."""
+    until every file is uploaded. A draft from an earlier run is deleted first. A release
+    that GitHub already has stays as it is."""
     release = gitea.request("GET", f"/releases/tags/{urllib.parse.quote(tag)}")
     if release["draft"]:
         raise ReleaseError(f"{tag} is still a draft in Gitea.")
+    earlier = [r for r in github.request("GET", "/releases?per_page=100") if r["tag_name"] == tag]
+    if any(not r["draft"] for r in earlier):
+        print(f"GitHub already has {tag}. Nothing is changed.")
+        return
     check_notes(release["body"] or "", gitea.server)
     with tempfile.TemporaryDirectory() as work:
         folder = Path(work)
@@ -352,12 +357,9 @@ def copy(tag: str, gitea: Gitea, github: GitHub, keys: list[str], pause: float =
         check_files(folder, tag, keys)
         commit = gitea.request("GET", f"/tags/{urllib.parse.quote(tag)}")["commit"]["sha"]
         wait_for_tag(github, tag, commit, pause=pause)
-        for other in github.request("GET", "/releases?per_page=100"):
-            if other["tag_name"] == tag:
-                if not other["draft"]:
-                    raise ReleaseError(f"{tag} already has a published release on GitHub.")
-                github.request("DELETE", f"/releases/{other['id']}")
-                print(f"Deleted the earlier GitHub draft {other['id']}")
+        for other in earlier:
+            github.request("DELETE", f"/releases/{other['id']}")
+            print(f"Deleted the earlier GitHub draft {other['id']}")
         made = github.request(
             "POST",
             "/releases",

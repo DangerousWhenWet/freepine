@@ -155,7 +155,6 @@ def change(**values):
         (change(notes="See http://127.0.0.1/issue"), "name the Gitea server"),
         (change(tags=["b" * 40]), "another commit"),
         (change(tags=[None]), "Synchronize the mirror"),
-        (change(github_releases=[{"id": 1, "tag_name": TAG, "draft": False}]), "published release"),
     ],
 )
 def test_nothing_reaches_github_when_a_check_fails(hosts, spoil, message):
@@ -163,6 +162,15 @@ def test_nothing_reaches_github_when_a_check_fails(hosts, spoil, message):
     with pytest.raises(release.ReleaseError, match=message):
         hosts.copy(["key"])
     assert hosts.calls == []
+
+
+def test_a_release_that_github_has_stays_as_it_is(hosts, capsys):
+    """Gitea starts the workflow for each edit of the release, too."""
+    hosts.github_releases = [{"id": 1, "tag_name": TAG, "draft": False}]
+    hosts.notes = "Corrected notes."
+    hosts.copy(["key"])
+    assert hosts.calls == []
+    assert "already has v0.1.0rc1" in capsys.readouterr().out
 
 
 def test_a_file_on_another_server_gets_no_token(tmp_path):
