@@ -100,6 +100,7 @@ before you confirm the reprint.
 
 ## Documentation
 
+- [Freepine user manual](docs/manual/README.md)
 - [Development setup](docs/development.md)
 - [Sample labels](examples/)
 - [File format](docs/file-format.md)
