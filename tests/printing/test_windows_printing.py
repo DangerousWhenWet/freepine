@@ -303,5 +303,7 @@ def test_print_to_the_microsoft_pdf_printer(tmp_path, black_only):
         found = [o.get_object() for o in reader.pages[0]["/Resources"]["/XObject"].values()]
         pixels = b"".join(image.get_data() for image in found)
         assert len(pixels) == sum(image["/Width"] * image["/Height"] for image in found)
-        dark = np.count_nonzero(np.frombuffer(pixels, np.uint8) < 128) / len(pixels)
-        assert dark == pytest.approx(60 * 27 / (210 * 297), rel=0.02)
+        # Count dots, not a share of the page: equal blank bands can be stored once.
+        dpi = backend.resolution(PDF_PRINTER)
+        dark = np.count_nonzero(np.frombuffer(pixels, np.uint8) < 128)
+        assert dark == pytest.approx(60 * 27 * (dpi / 25.4) ** 2, rel=0.01)
