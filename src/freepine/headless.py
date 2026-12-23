@@ -17,7 +17,7 @@ from pathlib import Path
 from freepine.data import credentials, csv_source, excel_source
 from freepine.data.credentials import needs_password
 from freepine.data.csv_source import SourceUnavailable
-from freepine.data.dataset import DataSet, DrivingRead, SourceState, document_dir
+from freepine.data.dataset import DataSet, DrivingRead, SourceState, Value, document_dir
 from freepine.data.trust import TrustStore
 from freepine.document import container
 from freepine.document.container import DocumentPackage
@@ -87,8 +87,10 @@ class HeadlessLabel:
     fonts: FontLibrary
     data: DataSet
     inputs: FormState = field(init=False)
+    saved: LabelDocument = field(init=False)  # as in the file, without `use_data`
 
     def __post_init__(self) -> None:
+        self.saved = self.document.model_copy(deep=True)
         self.inputs = FormState.start(form(self.document))
 
     @classmethod
@@ -163,7 +165,14 @@ class HeadlessLabel:
 
     # ---- the job
 
-    def job(self, records: str | None = None, one_value: bool = False) -> Job:
+    def job(
+        self,
+        records: str | None = None,
+        one_value: bool = False,
+        copies: int = 1,
+        numbers: int = 1,
+        start: int = 1,
+    ) -> Job:
         """The job for these records ("3-7,12"), or for all. The label's own filter
         applies, as in the Print dialog. Reads the data. `one_value`: a field that is asked
         for before each label has the same value on all of them, for a check."""
@@ -192,9 +201,8 @@ class HeadlessLabel:
             chosen = selected(selection, snapshot)
         except RangeError as error:
             raise CommandError(str(error)) from error
-        return planner.plan_snapshot(
-            self.document, snapshot, Choices(records=chosen), self.fonts, state=self.state
-        )
+        choices = Choices(records=chosen, copies=copies, numbers=numbers, start=start)
+        return planner.plan_snapshot(self.document, snapshot, choices, self.fonts, state=self.state)
 
     def _check_inputs(self, one_value: bool) -> None:
         names = {f.id: f.name for f in self.inputs.form.fields}
@@ -267,13 +275,16 @@ class HeadlessLabel:
         if kind in ("foreign", "newer", "error"):
             raise CommandError(message)  # the next numbers are not known
         moment = datetime.now()
-        assert job.snapshot is not None
         found = []
         for record, position, _copies in job.runs():
-            values = {**job.snapshot.values(record), **job.counter_values(position, moment)}
-            scene = build_scene(self.document, values, self.fonts, dpi, self.package.assets)
-            found.append((record, scene))
+            counters = job.counter_values(position, moment)
+            found.append((record, self.scene(job, record, dpi, counters)))
         return found
+
+    def scene(self, job: Job, record: int, dpi: float, counters: Mapping[str, Value]) -> Scene:
+        assert job.snapshot is not None
+        values = {**job.snapshot.values(record), **counters}
+        return build_scene(self.document, values, self.fonts, dpi, self.package.assets)
 
     def _state_problem(self) -> tuple[str, str]:
         """What is wrong with the file of the counters, or two empty texts."""

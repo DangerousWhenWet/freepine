@@ -1,7 +1,9 @@
-"""Commands without a window: `freepine render` (#242) and `freepine validate` (#243).
+"""Commands without a window: `freepine render` (#242), `freepine validate` (#243) and
+`freepine print` (#244).
 
 Exit status: 0 for success, 1 for an error, 2 for wrong arguments, and 3 when `validate`
-found only warnings. Results go to standard output, and other messages to standard error.
+found only warnings or `print` stopped because of warnings. Results go to standard output,
+and other messages to standard error.
 """
 
 from __future__ import annotations
@@ -211,3 +213,101 @@ def _validate(args: argparse.Namespace):
         label.use_data(args.data)
     label.set_inputs(dict(args.settings))
     return check(label, args.file, args.records, profile, args.dpi)
+
+
+# --------------------------------------------------------------------------------- print
+
+
+def _count(text: str) -> int:
+    if not text.isdecimal() or not 1 <= int(text) <= 999:
+        raise argparse.ArgumentTypeError("use a whole number from 1 to 999")
+    return int(text)
+
+
+def print_(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="freepine print",
+        description="Print a label, once for each record.",
+        epilog="Exit status: 0 printed, 1 error, 2 wrong arguments, 3 not printed because of "
+        "warnings (see --anyway).",
+    )
+    add_label_arguments(parser)
+    parser.add_argument("--printer", required=True, metavar="QUEUE", help="the print queue")
+    parser.add_argument("--copies", type=_count, help="copies of each label (default: 1)")
+    parser.add_argument(
+        "--numbers",
+        type=_count,
+        help="how many numbers to print, for a label with a counter and no data source",
+    )
+    parser.add_argument(
+        "--start", type=_count, default=1, metavar="SLOT", help="the first free slot on a sheet"
+    )
+    parser.add_argument(
+        "--anyway",
+        action="store_true",
+        help="print with warnings, and leave out records that cannot print, as Print anyway "
+        "in the Print dialog",
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="check everything, but print and change nothing"
+    )
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    args = parser.parse_args(argv)
+
+    from freepine.headless import CommandError
+    from freepine.send import Printout
+    from freepine.validation import failed
+
+    try:
+        result = _print(args)
+    except (CommandError, OSError) as error:
+        report = failed(args.file, str(error))
+        result = Printout(report, args.printer, error=str(error))
+    if args.format == "json":
+        print(json.dumps(result.to_json(), indent=2))
+    else:
+        for finding in result.report.findings:
+            _say(finding.text())
+        print(_summary(result))
+    for note in result.notes:
+        _say(f"warning: {note}")
+    return {"printed": 0, "dry-run": 0, "stopped": 3, "failed": 1}[result.outcome]
+
+
+def _summary(result) -> str:
+    count = "1 label" if result.labels == 1 else f"{result.labels:,} labels"
+    numbers = "".join(f" {k}: {n['first']} to {n['last']}." for k, n in result.numbers.items())
+    match result.outcome:
+        case "printed":
+            return f"Sent {count} to {result.printer} (job {result.print_job}).{numbers}"
+        case "dry-run":
+            return f"Dry run: {count} for {result.printer}. Nothing was printed.{numbers}"
+        case "stopped":
+            return "Nothing was printed, because of these problems. Use --anyway to print."
+    known = [f.message for f in result.report.findings]
+    return "Nothing was printed." if result.error in (None, *known) else result.error
+
+
+def _print(args: argparse.Namespace):
+    from freepine.headless import CommandError, HeadlessLabel
+    from freepine.printing.check import used_counters
+    from freepine.send import print_label
+
+    label = HeadlessLabel.open(args.file, args.trust_query)
+    if args.data is not None:
+        label.use_data(args.data)
+    label.set_inputs(dict(args.settings))
+    settings = label.document.print
+    if args.copies is not None and settings is not None and settings.quantity_field is not None:
+        names = {v.id: v.name for v in label.document.variables}
+        raise CommandError(
+            f"The field {names[settings.quantity_field]!r} gives the number of copies, so "
+            "--copies cannot be used."
+        )
+    counted = used_counters(label.document) and label.document.driving() is None
+    if args.numbers is not None and not counted:
+        raise CommandError("--numbers is only for a label with a counter and no data source.")
+    job = label.job(
+        args.records, copies=args.copies or 1, numbers=args.numbers or 1, start=args.start
+    )
+    return print_label(label, job, args.file, args.printer, args.anyway, args.dry_run)
