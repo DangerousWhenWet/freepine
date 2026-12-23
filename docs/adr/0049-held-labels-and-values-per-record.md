@@ -1,6 +1,6 @@
 # ADR-0049: Per-label prompts: print together, and remember values per record
 
-- Status: Proposed
+- Status: Accepted
 - Source: #389, #391
 - Refines: [ADR-0041](0041-prompted-fields-and-forms.md), [ADR-0045](0045-print-forms.md)
   and [ADR-0048](0048-copies-with-per-label-prompts.md)

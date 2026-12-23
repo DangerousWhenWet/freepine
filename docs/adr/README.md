@@ -59,4 +59,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0046](0046-project-name-freepine.md) | Project name Freepine | Accepted |
 | [0047](0047-shrink-text-to-fit.md) | Shrink text to fit | Accepted |
 | [0048](0048-copies-with-per-label-prompts.md) | Copies with per-label prompts | Accepted |
-| [0049](0049-held-labels-and-values-per-record.md) | Per-label prompts: print together, and remember values per record | Proposed |
+| [0049](0049-held-labels-and-values-per-record.md) | Per-label prompts: print together, and remember values per record | Accepted |
