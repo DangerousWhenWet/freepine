@@ -18,6 +18,7 @@
 import Konva from "konva-esm";
 
 const PAD = 24; // CSS px around the label
+let zoomReports = 0; // numbers the "zoom" events: they can arrive in another order (#400)
 const MIN_BOX = 4; // CSS px, smallest box the transformer allows
 const RULER = 20; // CSS px, ruler width
 const SNAP = 6; // CSS px, snap distance
@@ -492,7 +493,10 @@ export default {
         this.root.position({ x, y });
       }
       this.redrawView();
-      if (changed) this.$emit("zoom", { percent: this.zoomPercent(), fit: mode === "fit" });
+      if (changed) {
+        this.$emit("zoom", { percent: this.zoomPercent(), fit: mode === "fit",
+          number: ++zoomReports });
+      }
     },
     redrawView() {
       this.drawGuides();
