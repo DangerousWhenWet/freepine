@@ -82,7 +82,14 @@ class Result(Enum):
 
 # Reasons that skip a record. The others are warnings: the record still prints.
 SKIPS = frozenset(
-    {"quantity-blank", "quantity-not-whole", "quantity-range", "quantity-unavailable", "barcode"}
+    {
+        "quantity-blank",
+        "quantity-not-whole",
+        "quantity-range",
+        "quantity-unavailable",
+        "required",
+        "barcode",
+    }
 )
 
 
@@ -221,6 +228,7 @@ class Job:
         names = {v.id: v.name for v in self.document.variables}
         expressions = Expressions(self.document)
         computed = {v.id for v in expressions.computed}
+        required = [v for v in self.document.variables if v.required]
         plans = []
         printing = 0  # records that print so far: the position of the next one
         moment = datetime.now() if self.fonts is not None else None  # one time for the pass
@@ -237,6 +245,7 @@ class Job:
             if not reasons and count == 0:
                 plans.append(RecordPlan(record, 0, raw, Check.OK, Result.ZERO))
                 continue
+            reasons += _required_reasons(required, values)
             reasons += [
                 Reason(
                     "barcode",
@@ -296,7 +305,8 @@ class Job:
     @property
     def skipped(self) -> list[int]:
         """Records that do not print because they are invalid: a quantity that is not a
-        whole number from 0 to 10,000, or a barcode that cannot be encoded (ADR-0025)."""
+        whole number from 0 to 10,000, an empty required field, or a barcode that cannot be
+        encoded (ADR-0025)."""
         return [p.record for p in self.record_plans() if p.result is Result.SKIP]
 
     def printed_records(self) -> list[int]:
@@ -408,6 +418,7 @@ class Job:
         problems += data_problems(self.document, values_for, printing)
         problems += [f.problem for f in self.failures]
         problems += self._quantity_problems()
+        problems += self._required_problems()
         problems += self._text_problems()
         used = (self.state if self.state is not None else LabelState(self.document)).used
         problems += reprinted_problems(
@@ -440,6 +451,23 @@ class Job:
                     f"so {them} skipped."
                 )
             )
+        return problems
+
+    def _required_problems(self) -> list[Problem]:
+        """The records that an empty required field skips, one problem for each field."""
+        found: dict[str, list[int]] = {}
+        for plan in self.record_plans():
+            for reason in plan.reasons:
+                if reason.code == "required" and reason.field:
+                    found.setdefault(reason.field, []).append(plan.record)
+        names = {v.id: v.name for v in self.document.variables}
+        driven = self.snapshot is not None and self.snapshot.driven
+        problems = []
+        for field_id, records in found.items():
+            where = f" in {record_list(records)}" if driven else ""
+            them = "it is" if len(records) == 1 else "they are"
+            text = f'The required field "{names[field_id]}" is empty{where}, so {them} skipped.'
+            problems.append(Problem(text))
         return problems
 
     def _text_problems(self) -> list[Problem]:
@@ -564,6 +592,20 @@ def _hidden_reasons(document: LabelDocument, hidden: Mapping[str, str]) -> list[
         if error and element is not None:
             message = f"{element_name(element)} is left out: {error}"
             reasons.append(Reason("condition-failed", message, element=element_id))
+    return reasons
+
+
+def _required_reasons(required: Sequence[Variable], values: Mapping[str, Value]) -> list[Reason]:
+    """Required fields without a value: the record is skipped (#113). A provisional value is
+    not a value of the record."""
+    reasons = []
+    for variable in required:
+        value = values.get(variable.id)
+        if value is not None and value.text.strip() and not value.provisional:
+            continue
+        why = f": {value.problem}" if value is not None and value.problem else "."
+        message = f'The required field "{variable.name}" is empty{why}'
+        reasons.append(Reason("required", message, variable.id))
     return reasons
 
 

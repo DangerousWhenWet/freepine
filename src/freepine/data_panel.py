@@ -457,6 +457,8 @@ class DataPanel(BoundFields):
                     continue
                 if variable.counter is None:
                     self._format_fields(index, variable)
+                    if variable.source or variable.expression is not None:
+                        self._required_field(index, variable.id)
                     continue
                 with ui.row().classes("w-full no-wrap gap-2"):
                     for setting, label in (("start", "Start"), ("step", "Step")):
@@ -488,6 +490,17 @@ class DataPanel(BoundFields):
             custom = ui.input("Pattern").props("dense").classes("w-full")
             self._field(custom.mark(f"field-{index}-custom"), get, make)
             custom.tooltip("%d day, %m month, %b Dec, %y or %Y year, %H:%M time")
+
+    def _required_field(self, index: int, variable_id: str) -> None:
+        box = ui.checkbox("Required").props("dense").classes("text-xs")
+        self._field(
+            box.mark(f"field-{index}-required"),
+            lambda: self._variable(variable_id).required,
+            lambda value: SetVariable.build(
+                self.document(), variable_id, "Change required", required=bool(value)
+            ),
+        )
+        box.tooltip("Skip a record when this field is empty. The Print dialog lists it.")
 
     def _clock_date_field(self, index: int, variable_id: str) -> None:
         def get() -> str:

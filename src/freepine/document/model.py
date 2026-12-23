@@ -393,6 +393,9 @@ class Variable(Model):
     clock: Literal["date", "time"] | None = None  # the time the job is made (ADR-0027)
     prompt: Prompt | None = None  # entered when the label prints (ADR-0041)
     expression: Expression | None = None  # a computed field (ADR-0040)
+    # A record where the value is empty is skipped (#113). Only for a column or a computed
+    # field: a prompt has its own `required`.
+    required: bool = False
 
     @model_validator(mode="after")
     def _column_needs_source(self) -> Variable:
@@ -409,6 +412,8 @@ class Variable(Model):
             self.source is not None or self.counter is not None or self.clock is not None
         ):
             raise ValueError("a prompted field has no source, counter or print date or time")
+        if self.required and self.source is None and self.expression is None:
+            raise ValueError("only a column or a computed field can be required")
         if (self.source is None) != (self.column is None):
             raise ValueError("source and column must be set together")
         if self.counter is not None and self.source is not None:
@@ -1048,6 +1053,13 @@ class LabelDocument(Model):
         return inputs.union(dependencies)
 
     def _check_print(self) -> None:
+        # The records to skip are known before the first label is asked for (#113).
+        for variable in self.variables:
+            if variable.required and variable.id in self.per_label_fields():
+                raise ValueError(
+                    f"{variable.name!r} cannot be required: it depends on an input that is "
+                    "asked for each label"
+                )
         settings = self.print
         if settings is None:
             return
