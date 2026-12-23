@@ -72,6 +72,7 @@ def both(document: LabelDocument, now: datetime | None = None) -> list[tuple[str
         ("''", "sample", ""),  # empty: the editor falls back to the provisional value
         (None, "sample", ""),
         ("number('x')", "sample", ""),  # an error gives no default
+        ("'a-b'.split('-')[1].upper()", "B", "B"),  # ADR-0050
     ],
 )
 def test_defaults_without_data(default, editor, printed):

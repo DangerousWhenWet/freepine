@@ -1,7 +1,9 @@
-"""ADR-0040, #338: the expression interpreter."""
+"""ADR-0040, #338 and ADR-0050, #386: the expression interpreter."""
 
+import re
 from datetime import datetime
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -207,6 +209,145 @@ def test_function_errors(expression, message):
         run(expression)
 
 
+# ---------------------------------------------------------------- Python forms (ADR-0050)
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "str(line)", "int('-7')", "int(-3.7)", "int(3.7)", "chr(65)", "ord('A')", "hex(255)",
+        "hex(-255)", "lot.upper()", "'AbC'.lower()", "\"it's a\".title()", "name.strip()",
+        "name.lstrip()", "name.rstrip()", "'xxaxx'.strip('x')", "'xxaxx'.lstrip('x')",
+        "'xxaxx'.rstrip('x')", "lot.replace('ab', 'X')", "lot.replace('', '-')",
+        "lot.find('1')", "lot.find('z')", "'abab'.find('a', 1)", "'abab'.find('a', -1)",
+        "lot.zfill(8)", "'-5'.zfill(4)", "lot.zfill(-1)", "lot.rjust(6)", "lot.ljust(6, '.')",
+        "lot[0]", "lot[-1]", "lot[1:3]", "lot[:2]", "lot[-2:]", "lot[::-1]", "lot[9:]",
+        "''[:1]", "'a-b-c'.split('-')[1]", "'a-b-c'.split('-')[-1]",
+        "'a-b-c'.split('-', 1)[1]", "' a  b '.split()[1]", "len('a,b,,c'.split(','))",
+        "len(''.split())", "lot[int(line)]", "lot.upper()[0:2].lower()", "f'{lot[0]}{lot[1]}'",
+        "2 ** 8", "2 ** 3 ** 2", "-2 ** 2", "(-2) ** 3", "0 ** 0", "0 ** 5", "2 ** -2",
+        "f'{255:X}'", "f'{255:04x}'", "f'{255:#x}'", "f'{5:b}'", "f'{8:o}'", "f'{7:03d}'",
+        "f'{1234567:,d}'", "f'{255:x>6}'", "('b' in 'a,b'.split(',')) and 'y'",
+        "('b' not in 'a,bc'.split(',')) and 'y'",
+    ],
+)  # fmt: skip
+def test_python_forms_give_what_python_gives(expression):
+    fields = {k: v for k, v in FIELDS.items() if isinstance(v, str)}
+    assert text(expression) == str(eval(expression, {}, fields))  # a test may use eval
+
+
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("n.zfill(5)", "00007"),  # a counter
+        ("lot | zfill(6)", "00ab12"),
+        ("zfill(lot, 6)", "00ab12"),
+        ("today[:4]", "2026"),
+        ("str(flag)", "true"),
+        ("hex(qty)", "0xc"),
+        ("(lot | split('b'))[1]", "12"),
+        ("split(lot, 'b')[0]", "a"),
+        ("lot | split('b') | len", "2"),
+        ("lot.split('b') | len", "2"),
+        ("'2' in f'{n},{qty}'.split(',')", "false"),  # whole parts, not a part of a text
+        ("12 in f'{n},{qty}'.split(',')", "true"),
+        ("4 ** 0.5", "2"),
+        ("qty ** 2", "144"),
+        ("1.1 ** 2", "1.21"),
+        ("10 ** 15", "1000000000000000"),
+        ("(-1) ** 999999999999999", "-1"),
+        ('f"{number(qty):X}"', "C"),
+        ("len(chr(29))", "1"),
+    ],
+)
+def test_python_forms_on_all_values(expression, expected):
+    assert text(expression) == expected
+
+
+@pytest.mark.parametrize(
+    ("expression", "message"),
+    [
+        ("lot[4]", r'"ab12" has no character \[4\]'),
+        ("empty.strip()[0]", "has no character"),
+        ("lot['x']", "is not a number"),
+        ("lot[0.5]", "whole number"),
+        ("lot[::0]", "step cannot be 0"),
+        ("lot.split('-')[1]", r"no part \[1\] in 1"),
+        ("lot.split('')[0]", "separator that is not empty"),
+        ("int('3.7')", r"int\(number"),
+        ("int('3.0')", r"int\(number"),
+        ("int(lot)", '"ab12" is not a number'),
+        ("int(flag)", "true/false is not a number"),
+        ("hex(1.5)", "hex needs a whole number"),
+        ("chr(0)", "no character"),
+        ("chr(-1)", "no character"),
+        ("chr(55296)", "no character"),
+        ("chr(1114112)", "no character"),
+        ("ord(lot)", "ord needs one character"),
+        ("lot.rjust(9, 'ab')", "one character"),
+        ('f"{price:X}"', r"number\(…\) first"),
+        ('f"{number(price):X}"', "needs a whole number"),
+        ("9 ** 9 ** 9", "too large"),
+        ("10 ** 15 * 10", "too large"),
+        ("10 ** 16", "too large"),
+        ("10 ** -31", "too close to 0"),
+        ("0 ** -1", "negative power"),
+        ("(-8) ** 0.5", "whole number as its power"),
+        ("lot.zfill(10001)", "too long"),
+        ("lot.rjust(1000000000000)", "too long"),
+        ("lot.ljust(10001, '-')", "too long"),
+        ("x.replace('a', x)", "too long"),
+    ],
+)
+def test_python_form_errors(expression, message):
+    with pytest.raises(EvaluationError, match=message):
+        run(expression, x="a" * 200)
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "lot.split('-')",
+        "lot | split('-')",
+        "split(lot)",
+        "lot.split('-')[0:1]",
+        "lot.split('-') == 'a'",
+        "lot.split('-') in lot",
+        "lot in lot.split('-') == True",
+        "lot.split('-') + 'a'",
+        "lot.split('-').upper()",
+        "lot.split('-') | upper",
+        "upper(lot.split('-'))",
+        "f'{lot.split()}'",
+        "(lot.split('-') if n else lot)[0]",
+        "lot if lot.split('-') else ''",
+        "lot[lot.split('-')]",
+    ],
+)
+def test_the_parts_of_split_are_not_a_value(expression):
+    with pytest.raises(ExpressionError, match="split"):
+        compile_expression(expression, FIELDS)
+
+
+def test_method_errors_have_a_position_and_count_the_arguments():
+    with pytest.raises(ExpressionError) as error:
+        compile_expression("lot + 'ü'.shout()", FIELDS)
+    assert error.value.message == "Unknown text method 'shout'." and error.value.offset == 10
+    with pytest.raises(ExpressionError, match=r"^upper takes no value\.$"):
+        compile_expression("lot.upper(1)", FIELDS)
+    with pytest.raises(ExpressionError, match=r"^zfill takes 1 value\.$"):
+        compile_expression("lot.zfill()", FIELDS)
+    with pytest.raises(ExpressionError, match=r"^zfill takes 2 values\.$"):
+        compile_expression("lot | zfill", FIELDS)
+
+
+def test_a_rename_does_not_change_methods_or_functions():
+    source = "upper.upper() + find.find(upper)[0] + (split | split(find))[0] + str(str)"
+    new = {"upper": "a", "find": "b", "split": "c", "str": "d"}
+    assert rebind(source, new) == "a.upper() + b.find(a)[0] + (c | split(b))[0] + str(d)"
+    assert compile_expression("title[0] + f'{title[1:]}'").names == {"title"}
+
+
 def test_arity_and_unknown_functions_are_found_when_checking():
     with pytest.raises(ExpressionError, match="left takes 2 values"):
         compile_expression("left(lot)", FIELDS)
@@ -256,8 +397,19 @@ def test_format_date_edges():
 @pytest.mark.parametrize(
     ("expression", "message"),
     [
-        ("lot.upper()", "attributes"),
-        ("lot[0]", "subscripts"),
+        ("lot.real", "attributes"),
+        ("lot.__class__", "attributes"),
+        ("lot.__class__()", "Unknown text method '__class__'"),
+        ("'{0.__class__}'.format(lot)", "Unknown text method 'format'"),
+        ("lot.join('ab')", "Unknown text method 'join'"),
+        ("lot.pad(3)", "Unknown text method 'pad'"),
+        ("lot.upper().encode()", "Unknown text method 'encode'"),
+        ("lot.upper", r"write \.upper"),
+        ("lot | lot.upper()", "After | write a function"),
+        ("lot | split('-')[1]", "in parentheses"),
+        ("lot[1:2, 3]", "tuples"),
+        ("lot[lot.real]", "attributes"),
+        ("lot[None]", "not allowed"),
         ("(lambda: 1)()", "After | write a function|lambda|function"),
         ("[x for x in lot]", "comprehensions"),
         ("(x := 1)", "assignment"),
@@ -276,7 +428,6 @@ def test_format_date_edges():
         ("b'x'", "not allowed"),
         ("lot @ lot", "operator"),
         ("lot is lot", "Use =="),
-        ("2 ** 1000", "operator"),
         ("~n", "operator"),
         ("lot ^ lot", "operator"),
     ],
@@ -382,7 +533,26 @@ def test_functions_are_the_adrs():
         "upper", "lower", "trim", "left", "right", "mid", "len", "pad", "replace",
         "startswith", "endswith", "text", "blank", "coalesce", "number", "round", "floor",
         "ceil", "abs", "min", "max", "date", "add_days", "add_months", "format_date",
+        # ADR-0050
+        "str", "int", "chr", "ord", "hex", "title", "strip", "lstrip", "rstrip", "find",
+        "split", "zfill", "ljust", "rjust",
     }  # fmt: skip
+    assert set(expressions.FUNCTIONS) > expressions.METHODS
+
+
+def test_the_manual_lists_every_function_and_its_examples_are_right():
+    page = (Path(__file__).parent.parent / "docs/manual/expressions.md").read_text("utf-8")
+    listed = set(re.findall(r"^\| `(\w+)\(", page, re.M))
+    assert listed == set(expressions.FUNCTIONS)
+    methods = re.search(r"^These can also be written after a value:(.*?)\n\n", page, re.M | re.S)
+    assert set(re.findall(r"`(\w+)`", methods[1])) == expressions.METHODS
+    examples = re.findall(r"`([^`]+)` gives `([^`]*)`", page)
+    assert len(examples) > 40
+    values = {"lot": "ab-12-x", "qty": "12", "serial": Decimal(7), "made": datetime(2026, 12, 20)}
+    for source, expected in examples:
+        source = source.replace("\\|", "|")
+        compiled = compile_expression(source, set(values))
+        assert to_text(evaluate(compiled, values)) == expected, source
 
 
 def test_random_expressions_fail_only_with_our_errors():
@@ -398,6 +568,9 @@ def test_random_expressions_fail_only_with_our_errors():
     calls = [
         "upper({})", "left({}, {})", "pad({}, 3)", "round({}, 1)", "min({}, {})",
         "add_days({}, {})", "add_months({}, {})", "format_date({}, '%Y %V %j')",
+        "{}.upper()", "{}[0]", "{}[{}]", "{}[{}:{}]", "{}[::-1]", "{}.split({})[0]",
+        "len({}.split())", "{} in {}.split('-')", "{} ** {}", "int({})", "hex({})", "chr({})",
+        "ord({})", "{}.zfill({})", "{}.find({})", "{}.strip({})", "f'{{{}:X}}'", "str({})",
         "coalesce({}, {})", "blank({})", "{} | trim", "f'{{{}}}'", "f'{{{}:>4}}'",
         "{} if {} else {}", "not {}", "abs({})", "mid({}, 1, {})", "date({})",
     ]  # fmt: skip
