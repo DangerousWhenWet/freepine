@@ -9,6 +9,7 @@ from nicegui.testing import User, user_simulation
 from freepine import app, files
 from freepine.data.dataset import DataSet
 from freepine.document import load
+from freepine.document.model import Prompt, Variable
 from freepine.editing.commands import AddSource, History, RemoveVariables
 
 EXAMPLES = Path(__file__).parent.parent.parent / "examples"
@@ -137,6 +138,25 @@ async def test_remove_a_source_asks_first(folder):
         await user.should_see("No data source.")
         assert session.document.variables == []
         await user.should_not_see(marker="record-selector")
+
+
+async def test_remove_a_source_names_the_inputs_that_remember_by_its_fields(folder):
+    tmp_path, _ = folder
+    app.set_document(tmp_path / "part-label.fpine")
+    session = app._current_session()
+    key = session.document.variables[0].id
+    prompt = Prompt(input="text", per_label=True, remember=True, remember_by=key)
+    session.document.variables.append(Variable(id="lot", name="Lot", prompt=prompt))
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        user.find(marker="tab-data").click()
+        await user.should_see(marker="source-0-remove")
+        user.find(marker="source-0-remove").click()
+        await user.should_see('The input "Lot" then remembers one value for all labels.')
+        user.find(marker="remove-source-confirm").click()
+        await user.should_see("No data source.")
+        assert [v.id for v in session.document.variables] == ["lot"]
+        assert session.document.variables[0].prompt.remember_by is None
 
 
 async def test_a_browser_cannot_link_a_file(monkeypatch):
