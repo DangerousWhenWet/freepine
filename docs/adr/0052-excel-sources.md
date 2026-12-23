@@ -1,6 +1,6 @@
 # ADR-0052: Excel sources
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 - Source: #125
 - Refines: [ADR-0027](0027-first-data-manager.md) and
@@ -59,7 +59,7 @@ Freepine keeps two things for each cell:
 | Text | As it is. `0042` stays `0042`. |
 | Number | In its number format: leading zeros, decimals, thousands, percent, currency and fixed text such as `0" kg"`. |
 | Number in the General format | The number, without `.0`. |
-| Date or time | In its number format. A format that follows the language of the computer gives `2026-12-23` and `14:05`, so that each computer prints the same label. |
+| Date or time | In its number format, if that format is fixed, for example `dd-mmm-yyyy`. Otherwise see [Dates](#dates). |
 | True or false | `TRUE` or `FALSE` |
 | Formula | The result that is saved in the file. Freepine does not calculate. |
 | Error, such as `#N/A` | Missing data (ADR-0025). It needs **Print anyway**. |
@@ -71,6 +71,23 @@ Freepine keeps two things for each cell:
   programs write such files. To open and save the file in Excel corrects it.
 - **Hidden and filtered rows** are records, as all others. Record selection chooses rows
   (ADR-0039).
+
+### Dates
+
+Excel's default short date has no fixed format. The same cell shows `12/23/2026` on one
+computer and `23.12.2026` on another. So the user chooses the format in Freepine:
+
+- When a field is added from a column with such dates, its **Date format** setting is open
+  in the field, with a note that Excel does not fix the format of this column. The default is
+  `yyyy-mm-dd`.
+- The choices are `yyyy-mm-dd`, `dd.mm.yyyy`, `mm/dd/yyyy`, new presets `dd/mm/yyyy` and
+  `dd mmm yyyy`, and **Custom**, a pattern with the codes of `format_date`, such as
+  `%d %b %Y`. Month names are in English on every computer.
+- The format is stored in the field, so the label prints the same on each computer.
+- Every date field gets these choices, also from CSV and SQL. A field from a column with a
+  fixed Excel format can use **As in Excel**, its default, or any of them.
+- Times without a fixed format are `14:05`.
+- A lookup key or filter that uses such a column compares `2026-12-23`.
 
 ### Limits
 
@@ -86,11 +103,14 @@ Freepine keeps two things for each cell:
 - The table of a source holds a value beside each text. CSV and SQL sources have only text.
 - Freepine has its own code for number formats, with tests against files saved by Excel and
   LibreOffice.
+- `format` of a field gets more date patterns, also for other sources.
 - The format version stays 1 (ADR-0051). Freepine 0.1.0 cannot open a label with an Excel
   source.
 
 ## Alternatives considered
 
+- **Follow the region setting of the computer for dates.** It matches the screen, but the
+  same label can then print `03/04/2026` on one computer and `04/03/2026` on another.
 - **python-calamine.** Faster, and it reads old files. It gives no number formats, so `0042`
   prints as `42`, and an error looks like an empty cell.
 - **Both libraries.** More file types, but the same data prints differently in `.xls` and
@@ -103,4 +123,5 @@ Freepine keeps two things for each cell:
 
 1. The reader and the number formats, without UI.
 2. The source in the model and the Data panel, with the background read.
-3. Checks on Windows with files saved by Excel, also while Excel has the file open.
+3. The date formats of fields.
+4. Checks on Windows with files saved by Excel, also while Excel has the file open.

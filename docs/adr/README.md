@@ -62,4 +62,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0049](0049-held-labels-and-values-per-record.md) | Per-label prompts: print together, and remember values per record | Accepted |
 | [0050](0050-python-forms-in-expressions.md) | Python functions, text methods, subscripts and powers in expressions | Accepted |
 | [0051](0051-0x-releases-are-pre-releases.md) | 0.x releases are pre-releases, and 1.0.0 freezes the file format | Accepted |
-| [0052](0052-excel-sources.md) | Excel sources | Proposed |
+| [0052](0052-excel-sources.md) | Excel sources | Accepted |
