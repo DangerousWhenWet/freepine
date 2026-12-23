@@ -1,5 +1,6 @@
 """#389, ADR-0049: labels with per-label inputs that are held and print as one job."""
 
+import asyncio
 import json
 
 import pytest
@@ -248,7 +249,13 @@ async def test_numbers_are_reserved_once_and_a_failed_job_keeps_the_labels(
         user.find(marker="print-send").click()
         await user.should_see("Paper jam")
         await user.should_see(marker="held-3")
-        assert widget(user, "print-first-n").value == 10  # 7 to 9 stay used
+        # 7 to 9 stay used. The dialog shows it after the history is written: this can be
+        # later than the message, for example on Windows.
+        for _ in range(100):
+            if widget(user, "print-first-n").value == 10:
+                break
+            await asyncio.sleep(0.05)
+        assert widget(user, "print-first-n").value == 10
         printing.fail = None
         user.find(marker="print-send").click()
         await user.should_see("(job Office-1)")
