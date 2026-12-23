@@ -530,6 +530,57 @@ async def test_each_label_step_reserves_its_own_number(printing, stepped):
     assert next_value(stepped) == 1045
 
 
+async def test_copies_ask_once_and_share_their_number(printing, stepped):
+    async with user_simulation(root=app.root) as user:
+        await open_operator(user)
+        widget(user, "print-copies").value = 2
+        for index, value in enumerate("ABCD", 1):
+            title = widget(user, "step-title").text
+            assert title == f"Label {index} of 4 · Record {index} · 2 copies"
+            widget(user, "live-1-input").value = value
+            user.find(marker="print-send").click()
+            await user.should_see(f"(job PT-D600-{index})")
+        widget(user, "print-view").value = "history"
+        widget(user, "history-series").value = True
+        await user.should_see("Label 1 · ")
+        await user.should_not_see("Copy 1")
+        first = min(user.find(marker="history-reprint").elements, key=lambda b: b.id)
+        first.mark("first-attempt")
+        user.find(marker="first-attempt").click()
+        await user.should_see("Send 2 labels to PT-D600?")
+        user.find(marker="confirm-reprint").click()
+        await user.should_see("(job PT-D600-5)")
+    assert [printed(job) for job in printing.jobs] == [
+        [number] * 2 for number in ("1043", "1044", "1045", "1046", "1043")
+    ]
+    jobs = [e for e in history(stepped) if e["type"] == "job"]
+    assert [(e["copies"], e["label_count"], e["labels"][0]["copies"]) for e in jobs[:4]] == [
+        (2, 2, 2)
+    ] * 4
+    assert next_value(stepped) == 1047
+
+
+async def test_each_number_of_a_label_without_data_is_reserved(printing, saved):
+    from freepine.document.model import Prompt
+
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    document = app._current_session().document
+    document.variables.append(
+        Variable(id="ref", name="Ref", prompt=Prompt(input="text", per_label=True))
+    )
+    async with user_simulation(root=app.root) as user:
+        await open_print(user)
+        widget(user, "print-numbers").value = 3
+        for index in range(1, 4):
+            assert widget(user, "step-title").text.startswith(f"Label {index} of 3")
+            widget(user, "live-1-input").value = "x"
+            user.find(marker="print-send").click()
+            await user.should_see(f"(job PT-D600-{index})")
+    reserves = [e for e in history(saved) if e["type"] == "reserve"]
+    assert [r["counters"][0]["first"] for r in reserves] == [1043, 1044, 1045]
+    assert next_value(saved) == 1046
+
+
 async def test_a_step_whose_number_was_taken_meanwhile_prints_nothing(printing, stepped):
     async with user_simulation(root=app.root) as user:
         await open_operator(user)

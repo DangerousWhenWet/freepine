@@ -294,6 +294,20 @@ def prompt_example(printing, *, per_label=False):
     return doc
 
 
+def default_example(printing, folder):
+    """The example, saved and opened, with a per-label input that a data field fills."""
+    from freepine.document.model import Expression
+
+    doc = prompt_example(printing, per_label=True)
+    field = next(v for v in doc.variables if v.id == "part-number")
+    field.prompt = field.prompt.model_copy(
+        update={"default": Expression(text="Description", refs={"Description": "description"})}
+    )
+    path = folder / "defaults.fpine"
+    container.save(container.DocumentPackage(doc), path)
+    app.set_document(path)
+
+
 async def test_print_typed_values_and_remember_only_after_submission(printing):
     prompt_example(printing)
     async with user_simulation(root=app.root) as user:
@@ -314,19 +328,27 @@ async def test_print_typed_values_and_remember_only_after_submission(printing):
 
 
 async def test_operator_steps_and_stop(printing):
-    prompt_example(printing, per_label=True)
+    from freepine.document.model import PrintSettings, Prompt, Variable
+
+    doc = prompt_example(printing, per_label=True)
+    count = Variable(name="Count", prompt=Prompt(input="text"))
+    doc.variables.append(count)
+    doc.print = PrintSettings(quantity_field=count.id)
     async with user_simulation(root=app.root) as user:
         await user.open("/")
         user.find(marker="file-menu").click()
         user.find(marker="open-operator").click()
-        widget(user, "print-copies").value = 3
-        assert widget(user, "step-title").text.startswith("Label 1 of 3")
+        widget(user, "live-1-input").value = "3"
+        user.find(marker="print-send").click()
+        await user.should_see("Label 1 of 3")
+        assert not widget(user, "form-cue").text.startswith("Another label")
         widget(user, "live-1-input").value = "Alpha"
         widget(user, "print-view").value = "history"
         widget(user, "print-view").value = "job"
         assert widget(user, "live-1-input").value == "Alpha"
         user.find(marker="print-send").click()
-        await user.should_see("Label 2 of 3")
+        await user.should_see("Label 2 of 3 · Record 1 · 2 of 3 for this record")
+        assert widget(user, "form-cue").text.startswith("Another label of record 1")
         widget(user, "live-1-input").value = "Beta"
         user.find(marker="print-send").click()
         await user.should_see("Label 3 of 3")
@@ -335,6 +357,73 @@ async def test_operator_steps_and_stop(printing):
         "Part Number: Alpha",
         "Part Number: Beta",
     ]
+
+
+@pytest.mark.parametrize(
+    ("mode", "ranges", "record", "shown"),
+    [
+        ("this", None, 2, "Hex nut M6"),
+        ("all", None, 1, "Hex bolt M6 x 20"),
+        ("ranges", "4", 4, "Flange bolt M8 x 25"),
+        ("checked", None, 4, "Flange bolt M8 x 25"),
+    ],
+)
+async def test_the_first_label_shows_the_defaults_of_its_record(
+    printing, tmp_path, mode, ranges, record, shown
+):
+    default_example(printing, tmp_path)
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        user.find(marker="next-record").click()  # the editor shows record 2
+        user.find(marker="label-canvas").trigger("shortcut", {"action": "print"})
+        await user.should_see(marker="print")
+        if mode == "checked":
+            widget(user, "print-view").value = "records"
+            table = widget(user, "records-table")
+            user.find(marker="records-table").trigger(
+                "selection", {"added": True, "rows": [table.rows[3]], "keys": [4]}
+            )
+            widget(user, "print-view").value = "job"
+        elif mode == "all":
+            widget(user, "print-records").value = True
+        elif mode == "ranges":
+            widget(user, "print-view").value = "records"
+            widget(user, "record-mode").value = "ranges"
+            widget(user, "record-ranges").value = ranges
+            widget(user, "print-view").value = "job"
+        assert f"Record {record}" in widget(user, "step-title").text
+        assert widget(user, "live-1-input").value == shown
+        user.find(marker="print-send").click()
+        await user.should_see("Sent 1 label to Office")
+    printed = printing.jobs[0]["scenes"][0].find("part-number-text").text.text
+    assert printed == f"Part Number: {shown}"
+
+
+async def test_a_typed_value_stays_when_the_first_record_changes(printing, tmp_path):
+    default_example(printing, tmp_path)
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        widget(user, "live-1-input").value = "Typed"
+        widget(user, "print-view").value = "records"
+        widget(user, "record-mode").value = "ranges"
+        widget(user, "record-ranges").value = "4"
+        widget(user, "print-view").value = "job"
+        assert "Record 4" in widget(user, "step-title").text
+        assert widget(user, "live-1-input").value == "Typed"
+
+
+async def test_copies_on_a_sheet_fill_the_slots_of_one_page(printing):
+    prompt_example(printing, per_label=True)
+    use_media(**AVERY_5160)
+    async with user_simulation(root=app.root) as user:
+        await open_dialog(user)
+        widget(user, "print-copies").value = 3
+        widget(user, "print-start").value = 29  # two slots are left on the first sheet
+        widget(user, "live-1-input").value = "A"
+        user.find(marker="print-send").click()
+        await user.should_see("Sent 3 labels on 2 sheets")
+    (job,) = printing.jobs
+    assert job["labels"] == 3
 
 
 async def test_record_review_and_preflight(printing):
