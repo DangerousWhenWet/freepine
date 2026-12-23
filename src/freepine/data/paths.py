@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path, PurePosixPath
 
-from freepine.document.model import CsvSource, SqlSource, XlsxSource
+from freepine.document.model import CsvSource, FolderImages, SqlSource, XlsxSource
 
 FileSource = CsvSource | XlsxSource | SqlSource  # a SqlSource has a path only for SQLite
 
@@ -52,6 +52,28 @@ def candidates(source: FileSource, document_dir: str | os.PathLike | None) -> li
     if source.absolute_path:
         found.append(Path(source.absolute_path))
     return list(dict.fromkeys(Path(os.path.normpath(c)) for c in found))
+
+
+def rebase_folder(
+    source: FolderImages, old_dir: str | os.PathLike | None, new_dir: str | os.PathLike
+) -> None:
+    """Update the stored folder of images when the document is saved to another folder."""
+    found = folder_of(source, old_dir) or source.absolute_folder
+    if found is not None:
+        source.folder, source.absolute_folder = source_paths(found, new_dir)
+
+
+def folder_of(source: FolderImages, document_dir: str | os.PathLike | None) -> Path | None:
+    """The folder of an image source, or None when it is not found (ADR-0043): relative to
+    the document, then the absolute fallback."""
+    found = []
+    if os.path.isabs(source.folder):
+        found.append(source.folder)
+    elif document_dir is not None:
+        found.append(os.path.join(document_dir, source.folder))
+    if source.absolute_folder:
+        found.append(source.absolute_folder)
+    return next((Path(os.path.normpath(f)) for f in found if os.path.isdir(f)), None)
 
 
 def rebase(

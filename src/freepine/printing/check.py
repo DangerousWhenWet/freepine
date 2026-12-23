@@ -15,6 +15,7 @@ from freepine.data.dataset import Value
 from freepine.document.model import (
     BarcodeElement,
     ElementBase,
+    ImageElement,
     LabelDocument,
     TextElement,
     VariablePart,
@@ -222,8 +223,8 @@ MAX_LISTED = 10  # record numbers listed in one message
 
 
 def used_variables(document: LabelDocument, hidden: Collection[str] = ()) -> list[str]:
-    """The IDs of the variables that text, barcodes and conditions use, in field order,
-    also through computed fields (ADR-0040). Elements in `hidden` do not count."""
+    """The IDs of the variables that text, barcodes, image names and conditions use, in
+    field order, also through computed fields (ADR-0040). Elements in `hidden` do not count."""
     direct: set[str] = set()
     for element in document.walk():
         if element.id in hidden:
@@ -232,6 +233,8 @@ def used_variables(document: LabelDocument, hidden: Collection[str] = ()) -> lis
             direct.update(r.variable for r in element.runs if isinstance(r, VariableRun))
         elif isinstance(element, BarcodeElement):
             direct.update(p.variable for p in element.data if isinstance(p, VariablePart))
+        elif isinstance(element, ImageElement) and element.source is not None:
+            direct.update(element.source.name.refs.values())
         if element.visible_when is not None:
             direct.update(element.visible_when.refs.values())
     if not direct:

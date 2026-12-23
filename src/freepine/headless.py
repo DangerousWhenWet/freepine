@@ -29,6 +29,7 @@ from freepine.printing.form import FormState, form
 from freepine.printing.planner import Choices, Job
 from freepine.printing.selection import RangeError, Selection, Snapshot, selected
 from freepine.printing.state import LabelState
+from freepine.render.chosen import ImageFiles
 from freepine.render.scene import Scene, build_scene
 from freepine.text import embedding
 from freepine.text.fonts import FontLibrary, default_library
@@ -190,6 +191,7 @@ class HeadlessLabel:
             inputs=self.inputs.values(),
             lookup=data.lookups,
             driving=driving,
+            images=self.images,
         )
         settings = self.document.print
         selection = Selection(
@@ -284,7 +286,11 @@ class HeadlessLabel:
     def scene(self, job: Job, record: int, dpi: float, counters: Mapping[str, Value]) -> Scene:
         assert job.snapshot is not None
         values = {**job.snapshot.values(record), **counters}
-        return build_scene(self.document, values, self.fonts, dpi, self.package.assets)
+        return build_scene(self.document, values, self.fonts, dpi, self.images)
+
+    @property
+    def images(self) -> ImageFiles:
+        return ImageFiles(self.package.assets, document_dir(self.path))
 
     def _state_problem(self) -> tuple[str, str]:
         """What is wrong with the file of the counters, or two empty texts."""

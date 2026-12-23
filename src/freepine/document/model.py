@@ -550,13 +550,68 @@ class BarcodeElement(ElementBase):
     data_columns: Annotated[int, Field(ge=0, le=30)] = 0  # PDF417; 0: automatic
 
 
+def image_name_key(name: str) -> str:
+    """How names of embedded images are compared: without letter case and without the
+    extension of an image file (ADR-0043)."""
+    return re.sub(r"\.(png|jpe?g|svg)$", "", name.strip().casefold())
+
+
+class EmbeddedImages(Model):
+    """Images stored in the label, each with a name. `name` selects one (ADR-0043)."""
+
+    kind: Literal["embedded"] = "embedded"
+    images: dict[Annotated[str, Field(min_length=1, max_length=200)], Sha256] = Field(
+        default_factory=dict
+    )
+    name: Expression
+
+    @model_validator(mode="after")
+    def _different_names(self) -> EmbeddedImages:
+        keys = [image_name_key(n) for n in self.images]
+        if "" in keys:
+            raise ValueError("an image needs a name")
+        for name, key in zip(self.images, keys, strict=True):
+            if keys.count(key) > 1:
+                raise ValueError(f"more than one image has the name {name!r}")
+        return self
+
+
+class FolderImages(Model):
+    """Image files in one folder. `name` is a path inside it (ADR-0043). The folder is
+    relative to the document when possible."""
+
+    kind: Literal["folder"] = "folder"
+    folder: Annotated[str, Field(min_length=1)]
+    absolute_folder: str | None = None
+    name: Expression
+
+
 class ImageElement(ElementBase):
-    """A raster or SVG image stored as an asset."""
+    """A raster or SVG image: one stored asset, or one chosen for each record."""
 
     type: Literal["image"] = "image"
     width: PositiveMm
     height: PositiveMm
-    asset: Sha256
+    asset: Sha256 | None = None
+    source: Annotated[EmbeddedImages | FolderImages, Field(discriminator="kind")] | None = None
+    fit: Literal["contain", "cover", "stretch"] | None = None  # None: see `fitting`
+
+    @model_validator(mode="after")
+    def _one_image(self) -> ImageElement:
+        if (self.asset is None) == (self.source is None):
+            raise ValueError("an image needs either an asset or a source")
+        return self
+
+    @property
+    def fitting(self) -> str:
+        """How the image fills its box."""
+        return self.fit or ("contain" if self.source is not None else "stretch")
+
+    def assets(self) -> set[str]:
+        """The assets that the element uses."""
+        if isinstance(self.source, EmbeddedImages):
+            return set(self.source.images.values())
+        return {self.asset} if self.asset is not None else set()
 
 
 class Hatch(Model):
@@ -834,7 +889,7 @@ class LabelDocument(Model):
                 refs = [r.variable for r in element.runs if isinstance(r, VariableRun)]
             elif isinstance(element, BarcodeElement):
                 refs = [p.variable for p in element.data if isinstance(p, VariablePart)]
-            elif isinstance(element, ImageElement) and element.asset not in hashes:
+            elif isinstance(element, ImageElement) and not element.assets() <= set(hashes):
                 raise ValueError(f"element {element.id!r} refers to an unlisted asset")
             for ref in refs:
                 if ref not in variable_ids:
@@ -847,7 +902,7 @@ class LabelDocument(Model):
 
     def expressions(self) -> Iterator[tuple[str, Expression]]:
         """Every expression with a description of its place: computed fields, conditions
-        of elements, and defaults of prompts."""
+        of elements, names of images, and defaults of prompts."""
         for variable in self.variables:
             if variable.expression is not None:
                 yield f"the field {variable.name!r}", variable.expression
@@ -856,6 +911,8 @@ class LabelDocument(Model):
         for element in self.walk():
             if element.visible_when is not None:
                 yield f"the condition of element {element.id!r}", element.visible_when
+            if isinstance(element, ImageElement) and element.source is not None:
+                yield f"the image name of element {element.id!r}", element.source.name
 
     def _check_expressions(self) -> None:
         fields = {v.id: v for v in self.variables}

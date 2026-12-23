@@ -21,6 +21,7 @@ from freepine.document.model import (
     Expression,
     GroupElement,
     Guides,
+    ImageElement,
     LabelDocument,
     Lookup,
     Media,
@@ -435,7 +436,9 @@ def element_label(element: ElementBase) -> str:
     """An element in a sentence: its name, or "a text", "a barcode", "an element"."""
     if element.name:
         return f'"{element.name}"'
-    return {"text": "a text", "barcode": "a barcode"}.get(element.type, "an element")
+    return {"text": "a text", "barcode": "a barcode", "image": "an image"}.get(
+        element.type, "an element"
+    )
 
 
 def expression_uses(document: LabelDocument, variable_ids: set[str]) -> list[str]:
@@ -458,6 +461,9 @@ def expression_uses(document: LabelDocument, variable_ids: set[str]) -> list[str
         condition = element.visible_when
         if condition is not None and set(condition.refs.values()) & variable_ids:
             found.append(f"the condition of {element_label(element)}")
+        source = element.source if isinstance(element, ImageElement) else None
+        if source is not None and set(source.name.refs.values()) & variable_ids:
+            found.append(f"the image name of {element_label(element)}")
     return found
 
 
@@ -476,6 +482,8 @@ class Rebind(Command):
                 yield ("default", variable.id), variable.prompt, "default"
         for element in document.walk():
             yield ("element", element.id), element, "visible_when"
+            if isinstance(element, ImageElement) and element.source is not None:
+                yield ("image", element.id), element.source, "name"
 
     def apply(self, document: LabelDocument) -> None:
         from freepine.data.computed import bound_text, refs_for

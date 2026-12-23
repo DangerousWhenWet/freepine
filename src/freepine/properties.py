@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any
 
 from nicegui import ui
@@ -48,6 +49,8 @@ from freepine.editing.commands import (
 )
 from freepine.editing.elements import FLAG_LABELS
 from freepine.expression_input import expression_input
+from freepine.image_fields import ImageFields
+from freepine.image_fields import shape_of as image_shape
 from freepine.media.library import LibraryError, MediaLibrary, describe, use_entry
 from freepine.media_dialog import ask_media_name, entry_options
 from freepine.render import images
@@ -167,8 +170,12 @@ class PropertiesPanel(BoundFields):
         library: Callable[[], MediaLibrary | None] = lambda: None,
         dpi: Callable[[], float | None] = lambda: None,
         unit: Callable[[], Unit] = lambda: MM,
+        files: Any = None,  # the app's DocumentFiles, to pick images and folders
+        document_dir: Callable[[], Path | None] = lambda: None,
     ) -> None:
         super().__init__(history)
+        self.files = files
+        self.document_dir = document_dir
         self.unit = unit  # for all lengths in the fields; the document stays in mm (#241)
         self.dpi = dpi  # of the printer the editor shows (ADR-0029)
         self.document = document
@@ -227,6 +234,8 @@ class PropertiesPanel(BoundFields):
             parts = (element.symbology, *(p.type for p in element.data))
         elif isinstance(element, ShapeElement):
             parts = (element.shape, element.fill.kind, element.fill.hatch.pattern)
+        elif isinstance(element, ImageElement):
+            parts = image_shape(element)
         return (element.id, element.type, parts, variables)
 
     def refresh(self) -> None:
@@ -460,7 +469,8 @@ class PropertiesPanel(BoundFields):
         if isinstance(element, TextElement):
             self._text_fields(element)
         elif isinstance(element, ImageElement):
-            self._image_fields(element)
+            ui.separator()
+            ImageFields(self, self._image_fields).build(element)
         elif isinstance(element, ShapeElement):
             self._shape_fields(element)
         elif isinstance(element, LineElement):
@@ -1058,7 +1068,6 @@ class PropertiesPanel(BoundFields):
     def _image_fields(self, element: ImageElement) -> None:
         entry = next((a for a in self.document().assets if a.sha256 == element.asset), None)
         info = self._image_info(element)
-        ui.separator()
         ui.label(entry.name if entry else "Missing image").classes("ol-heading").mark(
             "prop-image-name"
         )

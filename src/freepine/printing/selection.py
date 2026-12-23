@@ -15,6 +15,7 @@ from typing import Literal
 
 from freepine.data.dataset import READING, WAITING_KEY, DrivingRead, Value
 from freepine.document.model import Condition, LabelDocument
+from freepine.render.chosen import ImageFiles
 
 RecordId = int
 Mode = Literal["all", "current", "ranges", "checked"]
@@ -38,6 +39,8 @@ class Snapshot:
     # The driving source read for the form's values, when its query takes prompted
     # fields (#326): `DataSet.read_driving`. The planner blocks until it is current.
     driving: DrivingRead | None = None
+    # The images of the label, to find those that data chooses (ADR-0043)
+    images: ImageFiles | None = None
     pending: bool = field(default=False, init=False)
     _cache: dict[RecordId, Mapping[str, Value]] = field(default_factory=dict, repr=False)
 

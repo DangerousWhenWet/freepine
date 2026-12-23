@@ -21,7 +21,13 @@ from typing import Any
 
 from freepine.data.computed import Expressions
 from freepine.data.dataset import KEY_LIMIT, Value, clock_value, counter_value
-from freepine.document.model import LabelDocument, NumberFormat, Variable, field_parameters
+from freepine.document.model import (
+    LabelDocument,
+    NumberFormat,
+    Variable,
+    field_inputs,
+    field_parameters,
+)
 from freepine.printing.check import (
     BarcodeFailure,
     Problem,
@@ -42,6 +48,8 @@ from freepine.printing.jobs import JobResult
 from freepine.printing.profiles import Profile
 from freepine.printing.selection import RecordId, Snapshot
 from freepine.printing.state import LabelState
+from freepine.render.chosen import Chosen, chosen_images
+from freepine.render.images import ImageError
 from freepine.render.scene import Scene
 from freepine.text.fonts import FontLibrary
 
@@ -205,6 +213,8 @@ class Job:
     _plans: list[RecordPlan] | None = field(default=None, repr=False)
     _next: dict[str, int] | None = field(default=None, repr=False)
     moment: datetime | None = field(default=None, repr=False)  # the time the labels print
+    # Fields that are asked for before each label and have no value in this plan
+    unasked: frozenset[str] = frozenset()
 
     def quantity_field(self) -> Variable | None:
         settings = self.document.print
@@ -264,6 +274,8 @@ class Job:
                     values = {**values, **counters}
                     found = text_fit(self.document, values, self.fonts, self.fits)
                     reasons += [_text_reason(f) for f in found]
+                if expressions.image_elements:
+                    reasons += self._image_reasons(expressions, record, printing, moment)
             if any(r.skips for r in reasons):
                 plans.append(RecordPlan(record, 0, raw, Check.PROBLEM, Result.SKIP, tuple(reasons)))
             else:
@@ -272,6 +284,38 @@ class Job:
                 printing += 1
         self._plans = plans
         return plans
+
+    def _image_reasons(
+        self, expressions: Expressions, record: int, position: int, moment: datetime | None
+    ) -> list[Reason]:
+        """Images chosen by data that the record does not have (ADR-0043)."""
+        found = self.images(record, 0 if self.counted else position, moment, expressions)
+        fields = {v.id: v for v in self.document.variables}
+        reasons = []
+        for element in expressions.image_elements:
+            chosen = found.get(element.id)
+            if chosen is None or not chosen.problem:
+                continue
+            if field_inputs(set(element.source.name.refs.values()), fields) & self.unasked:
+                continue  # checked when the label has its inputs
+            text = f"{element_name(element)} is left out. {chosen.problem}"
+            reasons.append(Reason("image", text, element=element.id))
+        return reasons
+
+    def images(
+        self,
+        record: int,
+        position: int,
+        moment: datetime | None = None,
+        expressions: Expressions | None = None,
+    ) -> dict[str, Chosen]:
+        """The images that data chooses for a label, by element ID."""
+        expressions = expressions or Expressions(self.document)
+        files = self.snapshot.images if self.snapshot is not None else None
+        if files is None or not expressions.image_elements:
+            return {}
+        values = {**self._values(record), **self.counter_values(position, moment)}
+        return chosen_images(expressions, expressions.resolve(values), files)
 
     def _values(self, record: int) -> Mapping[str, Value]:
         return self.snapshot.values(record) if self.snapshot is not None else {}
@@ -420,6 +464,7 @@ class Job:
         problems += self._quantity_problems()
         problems += self._required_problems()
         problems += self._text_problems()
+        problems += self._image_problems()
         used = (self.state if self.state is not None else LabelState(self.document)).used
         problems += reprinted_problems(
             self.document, self.first_numbers(), len(self.printed_records()), used
@@ -484,6 +529,23 @@ class Job:
             where = f" in {record_list(records)}" if driven else ""
             text = reason.message.removesuffix(": it prints past the edge.")
             problems.append(Problem(f"{text}{where}. It prints past the edge.", element_id))
+        return problems
+
+    def _image_problems(self) -> list[Problem]:
+        """The images that records do not have, one problem for each element."""
+        found: dict[str, tuple[str, list[int]]] = {}
+        for plan in self.record_plans():
+            for reason in plan.reasons:
+                if reason.code == "image" and reason.element:
+                    found.setdefault(reason.element, (reason.message, []))[1].append(plan.record)
+        driven = self.snapshot is not None and self.snapshot.driven
+        problems = []
+        for element_id, (message, records) in found.items():
+            if driven:
+                example = "For example, " if len(records) > 1 else ""
+                where = f" is left out in {record_list(records)}. {example}"
+                message = message.replace(" is left out. ", where, 1)
+            problems.append(Problem(message, element_id))
         return problems
 
     def blocked(self) -> str | None:
@@ -579,7 +641,8 @@ def expression_problems(document: LabelDocument) -> list[str]:
             where = f'The expression of "{problem.field.name}"'
         else:
             element = document.find(problem.element_id or "")
-            where = f"The condition of {element_name(element)}" if element else "A condition"
+            name = element_name(element) if element else "an element"
+            where = f"The {problem.place} of {name}"
         messages.append(f"{where} has an error: {problem.error}")
     return messages
 
@@ -686,4 +749,7 @@ def submit(
     """Send the labels to the printer. Blocking: run it off the UI thread. Raises
     PrintError or ComposeError when the job cannot be sent."""
     media = job.document.media
-    return backend.print(queue, scenes, media, fonts, title, profile, slots=job.slots())
+    try:
+        return backend.print(queue, scenes, media, fonts, title, profile, slots=job.slots())
+    except ImageError as error:  # an image file changed after the check
+        raise ComposeError(str(error)) from error
