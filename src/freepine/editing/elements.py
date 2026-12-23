@@ -11,6 +11,7 @@ from freepine.document.model import (
     BarcodeElement,
     ElementBase,
     Fill,
+    FolderImages,
     GroupElement,
     ImageElement,
     LabelDocument,
@@ -139,6 +140,8 @@ def _variable_refs(element: ElementBase) -> set[str]:
             refs |= {r.variable for r in item.runs if isinstance(r, VariableRun)}
         elif isinstance(item, BarcodeElement):
             refs |= {p.variable for p in item.data if isinstance(p, VariablePart)}
+        elif isinstance(item, ImageElement) and item.source is not None:
+            refs |= set(item.source.name.refs.values())
         if item.visible_when is not None:  # ADR-0040
             refs |= set(item.visible_when.refs.values())
     return refs
@@ -164,11 +167,21 @@ def _remap_expressions(item: ElementBase | Variable, mapping: dict[str, str]) ->
     owners = [(item, "visible_when"), (item, "expression")]
     if isinstance(item, Variable) and item.prompt is not None:
         owners.append((item.prompt, "default"))
+    if isinstance(item, ImageElement) and item.source is not None:
+        owners.append((item.source, "name"))
     for owner, attribute in owners:
         expression = getattr(owner, attribute, None)
         if expression is not None:
             refs = {name: mapping.get(i, i) for name, i in expression.refs.items()}
             setattr(owner, attribute, expression.model_copy(update={"refs": refs}))
+
+
+def _fix_folders(element: ElementBase) -> None:
+    """In another label, a folder that is relative to the first label is another folder."""
+    for item in _walk(element):
+        source = item.source if isinstance(item, ImageElement) else None
+        if isinstance(source, FolderImages) and source.absolute_folder:
+            source.folder = source.absolute_folder
 
 
 def _rebind(element: ElementBase, mapping: dict[str, str]) -> None:
@@ -224,7 +237,8 @@ def copy(
         refs |= _variable_refs(element)
     refs = _with_inputs(refs, document)
     variables = [v.model_copy(deep=True) for v in document.variables if v.id in refs]
-    used = {e.asset for root in elements for e in _walk(root) if isinstance(e, ImageElement)}
+    images = [e for root in elements for e in _walk(root) if isinstance(e, ImageElement)]
+    used = {sha for e in images for sha in e.assets()}
     assets = {
         a.sha256: (a.model_copy(), asset_data[a.sha256])
         for a in document.assets
@@ -275,6 +289,8 @@ def paste(
     for element in clip.elements:
         pasted = with_new_ids(element)
         _rebind(pasted, mapping)
+        if not same:
+            _fix_folders(pasted)
         pasted.x = round(pasted.x + offset, 4)
         pasted.y = round(pasted.y + offset, 4)
         commands.append(InsertElement(pasted, parent_id))

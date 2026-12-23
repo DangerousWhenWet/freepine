@@ -32,6 +32,7 @@ from freepine.document.model import (
     VariablePart,
     VariableRun,
 )
+from freepine.render.chosen import ImageSource, choose
 from freepine.render.geometry import GeometryError, Op, line_ops, shape_ops
 from freepine.text.fonts import OUTLINE_EM, FontLibrary
 from freepine.text.layout import PT_TO_MM, Span, Style, TextLayout, layout
@@ -62,6 +63,7 @@ class Node:
     ops: list[Op] = field(default_factory=list)  # shapes and lines (geometry.py)
     end: tuple[float, float] | None = None  # a line's end point, local
     image: ImageSource | None = None
+    fit: str = "stretch"  # how the image fills its box (ADR-0043)
     hidden: bool = False  # its condition is false: the editor shows it faded (ADR-0040)
     no_print: bool = False  # "do not print": the editor marks it (ADR-0042)
     locked: bool = False  # itself or a group around it (ADR-0042)
@@ -74,13 +76,6 @@ class Node:
         return self.text.height > self.height + 1e-6 or any(
             line.width > self.width + 1e-6 for line in self.text.lines
         )
-
-
-@dataclass(frozen=True)
-class ImageSource:
-    sha256: str
-    media_type: str
-    data: bytes = field(repr=False)
 
 
 @dataclass
@@ -237,7 +232,11 @@ def _image(element: ImageElement, document: LabelDocument, assets: Mapping[str, 
         rotation=element.rotation,
         width=element.width,
         height=element.height,
+        fit=element.fitting,
     )
+    if element.source is not None:
+        return node  # build_scene chooses the image
+    assert element.asset is not None
     entry = next((a for a in document.assets if a.sha256 == element.asset), None)
     data = assets.get(element.asset)
     if entry is None or data is None:
@@ -423,10 +422,11 @@ def build_scene(
     `left_out` elements are not drawn at all (hidden while editing).
 
     `assets` holds the bytes of the document's images by SHA-256 (DocumentPackage.assets).
+    For images from a folder it is an `ImageFiles`, which knows the document's folder.
     """
     if values is None:
         values = provisional_values(document)
-    assets = assets or {}
+    assets = {} if assets is None else assets  # an empty ImageFiles still has a folder
     expressions = Expressions(document)
     values = expressions.resolve(values)  # after counters and print times (ADR-0040)
     shown = Shown(
@@ -440,7 +440,13 @@ def build_scene(
         n for e in document.elements if (n := _node(e, values, fonts, dpi, document, assets, shown))
     ]
     media = document.media
-    return Scene(media.width, media.height, nodes, media.corner_radius)
+    scene = Scene(media.width, media.height, nodes, media.corner_radius)
+    for element in expressions.image_elements:  # ADR-0043
+        node = scene.find(element.id)
+        if node is not None:
+            chosen = choose(element, expressions, values, assets)
+            node.image, node.error = chosen.image, chosen.problem or None
+    return scene
 
 
 def canvas_data(scene: Scene, fonts: FontLibrary) -> tuple[dict, dict[str, str]]:
@@ -493,11 +499,13 @@ def canvas_data(scene: Scene, fonts: FontLibrary) -> tuple[dict, dict[str, str]]
             data.update(w=node.width, h=node.height)
             if node.image is None:
                 data["error"] = node.error
-            elif node.image.media_type == "image/svg+xml":
-                # Skia draws SVG for the canvas too (images.canvas_png)
+            elif node.image.media_type == "image/svg+xml" or node.fit != "stretch":
+                # Skia draws these for the canvas too (images.canvas_png)
                 data["src"] = (
                     f"{IMAGE_ROUTE}/{node.image.sha256}.png?w={node.width:g}&h={node.height:g}"
                 )
+                if node.fit != "stretch":
+                    data["src"] += f"&fit={node.fit}"
             else:
                 data["src"] = f"{IMAGE_ROUTE}/{node.image.sha256}"
         elif node.kind == "line":

@@ -13,6 +13,8 @@ from freepine.document import container
 from freepine.document.container import DocumentPackage
 from freepine.document.model import (
     CsvSource,
+    FolderImages,
+    ImageElement,
     LabelDocument,
     Lookup,
     Media,
@@ -23,6 +25,7 @@ from freepine.document.model import (
 )
 from freepine.editing.commands import History
 from freepine.printing.state import LabelState, StateError
+from freepine.render.chosen import ImageFiles
 from freepine.text import embedding
 from freepine.text.fonts import default_library
 
@@ -111,6 +114,12 @@ class DocumentSession:
         # the session still describes its old file (#190).
         document = self.document
         counters = [v.counter for v in document.variables if v.counter is not None]
+        folders = [
+            e.source
+            for e in document.walk()
+            if isinstance(e, ImageElement) and isinstance(e.source, FolderImages)
+        ]
+        old_folders = [(f, f.folder, f.absolute_folder) for f in folders]
         before = (
             [(s, s.path, getattr(s, "absolute_path", None)) for s in document.sources],
             list(document.fonts),
@@ -132,6 +141,8 @@ class DocumentSession:
             if target.parent != old_dir:
                 for source in document.sources:
                     paths.rebase(source, old_dir, target.parent)
+                for folder in folders:
+                    paths.rebase_folder(folder, old_dir, target.parent)
             self.left_out = embedding.update_package(self.package, default_library())
             container.save(self.package, target)
         except BaseException:
@@ -144,6 +155,8 @@ class DocumentSession:
             for source, path, absolute in sources:
                 if path is not None:  # file sources; a database server has no path
                     source.path, source.absolute_path = path, absolute
+            for folder, path, absolute in old_folders:
+                folder.folder, folder.absolute_folder = path, absolute
             raise
         self.history.mark_saved()
         self.path = target
@@ -157,6 +170,11 @@ class DocumentSession:
             self.state.memory.clear()  # a new label starts at the start values
         self.state.moved(target)
         self.update_counters()
+
+    @property
+    def images(self) -> ImageFiles:
+        """The images of the label, and its folder for images from files (ADR-0043)."""
+        return ImageFiles(self.package.assets, document_dir(self.path))
 
     def refresh(self) -> None:
         self.data.refresh()

@@ -243,6 +243,50 @@ export default {
         ctx.fillStrokeShape(shape);
       };
     },
+    missingImage(n, common) {
+      // A box with the reason. Its text is for the editor only: it does not print.
+      return new Konva.Shape({
+        ...common,
+        width: n.w,
+        height: n.h,
+        stroke: "#c62828",
+        strokeWidth: 1,
+        strokeScaleEnabled: false,
+        dash: [4, 3],
+        sceneFunc(ctx, shape) {
+          ctx.beginPath();
+          ctx.rect(0, 0, n.w, n.h);
+          ctx.closePath();
+          const c = ctx._context;
+          c.save();
+          c.fillStyle = "#ffebee";
+          c.fill();
+          c.clip();
+          const size = Math.min(2, n.h / 3);
+          c.font = `${size}px sans-serif`;
+          c.fillStyle = "#c62828";
+          c.textBaseline = "top";
+          let line = "", y = size * 0.3;
+          for (const word of n.error.split(" ")) {
+            const longer = line ? `${line} ${word}` : word;
+            if (line && c.measureText(longer).width > n.w - size * 0.6) {
+              c.fillText(line, size * 0.3, y);
+              y += size * 1.2;
+              line = word;
+            } else {
+              line = longer;
+            }
+          }
+          c.fillText(line, size * 0.3, y);
+          c.restore();
+          ctx.beginPath();
+          ctx.rect(0, 0, n.w, n.h);
+          ctx.closePath();
+          ctx.strokeShape(shape);
+        },
+        hitFunc: this.boxHit(n.w, n.h),
+      });
+    },
     build(n) {
       const common = { id: n.id, x: n.x, y: n.y, rotation: n.rotation, name: "element" };
       let node;
@@ -253,8 +297,7 @@ export default {
         node = this.barcode(n, common);
       } else if (n.type === "image") {
         node = n.error
-          ? new Konva.Rect({ ...common, width: n.w, height: n.h, fill: "#ffebee",
-            stroke: "#c62828", strokeWidth: 1, strokeScaleEnabled: false, dash: [4, 3] })
+          ? this.missingImage(n, common)
           : new Konva.Image({ ...common, width: n.w, height: n.h, image: this.loadImage(n.src),
             hitFunc: this.boxHit(n.w, n.h) });
       } else if (n.type === "shape") {

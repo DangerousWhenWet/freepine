@@ -280,6 +280,7 @@ def _draw_node(
             node.width,
             node.height,
             antialias,
+            node.fit,
         )
     for child in node.children:
         _draw_node(canvas, child, fonts, antialias, snap, pdf)

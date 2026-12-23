@@ -14,6 +14,7 @@ from datetime import datetime
 from itertools import groupby
 from typing import Any
 
+from freepine.data.computed import Expressions
 from freepine.data.dataset import Value
 from freepine.document.model import LabelDocument
 from freepine.document.serialize import to_json
@@ -22,10 +23,12 @@ from freepine.printing.check import used_counters
 from freepine.printing.planner import Choices, Job
 from freepine.printing.profiles import Profile
 from freepine.printing.state import JobRecord, Reservation, SeriesStep
+from freepine.render.chosen import ImageFiles, chosen_images
 from freepine.render.scene import Scene
 
 SceneFor = Callable[[int, float | None, Mapping[str, Value]], Scene]
 CHANGED = "The label changed since this job."
+IMAGES_SHOWN = 5  # names of changed images in the warning
 
 
 def document_hash(document: LabelDocument) -> str:
@@ -45,6 +48,7 @@ def label_entries(
     number of copies, the resolved values and the serial numbers. `plan` is a part of the
     job, for example one label step; `inputs` are that step's own entries."""
     counters = {v.id for v in used_counters(job.document)}
+    expressions = Expressions(job.document)
     entries: list[dict[str, Any]] = []
     runs = (
         job.runs()
@@ -56,14 +60,20 @@ def label_entries(
         if inputs and job.snapshot.lookup is not None:  # a step's entry can be a key
             values = dict(job.snapshot.lookup(values))
         values.update(job.counter_values(position, job.moment))
-        entries.append(
-            {
-                "record": record + 1,
-                "copies": copies,
-                "values": {k: v.text for k, v in values.items() if k not in counters},
-                "serials": {k: v.text for k, v in values.items() if k in counters},
+        entry = {
+            "record": record + 1,
+            "copies": copies,
+            "values": {k: v.text for k, v in values.items() if k not in counters},
+            "serials": {k: v.text for k, v in values.items() if k in counters},
+        }
+        files = job.snapshot.images
+        if files is not None and expressions.image_elements:  # ADR-0043
+            chosen = chosen_images(expressions, expressions.resolve(values), files)
+            entry["images"] = {
+                i: {"name": c.name, "sha256": c.image.sha256 if c.image else None}
+                for i, c in chosen.items()
             }
-        )
+        entries.append(entry)
     return entries
 
 
@@ -182,10 +192,17 @@ class Reprint:
     source: JobRecord
     labels: list[tuple[int, dict[str, Value]]]  # (record index, values) per printed label
     changed: bool  # the design differs from the one the job printed
+    images: tuple[str, ...] = ()  # names of images that are not the ones that printed
 
     @property
     def warning(self) -> str | None:
-        return CHANGED if self.changed else None
+        parts = [CHANGED] if self.changed else []
+        if self.images:
+            shown = ", ".join(self.images[:IMAGES_SHOWN])
+            rest = len(self.images) - IMAGES_SHOWN
+            more = f" and {rest} more" if rest > 0 else ""
+            parts.append(f"These images changed or are missing: {shown}{more}.")
+        return " ".join(parts) or None
 
     def scenes(self, scene_for: SceneFor, dpi: float | None) -> list[Scene]:
         """The labels with the stored values. The current design draws them."""
@@ -205,15 +222,19 @@ class ReprintError(Exception):
     """The job cannot be printed again. The message is for the user."""
 
 
-def reprint(document: LabelDocument, job: JobRecord) -> Reprint:
-    """The labels of an earlier job, with their stored values and serial numbers. Raises
-    ReprintError for a job that did not print or that has no stored labels."""
+def reprint(document: LabelDocument, job: JobRecord, files: ImageFiles | None = None) -> Reprint:
+    """The labels of an earlier job, with their stored values and serial numbers. With
+    `files`, the images that data chooses are compared with those that printed (ADR-0043):
+    this can read many files. Raises ReprintError for a job that did not print or that has
+    no stored labels."""
     details = job.details or {}
     if job.outcome != "submitted":
         raise ReprintError("Only a job that printed can be printed again.")
     if not details.get("labels"):
         raise ReprintError("This job has no stored labels to print again.")
     labels = []
+    expressions = Expressions(document)
+    other_images: dict[str, None] = {}  # in order
     for entry in details["labels"]:
         values = {
             k: Value(str(text))
@@ -221,5 +242,13 @@ def reprint(document: LabelDocument, job: JobRecord) -> Reprint:
             for k, text in entry.get(part, {}).items()
         }
         labels += [(int(entry["record"]) - 1, values)] * int(entry.get("copies", 1))
+        if files is not None and entry.get("images"):
+            now = chosen_images(expressions, expressions.resolve(values), files)
+            for element_id, printed in entry["images"].items():
+                chosen = now.get(element_id)
+                if chosen is None:
+                    continue  # the element is gone or hidden: the label changed
+                if (chosen.image.sha256 if chosen.image else None) != printed.get("sha256"):
+                    other_images[chosen.name or printed.get("name", "")] = None
     changed = details.get("document_hash") != document_hash(document)
-    return Reprint(job, labels, changed)
+    return Reprint(job, labels, changed, tuple(other_images))

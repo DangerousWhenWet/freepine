@@ -135,6 +135,13 @@ def _svg(data: bytes) -> skia.SVGDOM | None:
     return skia.SVGDOM.MakeFromStream(skia.MemoryStream(data))
 
 
+def _size(key: str, media_type: str, data: bytes) -> tuple[float, float] | None:
+    if media_type == "image/svg+xml":
+        return _cached(key, "size", lambda: _svg_size(data))
+    image = _cached(key, "raster", lambda: skia.Image.MakeFromEncoded(data))
+    return (image.width(), image.height()) if image is not None else None
+
+
 def draw(
     canvas: skia.Canvas,
     key: str,
@@ -143,11 +150,25 @@ def draw(
     width: float,
     height: float,
     antialias: bool = True,
+    fit: str = "stretch",
 ) -> None:
-    """Draw an image to fill the box (0, 0, width, height) of the current canvas units.
+    """Draw an image in the box (0, 0, width, height) of the current canvas units: all of
+    it inside the box ("contain"), cut to fill the box ("cover"), or stretched.
 
     `key` is the asset's SHA-256; decoded images are kept by it.
     """
+    if fit != "stretch":
+        size = _size(key, media_type, data)
+        if size is None:
+            return
+        scale = (max if fit == "cover" else min)(width / size[0], height / size[1])
+        w, h = size[0] * scale, size[1] * scale
+        canvas.save()
+        canvas.clipRect(skia.Rect.MakeWH(width, height), doAntiAlias=antialias)
+        canvas.translate((width - w) / 2, (height - h) / 2)
+        draw(canvas, key, media_type, data, w, h, antialias)
+        canvas.restore()
+        return
     if media_type == "image/svg+xml":
         source_w, source_h = _cached(key, "size", lambda: _svg_size(data))
         dom = _svg(data)  # a fresh DOM: rendering changes its container size
@@ -169,8 +190,15 @@ def draw(
     )
 
 
-def canvas_png(key: str, data: bytes, width: float, height: float) -> bytes:
-    """A transparent PNG of an SVG for the editor canvas, for a box in mm."""
+def canvas_png(
+    key: str,
+    data: bytes,
+    width: float,
+    height: float,
+    media_type: str = "image/svg+xml",
+    fit: str = "stretch",
+) -> bytes:
+    """A transparent PNG of an image for the editor canvas, for a box in mm."""
     scale = CANVAS_PX_PER_MM
     if max(width, height) * scale > CANVAS_MAX_PX:
         scale = CANVAS_MAX_PX / max(width, height)
@@ -178,5 +206,5 @@ def canvas_png(key: str, data: bytes, width: float, height: float) -> bytes:
     with surface as canvas:
         canvas.clear(skia.ColorTRANSPARENT)
         canvas.scale(surface.width() / width, surface.height() / height)
-        draw(canvas, key, "image/svg+xml", data, width, height)
+        draw(canvas, key, media_type, data, width, height, fit=fit)
     return surface.makeImageSnapshot().encodeToData().bytes()

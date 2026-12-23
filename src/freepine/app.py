@@ -49,6 +49,7 @@ from freepine.printing.settings import PrintSettings
 from freepine.printing.state import LabelState
 from freepine.properties import PropertiesPanel
 from freepine.render import images
+from freepine.render.chosen import used_file
 from freepine.render.scene import IMAGE_ROUTE, Scene, build_scene, canvas_data
 from freepine.revision import display_version
 from freepine.session import DocumentSession
@@ -156,24 +157,43 @@ IMMUTABLE = {"Cache-Control": "max-age=31536000, immutable", "X-Content-Type-Opt
 
 
 @functools.lru_cache(maxsize=64)
-def _svg_png(sha: str, width: float, height: float) -> bytes:
-    return images.canvas_png(sha, _current_session().package.assets[sha], width, height)
+def _drawn_png(sha: str, width: float, height: float, fit: str) -> bytes:
+    data = _image_data(sha)
+    assert data is not None
+    return images.canvas_png(sha, data, width, height, images.sniff(data) or "", fit)
+
+
+def _image_data(sha: str) -> bytes | None:
+    """An image of the open label, or a file that data chose for a label (ADR-0043)."""
+    data = _current_session().package.assets.get(sha)
+    if data is None and (used := used_file(sha)) is not None:
+        try:
+            return used.data
+        except (OSError, images.ImageError):  # the file changed or is gone
+            return None
+    return data
 
 
 @app.get(IMAGE_ROUTE + "/{name}")
-def _image_route(name: str, w: float = 0, h: float = 0) -> Response:
-    """Image bytes for the canvas, by SHA-256: PNG and JPEG as stored, SVG as a PNG drawn
-    by Skia (render/images.py). The browser never gets SVG markup."""
+def _image_route(name: str, w: float = 0, h: float = 0, fit: str = "") -> Response:
+    """Image bytes for the canvas, by SHA-256: PNG and JPEG as stored, SVG and images that
+    do not fill their box as a PNG drawn by Skia (render/images.py). The browser never gets
+    SVG markup."""
     match = re.fullmatch(r"([0-9a-f]{64})(\.png)?", name)
-    data = _current_session().package.assets.get(match.group(1)) if match else None
+    data = _image_data(match.group(1)) if match else None
     if match is None or data is None:
         return Response(status_code=404)
     media_type = images.sniff(data)
-    if media_type == "image/svg+xml":
-        if not match.group(2) or not (0 < w <= 10_000 and 0 < h <= 10_000):
+    if media_type not in images.MEDIA_TYPES:
+        return Response(status_code=404)
+    if match.group(2):
+        fit = fit or "stretch"
+        sizes = 0 < w <= 10_000 and 0 < h <= 10_000
+        if not sizes or fit not in ("contain", "cover", "stretch"):
             return Response(status_code=404)
-        return Response(_svg_png(match.group(1), w, h), media_type="image/png", headers=IMMUTABLE)
-    if media_type not in ("image/png", "image/jpeg") or match.group(2):
+        png = _drawn_png(match.group(1), w, h, fit)
+        return Response(png, media_type="image/png", headers=IMMUTABLE)
+    if media_type == "image/svg+xml":
         return Response(status_code=404)
     return Response(data, media_type=media_type, headers=IMMUTABLE)
 
@@ -279,7 +299,7 @@ class LabelView:
             values,
             self.fonts,
             dpi,
-            self.session.package.assets,
+            self.session.images,
             keep_hidden=editor and self.show_hidden,
             keep_unprinted=editor,
             left_out=self.editing_hidden if editor else (),
@@ -1415,7 +1435,7 @@ class LabelView:
             save_defaults=self.save_print_defaults,
             reload_data=self.reload_print_data,
             data=lambda: self.session.data,
-            assets=lambda: self.session.package.assets,
+            assets=lambda: self.session.images,
         )
 
     def build(self) -> None:
@@ -1526,6 +1546,8 @@ class LabelView:
                         lambda: self.library,
                         self.area_dpi,
                         self.unit,
+                        self.files,
+                        lambda: self.session.data.document_dir,
                     )
                     self.properties.build(self.quick_fields)
                 with ui.tab_panel("Data").classes("p-0 pt-2"):

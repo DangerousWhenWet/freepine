@@ -16,6 +16,7 @@ import skia
 
 from freepine.document.model import (
     Axis,
+    ImageElement,
     IncludedFont,
     LabelDocument,
     StyleOverride,
@@ -224,7 +225,7 @@ def update_package(package: DocumentPackage, fonts: FontLibrary) -> list[Candida
 
 
 def _used_elsewhere(document: LabelDocument, digest: str) -> bool:
-    return any(getattr(e, "asset", None) == digest for e in document.walk())
+    return any(isinstance(e, ImageElement) and digest in e.assets() for e in document.walk())
 
 
 def register(package: DocumentPackage, fonts: FontLibrary) -> None:
