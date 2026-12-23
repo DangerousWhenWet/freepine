@@ -17,7 +17,7 @@ DECIMALS = 4  # 0.0001 mm
 Migration = Callable[[dict[str, Any]], dict[str, Any]]
 
 
-MIGRATIONS: dict[int, Migration] = {}  # none until the first release (ADR-0016)
+MIGRATIONS: dict[int, Migration] = {}  # none until 1.0.0 (ADR-0051)
 
 
 class DocumentError(ValueError):

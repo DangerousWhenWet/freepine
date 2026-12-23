@@ -223,6 +223,25 @@ def test_the_newest_release_after_the_current_version():
     assert updates.check(LIST, "1.1.0", get=server.get) is None
 
 
+def test_a_0x_version_is_offered_plain_0x_versions_without_prereleases():
+    """ADR-0051: 0.x releases are published as pre-releases."""
+    server, key = Server(), Key()
+    listed = [
+        publish(server, key, "0.1.0", prerelease=True),
+        publish(server, key, "0.3.0rc1", prerelease=True),
+    ]
+    server.files[LIST] = json.dumps(listed).encode()
+    assert updates.check(LIST, "0.1.0", get=server.get) is None
+    assert updates.check(LIST, "0.1.0rc2", get=server.get).tag == "v0.3.0rc1"
+    listed.append(publish(server, key, "0.2.0", prerelease=True))
+    server.files[LIST] = json.dumps(listed).encode()
+    assert updates.check(LIST, "0.1.0", get=server.get).tag == "v0.2.0"
+    assert updates.check(LIST, "0.1.0", prereleases=True, get=server.get).tag == "v0.3.0rc1"
+    listed.append(publish(server, key, "1.0.0"))
+    server.files[LIST] = json.dumps(listed).encode()
+    assert updates.check(LIST, "0.1.0", get=server.get).tag == "v1.0.0"
+
+
 def test_no_release_address():
     with pytest.raises(UpdateError, match="No release address"):
         updates.check(None, "1.0.0")

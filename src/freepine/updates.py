@@ -204,10 +204,16 @@ def parse_releases(data: object) -> list[Release]:
 
 def newest(releases: Iterable[Release], current: str, prereleases: bool = False) -> Release | None:
     """The newest release after `current`. Pre-releases count when `prereleases` is set or
-    when the current version is a pre-release."""
+    when the current version is a pre-release. A 0.x version also gets plain 0.x versions,
+    which are published as pre-releases (ADR-0051)."""
     now = Version(current)
     allow = prereleases or now.is_prerelease
-    newer = [r for r in releases if r.version > now and (allow or not r.prerelease)]
+
+    def offered(r: Release) -> bool:
+        plain_0x = now.major == 0 and r.version.major == 0 and not r.version.is_prerelease
+        return allow or plain_0x or not r.prerelease
+
+    newer = [r for r in releases if r.version > now and offered(r)]
     return max(newer, key=lambda r: r.version, default=None)
 
 

@@ -54,6 +54,11 @@ def check_tag(tag: str, version: str) -> None:
 
 
 def is_prerelease(tag: str) -> bool:
+    """A tag with a suffix, or any version below 1.0.0 (ADR-0051)."""
+    return has_suffix(tag) or tag.startswith("v0.")
+
+
+def has_suffix(tag: str) -> bool:
     return re.fullmatch(r"v\d+\.\d+\.\d+", tag) is None
 
 
@@ -76,11 +81,11 @@ def write_checksums(folder: Path) -> Path:
 
 def sign(folder: Path, tag: str, env: dict[str, str], today: datetime.date) -> bool:
     """Sign SHA256SUMS with minisign, then check the signature with the key's own public key.
-    The trusted comment is "Freepine <version> <date>" (ADR-0033). Returns False if a
-    pre-release has no key."""
+    The trusted comment is "Freepine <version> <date>" (ADR-0033). Returns False if there
+    is no key and the tag has a suffix. A plain 0.x version needs the key (ADR-0051)."""
     key = env.get("MINISIGN_KEY", "").strip()
     if not key:
-        if is_prerelease(tag):
+        if has_suffix(tag):
             print(f"warning: MINISIGN_KEY is not set, {tag} is not signed", file=sys.stderr)
             return False
         raise ReleaseError("MINISIGN_KEY is not set. A release must be signed.")

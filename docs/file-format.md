@@ -192,8 +192,8 @@ first print of a saved label.
 
 ## Versions
 
-The format version is 1. Until the first release, a change to the stored structure
-changes version 1 directly, without a migration (ADR-0016). From the first release on,
+The format version is 1. Until 1.0.0, a change to the stored structure
+changes version 1 directly, without a migration (ADR-0051). From 1.0.0 on,
 every change increments `format_version`. freepine then converts older files when it
 opens them, and always writes the newest version. It never opens a file with a newer
 version than it knows.

@@ -37,10 +37,24 @@ def test_tag_must_match_the_version():
 
 @pytest.mark.parametrize(
     ("tag", "pre"),
-    [("v1.2.0", False), ("v10.0.12", False), ("v1.2.0rc1", True), ("v1.2.0b2", True)],
+    [
+        ("v1.2.0", False),
+        ("v10.0.12", False),
+        ("v1.2.0rc1", True),
+        ("v1.2.0b2", True),
+        ("v0.1.0", True),
+    ],
 )
 def test_prerelease(tag, pre):
     assert release.is_prerelease(tag) is pre
+
+
+def test_a_plain_0x_release_needs_the_signing_key(tmp_path):
+    """A pre-release by ADR-0051, but it must not go out without a signature."""
+    today = release.datetime.date(2026, 12, 23)
+    assert release.sign(tmp_path, "v0.1.0rc1", {}, today) is False
+    with pytest.raises(release.ReleaseError, match="must be signed"):
+        release.sign(tmp_path, "v0.1.0", {}, today)
 
 
 def files(tmp_path):

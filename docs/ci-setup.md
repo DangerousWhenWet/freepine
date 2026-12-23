@@ -415,7 +415,8 @@ This part is a plan. Check it again when the card arrives.
 
 The release workflow can sign before the card arrives. Windows trusts a self-signed
 certificate only on the VM where you add it, so these files are for tests only. A
-release tag `vX.Y.Z` refuses a self-signed certificate; a pre-release tag accepts it.
+release tag from `v1.0.0` on refuses a self-signed certificate. A 0.x tag, or a tag with a
+suffix such as `rc1`, accepts it (ADR-0051).
 
 1. Install the Windows SDK signing tools: run the Windows SDK installer from Microsoft
    and select only **Windows SDK Signing Tools for Desktop Apps**. The workflow finds

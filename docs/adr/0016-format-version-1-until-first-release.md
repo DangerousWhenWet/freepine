@@ -1,6 +1,6 @@
 # ADR-0016: Format version 1 until the first release
 
-- Status: Accepted
+- Status: Superseded by [ADR-0051](0051-0x-releases-are-pre-releases.md)
 - Date: 2026-12-18
 - Amends: [ADR-0015](0015-document-file-format.md) (section "Versions and migrations")
 
