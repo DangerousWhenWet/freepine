@@ -14,6 +14,20 @@ It shows how to use one CSV column for both text and a QR code.
 [Calculate values with expressions](expressions.md) lists the operators, functions and date
 codes that you can use in computed fields and conditions, with examples.
 
+### Units
+
+Lengths are in millimetres. To use inches, points or printer dots, click **mm** at the bottom
+of the window and choose a unit. It applies to the Properties panel, the rulers, the guides
+and the arrow keys, for every label on this computer.
+
+- A change of the unit does not change a label. Files always store millimetres.
+- Printer dots need a printer. Their size is that of the printer chosen under
+  **Printable area**.
+- An arrow key moves an element by 0.1 mm, 0.005 in, 0.25 pt or 1 dot. With **Shift**, it
+  moves 10 times as far.
+- The width of a tape in a description, such as "12 mm tape", and the calibration of a
+  printer are always in millimetres.
+
 ## Planned chapters
 
 | Chapter | Tasks |

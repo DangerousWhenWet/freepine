@@ -72,6 +72,7 @@ from freepine.render.dots import dots_image, page_dots
 from freepine.render.scene import Scene, build_scene
 from freepine.render.skia_output import draw
 from freepine.text.fonts import FontLibrary
+from freepine.units import stock_unit
 
 MAX_PREVIEW_WIDTH = 560  # CSS px
 MAX_SHEET_HEIGHT = 420  # CSS px: a whole sheet fits without scrolling
@@ -1069,7 +1070,7 @@ class PrintDialog:
         self.which.text = f"Record {record + 1} · {self.position + 1} of {len(record_ids)}"
 
         media = document.media
-        self.media.text = describe(media)
+        self.media.text = describe(media, stock_unit(self.settings.unit))
         count = job.snapshot.count
         self.records.set_visibility(count > 1)
         self.records.options = {False: "This record", True: f"All {count} records"}
@@ -1209,7 +1210,7 @@ class PrintDialog:
     def _present_review(self, job) -> None:
         """All held labels, before they are sent as one job (ADR-0049)."""
         media = job.document.media
-        self.media.text = describe(media)
+        self.media.text = describe(media, stock_unit(self.settings.unit))
         self.step_text.text = f"Review · {_label_count(self.total_labels)}"
         self.cue.text = "Select a label to change it."
         dpi = self._check_printer(job)

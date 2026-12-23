@@ -7,7 +7,7 @@
 // and sends a new scene. A double-click enters a group; a click outside leaves it.
 //
 // View: zoom (fit, or a fixed scale where 100 % is 96 CSS px per inch), pan with the wheel
-// or the middle button, Ctrl+wheel zooms at the pointer. Rulers show mm from the label's
+// or the middle button, Ctrl+wheel zooms at the pointer. Rulers show the chosen unit from the label's
 // top-left corner. Guides are dragged out of the rulers and back into them to remove them;
 // changes send a "guides" event. Moves and resizes snap to the label, other elements and
 // guides unless snapping is off or Alt is held. Zoom never changes the document.
@@ -26,7 +26,10 @@ const ZOOM_STEPS = [10, 25, 50, 75, 100, 150, 200, 300, 400, 600, 800, 1200, 160
 const NO_PRINT = "#8e24aa"; // the "Not printed" mark (ADR-0042)
 const GUIDE = "#00acc1";
 const PRINTABLE = "#ef6c00"; // edge of the area that prints (ADR-0021)
-const NUDGE = 0.1; // mm per arrow key press; 1 mm with Shift
+// The unit of the rulers when Python gives none (units.py). `mm`: the size of one unit.
+// `nudge`: units per arrow key press, 10 times with Shift. `steps`: [labelled step, parts].
+const MM = { suffix: "mm", mm: 1, nudge: 0.1, steps: [[1, 5], [2, 4], [5, 5], [10, 5], [20, 4],
+  [50, 5], [100, 5], [200, 4], [500, 5], [1000, 5]] };
 
 // Shortcuts that Python carries out: [ctrl, shift, key] -> action. Ctrl is Cmd on macOS.
 const SHORTCUTS = [
@@ -107,7 +110,7 @@ const ANCHORS = ["top-left", "top-center", "top-right", "middle-right", "middle-
 
 export default {
   template: '<div tabindex="-1" style="width: 100%; height: 100%; overflow: hidden"></div>',
-  props: { scene: Object, outlines: Object },
+  props: { scene: Object, outlines: Object, ruler: Object },
   mounted() {
     this.paths = new Map();
     this.nodes = {};
@@ -203,8 +206,14 @@ export default {
     scene() {
       this.draw();
     },
+    ruler() {
+      this.overlay.draw();
+    },
   },
   methods: {
+    unit() {
+      return this.ruler || MM;
+    },
     path(key) {
       let p = this.paths.get(key);
       if (!p) {
@@ -553,17 +562,20 @@ export default {
 
     // ---- rulers
     rulerStep() {
-      // The labelled step in mm: at least 50 CSS px apart.
-      const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500];
-      const major = steps.find((s) => s * this.view.zoom >= 50) || 1000;
-      const parts = { 1: 5, 2: 4, 5: 5, 10: 5, 20: 4, 50: 5, 100: 5, 200: 4, 500: 5 }[major] || 5;
+      // The labelled step in the shown unit: at least 50 CSS px apart.
+      const { steps, mm } = this.unit();
+      const [major, parts] = steps.find(([s]) => s * mm * this.view.zoom >= 50)
+        || steps[steps.length - 1];
       return { major, minor: major / parts };
     },
     drawRulers(c) {
       if (!this.view) return;
       const w = this.stage.width(), h = this.stage.height();
       const { zoom, x: ox, y: oy } = this.view;
+      const { suffix, mm } = this.unit();
+      const scale = zoom * mm; // CSS px per shown unit
       const { major, minor } = this.rulerStep();
+      const text = (at) => String(Number(at.toFixed(4)) + 0); // + 0: no "-0"
       c.save();
       c.fillStyle = this.palette.ruler;
       c.fillRect(0, 0, w, RULER);
@@ -578,19 +590,19 @@ export default {
       c.font = "10px sans-serif";
       c.lineWidth = 1;
       c.beginPath();
-      const first = (start) => Math.floor(-start / zoom / minor) * minor;
-      for (let mm = first(ox - RULER); ox + mm * zoom < w; mm += minor) {
-        const px = Math.round(ox + mm * zoom) + 0.5;
+      const first = (start) => Math.floor(-start / scale / minor) * minor;
+      for (let at = first(ox - RULER); ox + at * scale < w; at += minor) {
+        const px = Math.round(ox + at * scale) + 0.5;
         if (px < RULER) continue;
-        const isMajor = Math.abs(mm / major - Math.round(mm / major)) < 1e-6;
+        const isMajor = Math.abs(at / major - Math.round(at / major)) < 1e-6;
         c.moveTo(px, RULER);
         c.lineTo(px, isMajor ? 2 : RULER - 5);
-        if (isMajor) c.fillText(String(Math.round(mm)), px + 2, 10);
+        if (isMajor) c.fillText(text(at), px + 2, 10);
       }
-      for (let mm = first(oy - RULER); oy + mm * zoom < h; mm += minor) {
-        const py = Math.round(oy + mm * zoom) + 0.5;
+      for (let at = first(oy - RULER); oy + at * scale < h; at += minor) {
+        const py = Math.round(oy + at * scale) + 0.5;
         if (py < RULER) continue;
-        const isMajor = Math.abs(mm / major - Math.round(mm / major)) < 1e-6;
+        const isMajor = Math.abs(at / major - Math.round(at / major)) < 1e-6;
         c.moveTo(RULER, py);
         c.lineTo(isMajor ? 2 : RULER - 5, py);
         if (isMajor) {
@@ -598,7 +610,7 @@ export default {
           c.translate(10, py + 2);
           c.rotate(-Math.PI / 2);
           c.textAlign = "right";
-          c.fillText(String(Math.round(mm)), 0, 0);
+          c.fillText(text(at), 0, 0);
           c.restore();
         }
       }
@@ -611,7 +623,7 @@ export default {
       c.fillRect(0, 0, RULER, RULER);
       c.fillStyle = this.palette.number;
       c.font = "9px sans-serif";
-      c.fillText("mm", 2, 13);
+      c.fillText(suffix, 2, 13, RULER - 3);
       c.restore();
     },
 
@@ -662,11 +674,12 @@ export default {
       const r = this.stage.content.getBoundingClientRect();
       const temp = new Konva.Line({ stroke: GUIDE, strokeWidth: 1, dash: [4, 3], listening: false });
       this.snapGroup.add(temp);
+      const grid = this.unit().nudge * this.unit().mm; // a guide stops at round values
       const at = (e) => {
         const x = e.clientX - r.left, y = e.clientY - r.top;
         const mm = axis === "vertical" ? (x - this.view.x) / this.view.zoom : (y - this.view.y) / this.view.zoom;
         const inRuler = axis === "vertical" ? x < RULER : y < RULER;
-        return { mm: Math.round(mm * 10) / 10, inRuler };
+        return { mm: Number((Math.round(mm / grid) * grid).toFixed(4)), inRuler };
       };
       const show = (e) => {
         const { mm } = at(e);
@@ -1072,7 +1085,7 @@ export default {
         }
       } else if (!ctrl && key.startsWith("arrow") && this.selected.length) {
         ev.preventDefault();
-        const step = (ev.shiftKey ? 10 : 1) * NUDGE;
+        const step = (ev.shiftKey ? 10 : 1) * this.unit().nudge * this.unit().mm;
         const dir = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
         if (dir) this.nudge(dir[0] * step, dir[1] * step);
       }
