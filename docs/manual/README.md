@@ -21,6 +21,15 @@ a value for each record, and print a set of labels together.
 [Calculate values with expressions](expressions.md) lists the operators, functions and date
 codes that you can use in computed fields and conditions, with examples.
 
+### Required fields
+
+A label can print with an empty field after a warning. If a label makes no sense without a
+value, for example a part number, turn on **Required** for the field in the **Data** panel.
+Freepine then skips each record where the field is empty.
+
+The Print dialog lists the skipped records, and prints the others after you click
+**Print anyway**. The field does not have to be on the label.
+
 ### Units
 
 Lengths are in millimetres. To use inches, points or printer dots, click **mm** at the bottom
