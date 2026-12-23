@@ -53,7 +53,7 @@ class Dialogs:
         self.answers: list[Path | None] = []
 
     async def ask(self, kind, suggested):
-        assert kind == "csv"
+        assert kind == "data"
         return self.answers.pop(0)
 
 
@@ -81,7 +81,7 @@ async def test_link_a_csv_file_then_undo(folder):
         user.find(marker="tab-data").click()
         await user.should_see("No data source.")
         dialogs.answers.append(tmp_path / "parts.csv")
-        user.find(marker="link-csv").click()
+        user.find(marker="link-file").click()
         await user.should_see(marker="source-0-records")
         assert widget(user, "source-0-records").text == "4 records"
         (source,) = session.document.sources
@@ -166,7 +166,7 @@ async def test_a_browser_cannot_link_a_file(monkeypatch):
         async with user_simulation(root=app.root) as user:
             await user.open("/")
             user.find(marker="tab-data").click()
-            user.find(marker="link-csv").click()
+            user.find(marker="link-file").click()
             await user.should_see("Linking a data file needs the desktop window.")
     finally:
         app.set_document(None)

@@ -95,6 +95,19 @@ class CsvSource(Model):
     lookup: Lookup | None = None  # None: the driving source
 
 
+class XlsxSource(Model):
+    """A sheet of an Excel file (ADR-0052). The path is as for a CSV file."""
+
+    type: Literal["xlsx"] = "xlsx"
+    id: Id = Field(default_factory=new_id)
+    name: str
+    path: str
+    absolute_path: str | None = None
+    sheet: Annotated[str, Field(min_length=1)]
+    has_header: bool = True
+    lookup: Lookup | None = None  # None: the driving source
+
+
 SQL_DRIVERS = ("sqlite", "postgresql", "mysql", "odbc")
 ROW_LIMITS = (100, 1000, 10000, 100000)
 
@@ -141,15 +154,15 @@ class SqlSource(Model):
         return self
 
 
-Source = Annotated[CsvSource | SqlSource, Field(discriminator="type")]
+Source = Annotated[CsvSource | XlsxSource | SqlSource, Field(discriminator="type")]
 
 
-def field_parameters(source: CsvSource | SqlSource) -> list[SqlParameter]:
+def field_parameters(source: Source) -> list[SqlParameter]:
     """The SQL parameters that take a field's value (ADR-0037)."""
     return [p for p in getattr(source, "parameters", []) if p.field is not None]
 
 
-def joins(source: CsvSource | SqlSource) -> bool:
+def joins(source: Source) -> bool:
     """A lookup source that can find rows: it has a key column and a key field, or its
     query takes field values, so that it runs for each record (ADR-0037)."""
     lookup = source.lookup
@@ -172,7 +185,7 @@ def field_inputs(field_ids: Iterable[str], fields: dict) -> set[str]:
     return found
 
 
-def source_needs(source: CsvSource | SqlSource, fields: dict) -> list[str]:
+def source_needs(source: Source, fields: dict) -> list[str]:
     """The sources whose values a lookup needs first: the source of its key field and of
     the fields its parameters take (ADR-0037), also through computed fields (ADR-0040)."""
     used = [source.lookup.key_field] if source.lookup and source.lookup.key_field else []
@@ -890,7 +903,7 @@ class LabelDocument(Model):
                     "asked once per job"
                 )
 
-    def driving(self) -> CsvSource | SqlSource | None:
+    def driving(self) -> Source | None:
         """The source that gives the records, or None: then the label has one record."""
         return next((s for s in self.sources if s.lookup is None), None)
 
@@ -904,7 +917,7 @@ class LabelDocument(Model):
         used = [p.field for p in field_parameters(driving) if p.field in prompted]
         return list(dict.fromkeys(used))
 
-    def lookup_order(self) -> list[CsvSource | SqlSource]:
+    def lookup_order(self) -> list[Source]:
         """The complete lookup sources, each after the sources that its key comes from."""
         fields = {v.id: v for v in self.variables}
         waiting = [s for s in self.sources if joins(s)]

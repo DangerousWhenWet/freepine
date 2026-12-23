@@ -209,7 +209,7 @@ def test_server_lookups_wait_for_a_background_read(folder, fake_postgresql):
     data.waiting = lambda: waiting.append(True)
     data.refresh()
     (source,) = data.pending()  # the editor's read, with the provisional value
-    assert data.store(source, data.read_server(source))
+    assert data.store(source, data.read_pending(source))
     first = data.values(1)[weight.id]
     assert (first.provisional, first.problem) == (True, WAITING_KEY)
     data.values(1)

@@ -17,6 +17,7 @@ from freepine.document.model import (
     Media,
     SqlSource,
     Variable,
+    XlsxSource,
     new_document_id,
 )
 from freepine.editing.commands import History
@@ -169,6 +170,11 @@ class DocumentSession:
             encoding=settings.encoding,
             delimiter=settings.delimiter,
         )
+
+    def excel_source(self, file: str | os.PathLike, sheet: str) -> XlsxSource:
+        """A source for a sheet of an Excel file (ADR-0052)."""
+        path, absolute = paths.source_paths(file, document_dir(self.path))
+        return XlsxSource(name=Path(file).stem, path=path, absolute_path=absolute, sheet=sheet)
 
     def link_csv(self, file: str | os.PathLike, name: str | None = None) -> CsvSource:
         """Add a CSV file as a source, with detected encoding and delimiter, and read it."""

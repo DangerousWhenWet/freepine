@@ -17,7 +17,6 @@ from freepine.document.model import (
     FIT,
     Asset,
     BarcodeElement,
-    CsvSource,
     ElementBase,
     Expression,
     GroupElement,
@@ -26,7 +25,7 @@ from freepine.document.model import (
     Lookup,
     Media,
     PrintSettings,
-    SqlSource,
+    Source,
     TextElement,
     Variable,
     VariablePart,
@@ -343,7 +342,7 @@ def _variable(document: LabelDocument, variable_id: str) -> Variable:
 class AddSource(Command):
     """Link a data source (ADR-0027)."""
 
-    source: CsvSource | SqlSource
+    source: Source
     label: str = "Link data"
 
     def apply(self, document: LabelDocument) -> None:
@@ -364,9 +363,9 @@ class AddSource(Command):
 class SetSource(Command):
     """Replace the definition of a source with the same ID (ADR-0028)."""
 
-    source: CsvSource | SqlSource
+    source: Source
     label: str = "Change data source"
-    _old: CsvSource | SqlSource | None = None
+    _old: Source | None = None
 
     def apply(self, document: LabelDocument) -> None:
         for index, old in enumerate(document.sources):

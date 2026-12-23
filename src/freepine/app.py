@@ -243,7 +243,7 @@ class LabelView:
         self.properties: PropertiesPanel | None = None
         self.data_panel: DataPanel | None = None
         self._not_now: set[str] = set()  # queries the user did not let run yet (ADR-0028)
-        self._reading = False  # server queries run in the background
+        self._reading = False  # Excel files and server queries are read in the background
         self.context_needs: list[tuple[ui.menu_item, str]] = []
         self.snap_button: ui.button | None = None
         self.fit_button: ui.button | None = None
@@ -340,12 +340,12 @@ class LabelView:
             self.ask_password(source_id)
 
     def schedule_reads(self) -> None:
-        """Run the pending server queries off the UI thread."""
+        """Read the pending Excel files and server queries off the UI thread."""
         data = self.session.data
         if (data.pending() or data.pending_keys()) and not self._reading:
             self._reading = True
             client = self.client or context.client
-            background_tasks.create(self.read_pending(client), name="read SQL sources")
+            background_tasks.create(self.read_pending(client), name="read sources")
 
     def _lookups_waiting(self) -> None:
         """A lookup query waits for a background read (ADR-0037). The values can be
@@ -359,7 +359,7 @@ class LabelView:
             while (pending := self.session.data.pending()) or self.session.data.pending_keys():
                 data = self.session.data
                 for source in pending:
-                    state = await nicegui_run.io_bound(data.read_server, source)
+                    state = await nicegui_run.io_bound(data.read_pending, source)
                     if data is not self.session.data:
                         return  # another document was opened meanwhile
                     data.store(source, state)
@@ -1525,7 +1525,7 @@ class LabelView:
                 with ui.tab_panel("Data").classes("p-0 pt-2"):
                     self.data_panel = DataPanel(
                         lambda: self.session,
-                        self.files.pick_csv,
+                        self.files.pick_data,
                         self.source_read,
                         self.ask_about,
                         lambda source_id: self.sql_dialog.open(source_id),

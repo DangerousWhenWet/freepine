@@ -19,12 +19,15 @@ from freepine.session import DocumentSession
 
 FILE_TYPES = ("Freepine documents (*.fpine)",)
 IMAGE_TYPES = ("Images (*.png;*.jpg;*.jpeg;*.svg)",)
-CSV_TYPES = ("CSV files (*.csv;*.tsv;*.txt)",)
+DATA_TYPES = (
+    "CSV and Excel files (*.csv;*.tsv;*.txt;*.xlsx;*.xlsm;*.xls)",
+    "All files (*.*)",
+)
 SQLITE_TYPES = ("SQLite databases (*.db;*.sqlite;*.sqlite3;*.db3)", "All files (*.*)")
 IMAGE_ACCEPT = ".png,.jpg,.jpeg,.svg"
 
 # ask(kind, suggested file name) -> chosen path, or None when the user cancels
-Kind = Literal["open", "save", "image", "csv", "sqlite"]
+Kind = Literal["open", "save", "image", "data", "sqlite"]
 Ask = Callable[[Kind, str], Awaitable[Path | None]]
 
 
@@ -55,9 +58,9 @@ class DocumentFiles:
             )
         return path.name, path.read_bytes()
 
-    async def pick_csv(self) -> Path | None:
-        """Ask for a CSV file to link. None when the user cancels."""
-        return await self.ask("csv", "")
+    async def pick_data(self) -> Path | None:
+        """Ask for a CSV or Excel file to link. None when the user cancels."""
+        return await self.ask("data", "")
 
     async def pick_sqlite(self) -> Path | None:
         """Ask for a SQLite database file. None when the user cancels."""
@@ -84,7 +87,7 @@ async def native_ask(kind: Kind, suggested: str) -> Path | None:
     window = app.native.main_window
     assert window is not None
     dialog = webview.FileDialog.SAVE if kind == "save" else webview.FileDialog.OPEN
-    types = {"image": IMAGE_TYPES, "csv": CSV_TYPES, "sqlite": SQLITE_TYPES}.get(kind, FILE_TYPES)
+    types = {"image": IMAGE_TYPES, "data": DATA_TYPES, "sqlite": SQLITE_TYPES}.get(kind, FILE_TYPES)
     result = await window.create_file_dialog(dialog, save_filename=suggested, file_types=types)
     if not result:
         return None
@@ -119,7 +122,7 @@ class BrowserFiles(DocumentFiles):
         dialog.open()
         return await result
 
-    async def pick_csv(self) -> Path | None:
+    async def pick_data(self) -> Path | None:
         """A linked source is a file on disk: a browser upload has no path."""
         ui.notify("Linking a data file needs the desktop window.", type="warning")
         return None

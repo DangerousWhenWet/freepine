@@ -52,7 +52,8 @@ Freepine keeps two things for each cell:
 - **The shown text**, for labels, lookup keys and filters.
 - **The value**, for expressions, quantities and the format of a field. A price shown as
   `$1,234.50` is the number 1234.5 there, and a date is a date in any format. A field with
-  its own format formats the value, not the shown text.
+  its own format formats the value, not the shown text. A number that is only digits, such
+  as `0042`, stays a text in expressions, as from a CSV file. `number()` gives 42.
 
 | Cell | Shown text |
 | --- | --- |
