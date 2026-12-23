@@ -60,3 +60,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0047](0047-shrink-text-to-fit.md) | Shrink text to fit | Accepted |
 | [0048](0048-copies-with-per-label-prompts.md) | Copies with per-label prompts | Accepted |
 | [0049](0049-held-labels-and-values-per-record.md) | Per-label prompts: print together, and remember values per record | Accepted |
+| [0050](0050-python-forms-in-expressions.md) | Python functions, text methods, subscripts and powers in expressions | Proposed |
