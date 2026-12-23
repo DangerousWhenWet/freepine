@@ -647,6 +647,17 @@ class DataPanel(BoundFields):
             if keyed:  # ADR-0037: these lookups lose their key
                 which = names_text(keyed)
                 detail += f" The lookup {which} then needs a new key field."
+            inputs = [
+                v.name
+                for v in document.variables
+                if v.id not in gone and v.prompt and v.prompt.remember_by in gone
+            ]
+            if inputs:  # ADR-0049: they lose the field of "For each"
+                many = len(inputs) > 1
+                detail += (
+                    f" The {'inputs' if many else 'input'} {names_text(inputs)} then "
+                    f"{'remember' if many else 'remembers'} one value for all labels."
+                )
             with ui.dialog() as dialog:
                 frame = Frame("Remove source", 510, "remove-source-dialog")
             with frame.body:
