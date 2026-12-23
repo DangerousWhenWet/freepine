@@ -146,7 +146,10 @@ def read_quantity(value: Value | None, variable: Variable) -> tuple[int, Reason 
         )
     text = value.text.strip()
     if not text:
-        return 0, Reason("quantity-blank", f'The quantity "{name}" is empty.', variable.id)
+        why = f": {value.problem}" if value.problem else "."
+        return 0, Reason("quantity-blank", f'The quantity "{name}" is empty{why}', variable.id)
+    if variable.source and variable.format is None and isinstance(value.typed, Decimal):
+        text = f"{value.typed:f}"  # an Excel cell: 5 behind "5 pcs" (ADR-0052)
     shown = variable.format
     if isinstance(shown, NumberFormat) and shown.thousands:
         text = text.replace(shown.thousands, "")
@@ -590,7 +593,8 @@ def _data_reasons(
             message = f'"{names[variable]}" is empty: {value.problem}'
             reasons.append(Reason("no-match", message, variable))
         elif not value.text.strip():
-            reasons.append(Reason("missing-value", f'"{names[variable]}" is empty.', variable))
+            why = f": {value.problem}" if value.problem else "."
+            reasons.append(Reason("missing-value", f'"{names[variable]}" is empty{why}', variable))
     return reasons
 
 

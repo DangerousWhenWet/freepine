@@ -306,10 +306,10 @@ def test_background_reads_are_pending_and_stale_results_are_dropped(fake_postgre
     data.refresh()
     assert (data.sources["stock"].pending, data.sources["stock"].problem) == (True, READING)
     (source,) = data.pending()
-    state = data.read_server(source)
+    state = data.read_pending(source)
     document.sources[0] = server(user=None, query="SELECT pn FROM other")
     assert not data.store(source, state)  # the source changed meanwhile
-    assert data.store(document.sources[0], data.read_server(document.sources[0]))
+    assert data.store(document.sources[0], data.read_pending(document.sources[0]))
     assert data.record_count("stock") == 2
 
 
@@ -486,7 +486,7 @@ def test_real_postgresql_through_the_data_layer(postgres, memory_keyring):
     data = DataSet(document, None, trust=lambda s: True, password=credentials.get, background=True)
     data.refresh()
     (pending,) = data.pending()
-    assert data.store(pending, data.read_server(pending))
+    assert data.store(pending, data.read_pending(pending))
     assert data.record_count(sql.id) == 4
     assert data.values(0)["pn"].text == "007"
 

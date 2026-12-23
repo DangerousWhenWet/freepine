@@ -44,7 +44,6 @@ def test_a_cell_gives_its_text_and_its_value(tmp_path):
     assert result.table.columns == ("Part", "Price", "Made", "Code")
     assert result.table.rows == (("0042", "$1,234.50", "05/03/2026", "0042"),)
     assert result.table.typed == {
-        (0, 0): Decimal(42),
         (0, 1): Decimal("1234.5"),
         (0, 2): datetime(2026, 3, 5),
     }
@@ -66,10 +65,10 @@ def test_an_error_is_not_an_empty_cell(tmp_path):
 
 def test_empty_rows_and_columns_around_the_table(tmp_path):
     rows = [[], [None, None, "A", "B"], [], [None, None, 1, None], [None, None, None, 2.5]]
-    path = save(tmp_path / "p.xlsx", rows, {"D5": "0.00"})
+    path = save(tmp_path / "p.xlsx", rows, {"D5": '"$"0.00'})
     table = read(path, "Parts").table
     assert table.columns == ("A", "B")
-    assert table.rows == (("1", ""), ("", "2.50"))
+    assert table.rows == (("1", ""), ("", "$2.50"))
     assert table.typed == {(1, 1): Decimal("2.5")}
     assert read(path, "Parts", has_header=False).table.rows[0] == ("A", "B")
 

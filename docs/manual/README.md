@@ -14,6 +14,8 @@ It shows how to use one CSV column for both text and a QR code.
 [Ask for values when a label prints](print-forms.md) shows how to make a print form, remember
 a value for each record, and print a set of labels together.
 
+[Use an Excel file](excel.md) shows how to print labels from a workbook.
+
 ## Reference
 
 [Calculate values with expressions](expressions.md) lists the operators, functions and date

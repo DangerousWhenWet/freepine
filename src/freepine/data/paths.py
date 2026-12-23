@@ -5,9 +5,9 @@ from __future__ import annotations
 import os
 from pathlib import Path, PurePosixPath
 
-from freepine.document.model import CsvSource, SqlSource
+from freepine.document.model import CsvSource, SqlSource, XlsxSource
 
-FileSource = CsvSource | SqlSource  # a SqlSource has a path only for SQLite
+FileSource = CsvSource | XlsxSource | SqlSource  # a SqlSource has a path only for SQLite
 
 
 def source_paths(

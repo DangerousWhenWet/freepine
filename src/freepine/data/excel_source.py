@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import warnings
 import zipfile
 from dataclasses import dataclass
@@ -170,7 +171,8 @@ class _Reader:
         if isinstance(value, (date, time)) and number_formats.is_automatic(number_format):
             self.automatic.add(column)
         typed = _typed(value)
-        if typed is not None and (not isinstance(typed, Decimal) or text != f"{typed:f}"):
+        # "0042" stays a text in expressions, as from a CSV file: number() gives 42
+        if typed is not None and not (isinstance(typed, Decimal) and _same(text, typed)):
             self.typed[row, column] = typed
         return text
 
@@ -199,6 +201,10 @@ class _Reader:
             for c, f in sorted(self.unknown.items())
         )
         return Result(table, notes, tuple(columns[c - left] for c in sorted(self.automatic)))
+
+
+def _same(text: str, number: Decimal) -> bool:
+    return re.fullmatch(r"-?[0-9]+(\.[0-9]+)?", text) is not None and Decimal(text) == number
 
 
 def _typed(value) -> Val | None:
