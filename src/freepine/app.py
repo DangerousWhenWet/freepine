@@ -20,7 +20,7 @@ from nicegui import run as nicegui_run
 
 from freepine import files, local_access, recovery, theme, units
 from freepine.canvas import LabelCanvas
-from freepine.data import credentials, sql_source, trust
+from freepine.data import credentials, network, sql_source, trust
 from freepine.data.dataset import Value
 from freepine.data_panel import DataPanel
 from freepine.dialogs import Frame
@@ -341,8 +341,12 @@ class LabelView:
         self.review_queries()
 
     def review_queries(self) -> None:
-        """Ask about the SQL queries that have not run, one after the other (ADR-0028):
-        first whether a query may run, then a missing password."""
+        """Ask about network folders (#419), then about the SQL queries that have not run,
+        one after the other (ADR-0028): whether a query may run, then a missing password."""
+        for user_of, path in self.session.network_paths():
+            if f"network:{network.share(path)}" not in self._not_now:
+                self.ask_network(user_of, path)
+                return
         for source in self.session.untrusted_sources():
             if trust.key(source, self.session.data.document_dir) not in self._not_now:
                 self.ask_trust(source.id)
@@ -356,7 +360,10 @@ class LabelView:
     def ask_about(self, source_id: str) -> None:
         """Refresh of a source that waits for the user: ask what it waits for."""
         state = self.session.data.sources.get(source_id)
-        if state is not None and state.untrusted:
+        if state is not None and state.network is not None:
+            source = next(s for s in self.session.document.sources if s.id == source_id)
+            self.ask_network(f'The source "{source.name}"', state.network)
+        elif state is not None and state.untrusted:
             self.ask_trust(source_id)
         elif state is not None and state.needs_password:
             self.ask_password(source_id)
@@ -398,6 +405,40 @@ class LabelView:
             self._reading = False
         with client:
             self.review_queries()
+
+    def ask_network(self, user_of: str, path: Path) -> None:
+        """Ask before Freepine looks for a file on a server that the label names (#419)."""
+        folder = network.share(path)
+
+        def answer(allow: bool) -> None:
+            _close_dialog(dialog)
+            if allow:
+                self.session.allow_network(path)
+                self.source_read()
+                if self.data_panel is not None:
+                    self.data_panel.refresh()
+            else:
+                self._not_now.add(f"network:{folder}")
+            self.review_queries()
+
+        with ui.dialog().props("persistent") as dialog, ui.card().classes("w-[32rem] max-w-full"):
+            dialog.mark("network-dialog")
+            ui.label("This label uses a network folder").classes("text-lg")
+            ui.label(f"{user_of} is in this network folder:").classes("text-grey-8")
+            ui.label(folder).classes("text-sm font-medium break-all").mark("network-folder")
+            ui.label(f"Path: {path}").classes("text-sm break-all").mark("network-path")
+            ui.label(
+                "To read it, Windows connects to that server and can send your Windows login. "
+                "Allow it only if you know the server. Freepine remembers this on this computer."
+            ).classes("text-grey-8")
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Not now", on_click=lambda: answer(False)).props("flat").mark(
+                    "network-not-now"
+                )
+                ui.button("Allow this folder", on_click=lambda: answer(True)).props(
+                    "color=primary"
+                ).mark("network-allow")
+        dialog.open()
 
     def ask_password(self, source_id: str) -> None:
         """Ask for the password of a connection and keep it in the keyring."""
@@ -459,9 +500,8 @@ class LabelView:
             dialog.mark("trust-dialog")
             ui.label("This label reads a database").classes("text-lg")
             ui.label(
-                f'Check the query of "{source.name}" before it runs. Freepine only reads '
-                "data: it does not change the database."
-            ).classes("text-grey-8")
+                f'Check the query of "{source.name}" before it runs. {sql_source.access(source)}'
+            ).classes("text-grey-8").mark("trust-access")
             ui.label(sql_source.place(source)).classes("text-sm font-medium").mark("trust-place")
             for detail in sql_source.details(source, self.session.data.document_dir):
                 ui.label(detail).classes("text-sm").style("overflow-wrap: anywhere").mark(
@@ -1478,7 +1518,7 @@ class LabelView:
     def reload_print_data(self):
         for source in self.session.document.sources:
             state = self.session.data.sources.get(source.id)
-            if state and (state.untrusted or state.needs_password):
+            if state and state.asks:
                 self.ask_about(source.id)
                 return
             self.session.data.refresh_source(source.id)

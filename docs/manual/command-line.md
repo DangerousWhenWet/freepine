@@ -131,8 +131,22 @@ A command takes the password from the first of these that exists:
 2. `FREEPINE_DB_PASSWORD`, if the label has only one database connection.
 3. The keyring of this computer, where Freepine saves it.
 
-Do not put a password in the command itself: other users of the computer can see it. Use a
-database user that can only read data.
+Freepine cannot stop every query that changes data. Use a database user that can only read
+data.
+
+Do not put a password in the command itself: other users of the computer can see it.
+
+## Labels that use a network folder
+
+This is for Windows only. A label can name a file or an image folder on a server, for example
+`\\server\share\parts.xlsx`. A command reads it only if:
+
+- the label is in the same shared folder, or
+- you clicked **Allow this folder** for it in Freepine, on this computer and with this user
+  account, or
+- you give the file with `--data`, or
+- you add `--trust-network`. This allows every network folder that the label names, and stores
+  nothing.
 
 ## Limits
 

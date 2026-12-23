@@ -55,6 +55,10 @@ The file stores what to fetch, never how to authenticate:
 
 - File sources (CSV, XLSX): the path relative to the document when possible, and the
   absolute path as a fallback. Sheet name, dialect and column settings.
+- On Windows, looking for a file on a server connects to it and can send the login of the user.
+  Freepine asks before it looks in a network folder that a label names, for data files and
+  image folders, and keeps the answer on this computer (#419). There is no question for the
+  shared folder of the label itself, or for a file that the user links.
 - SQL sources: a **connection reference** (a stable connection ID and a display name), the
   query text and its parameters. Host, database and user belong to the connection, not to
   the document.

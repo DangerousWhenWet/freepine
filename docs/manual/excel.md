@@ -16,6 +16,10 @@ files. It does not change them.
 After you change and save the file in Excel, click **Refresh** beside the source. To use
 another sheet, click the pencil.
 
+On Windows, Freepine asks before it reads a file from a network folder that a label names.
+Click **Allow this folder** only if you know the server. It does not ask if you linked the file
+yourself on this computer, or if the label is in the same shared folder.
+
 ## What prints
 
 A label shows what Excel shows. If a cell contains 42 and Excel shows `0042`, the label has

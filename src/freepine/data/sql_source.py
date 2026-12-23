@@ -134,7 +134,7 @@ def run(
     if source.driver != "sqlite":
         return SERVER_READERS[source.driver](source, password), None
     convert(source.query)  # one statement
-    file = paths.resolve(source, document_dir)
+    file = paths.resolve(source, document_dir, approved=True)
     if file is None:
         raise SourceUnavailable(f"{Path(source.path or '').name} was not found.")
     return read_sqlite(source, file), file
@@ -244,7 +244,9 @@ def read_postgresql(source: SqlSource, password: str | None, connect=None) -> Re
     try:
         connection.read_only = True
         with connection.cursor() as cursor:
-            cursor.execute(text, values)
+            # A prepared statement: the server itself refuses more than one statement, which
+            # could otherwise end the read-only transaction (#416).
+            cursor.execute(text, values, prepare=True)
             return _fetch(cursor, source.row_limit)
     except psycopg.Error as error:
         raise SourceUnavailable(f"The query failed: {_first_line(error)}") from error
@@ -252,11 +254,29 @@ def read_postgresql(source: SqlSource, password: str | None, connect=None) -> Re
         _close(connection)
 
 
+# INTO OUTFILE and INTO DUMPFILE write a file on the server, also in a read-only transaction.
+# The words are refused everywhere, also in strings and comments: MySQL runs some comments,
+# and how it reads a string depends on the settings of the server.
+_MYSQL_FILE = re.compile(
+    r"(?<![A-Za-z_$])INTO(?![\w$]).*?(?<![A-Za-z_$])(OUTFILE|DUMPFILE)(?![\w$])",
+    re.IGNORECASE | re.DOTALL | re.ASCII,
+)
+
+
+def check_mysql(query: str) -> None:
+    """Raise SourceUnavailable for a query that can write a file on the server (#420)."""
+    if match := _MYSQL_FILE.search(query):
+        raise SourceUnavailable(
+            f"The query cannot use INTO {match.group(1).upper()}: it writes a file on the server."
+        )
+
+
 def read_mysql(source: SqlSource, password: str | None, connect=None) -> Result:
     """Run the query on MySQL or MariaDB in a read-only transaction with a time limit."""
     import pymysql
 
     connect = connect or pymysql.connect
+    check_mysql(source.query)
     text, values = _bound(source, "pyformat")
     try:
         connection = connect(
@@ -418,6 +438,23 @@ def place(source: SqlSource) -> str:
     user = f"{source.user}@" if source.user else ""
     database = f"/{source.database}" if source.database else ""
     return f"{name}: {user}{server}{database}"
+
+
+def access(source: SqlSource) -> str:
+    """What the query can do, for the question before it runs (#417). Promise only what
+    Freepine can keep: a function or a procedure on a server can write."""
+    if source.driver == "sqlite":
+        return "Freepine opens the file read-only."
+    protection = (
+        "ODBC has no reliable protection against queries that change data."
+        if source.driver == "odbc"
+        else "Freepine uses a read-only transaction, but this does not stop every change."
+    )
+    user = f'the database user "{source.user}"' if source.user else "the database user"
+    return (
+        f"The query can do what {user} is allowed to do. {protection} "
+        "Use a database user that can only read data."
+    )
 
 
 def details(source: SqlSource, document_dir: str | os.PathLike | None) -> list[str]:

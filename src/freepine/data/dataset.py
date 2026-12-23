@@ -13,7 +13,15 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
-from freepine.data import credentials, csv_source, excel_source, number_formats, paths, sql_source
+from freepine.data import (
+    credentials,
+    csv_source,
+    excel_source,
+    network,
+    number_formats,
+    paths,
+    sql_source,
+)
 from freepine.data.computed import Expressions
 from freepine.data.csv_source import SourceUnavailable, Table
 from freepine.data.formats import apply, clock_text
@@ -50,11 +58,18 @@ class SourceState:
     pending: bool = False  # a server query that runs in the background
     automatic_dates: tuple[str, ...] = ()  # Excel columns without a fixed date format
     needs_password: bool = False  # the keyring has no password for the connection
+    network: Path | None = None  # a network path that the user did not allow yet (#419)
+
+    @property
+    def asks(self) -> bool:
+        """The source waits for an answer of the user."""
+        return self.untrusted or self.needs_password or self.network is not None
 
 
 UNTRUSTED = "The query has not run yet. Choose Refresh to check it."
 READING = "Reading the data."
 NO_PASSWORD = "The password is not saved on this computer. Choose Refresh to enter it."
+NETWORK = "The file is in the network folder {}. Choose Refresh to allow it."
 WAITING_KEY = "The query for this record has not run yet."
 TOO_MANY_KEYS = (
     "The query would run for more than 1,000 different values. Use a key column instead "
@@ -147,6 +162,8 @@ class DataSet:
     def _read(self, source: Source) -> SourceState:
         if isinstance(source, SqlSource):
             state = self._read_sql(source)
+        elif waits := paths.waiting(source, self.document_dir):
+            state = SourceState(problem=NETWORK.format(network.share(waits)), network=waits)
         elif isinstance(source, XlsxSource):  # a large file takes seconds
             pending = SourceState(problem=READING, pending=True)
             state = pending if self.background else self._read_xlsx(source)
