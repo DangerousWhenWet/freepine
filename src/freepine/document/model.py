@@ -281,6 +281,8 @@ class Prompt(Model):
     off_value: str | None = None  # checkbox; "false"
     default: Expression | None = None
     remember: bool = False  # the last value entered on this computer is the default
+    # One remembered value for each value of this field, not one for all (ADR-0049)
+    remember_by: Id | None = None
     per_label: bool = False  # asked before each label, not once for the job
 
     @property
@@ -334,6 +336,8 @@ class Prompt(Model):
                 raise ValueError(f"the pattern is not a regular expression: {error}") from None
         if kind == "checkbox" and self.checked_value == self.unchecked_value:
             raise ValueError("the checked and unchecked values must differ")
+        if self.remember_by is not None and not self.remember:
+            raise ValueError("remember_by needs remember")
         return self
 
 
@@ -766,6 +770,7 @@ class LabelDocument(Model):
 
         self._check_expressions()
         self._check_sources()
+        self._check_remembered()
         self._check_print()
 
         hashes = [a.sha256 for a in self.assets]
@@ -828,6 +833,59 @@ class LabelDocument(Model):
         for variable in self.variables:
             if variable.id not in state:
                 visit(variable)
+
+    def _check_remembered(self) -> None:
+        """The key fields of remembered values (ADR-0049)."""
+        fields = {v.id: v for v in self.variables}
+        sources = {s.id: s for s in self.sources}
+
+        def reach(field_id: str, prompts: bool) -> set[str]:
+            """The field and every field that its value comes from. With `prompts`, also
+            those that fill in a prompted field: its default and its own key."""
+            found: set[str] = set()
+            waiting = [field_id]
+            while waiting:
+                variable = fields.get(waiting.pop())
+                if variable is None or variable.id in found:
+                    continue
+                found.add(variable.id)
+                if variable.expression is not None:
+                    waiting.extend(variable.expression.refs.values())
+                source = sources.get(variable.source) if variable.source else None
+                if source is not None:
+                    waiting += [p.field for p in field_parameters(source)]
+                    if source.lookup is not None and source.lookup.key_field:
+                        waiting.append(source.lookup.key_field)
+                if prompts and variable.prompt is not None:
+                    if variable.prompt.default is not None:
+                        waiting.extend(variable.prompt.default.refs.values())
+                    if variable.prompt.remember_by is not None:
+                        waiting.append(variable.prompt.remember_by)
+            return found
+
+        driving = self.driving()
+        for variable in self.variables:
+            key_id = variable.prompt.remember_by if variable.prompt is not None else None
+            if key_id is None:
+                continue
+            key = fields.get(key_id)
+            if key is None:
+                raise ValueError(
+                    f"the remembered values of {variable.name!r} refer to unknown field {key_id!r}"
+                )
+            refused = f"{variable.name!r} cannot be remembered for each {key.name!r}"
+            if variable.id in reach(key_id, True):
+                raise ValueError(f"{refused}: that field depends on it")
+            inputs = [fields[f] for f in reach(key_id, False)]
+            if any(v.counter is not None or v.clock is not None for v in inputs):
+                raise ValueError(f"{refused}: that field changes with each print")
+            if not _per_label(variable) and any(
+                _per_label(v) or (driving is not None and v.source == driving.id) for v in inputs
+            ):
+                raise ValueError(
+                    f"{refused}: that field can differ between labels, and {variable.name!r} is "
+                    "asked once per job"
+                )
 
     def driving(self) -> CsvSource | SqlSource | None:
         """The source that gives the records, or None: then the label has one record."""

@@ -381,7 +381,8 @@ class PrintDialog:
         definition = form(self.document())
         self.key = self.document().document_id
         saved = self.memory.load(self.key) if self.key else {}
-        self.state = FormState.start(definition, saved)
+        keyed = self.memory.load_keyed(self.key, definition) if self.key else {}
+        self.state = FormState.start(definition, saved, keyed)
         self.level = "job" if definition.job_fields else "label"
         self._inputs()
 
@@ -801,9 +802,10 @@ class PrintDialog:
             self._present(self._plan(snapshot, choices))
 
     def _update_defaults(self, snapshot) -> bool:
-        """Defaults that use fields change with the inputs, lookups and the record:
-        calculate them again and show them where nobody typed (#346)."""
-        if not any(f.prompt.default is not None for f in self.state.form.fields):
+        """Defaults that use fields, and values remembered for a key, change with the
+        inputs, lookups and the record: find them again and show them where nobody typed
+        (#346, ADR-0049)."""
+        if not any(f.prompt.default or f.prompt.remember_by for f in self.state.form.fields):
             return False
         step = self.steps.current() if self.started and self.steps else None
         if step is not None:
@@ -815,12 +817,21 @@ class PrintDialog:
         )
 
     def _show_defaults(self, snapshot, record, level=None) -> bool:
+        changed = set()
         try:
             values = snapshot.values(record)
+            # A remembered value can change a default, and a default can be a key.
+            for _ in self.state.form.fields:
+                found = self.state.update_remembered(values, level)
+                found += self.state.update_defaults(values, level)
+                if not found:
+                    break
+                changed.update(found)
+                values = {**snapshot.values_for(record), **self.state.values()}
+                values = snapshot.lookup(values) if snapshot.lookup else values
         except (IndexError, KeyError, ValueError):
             return False
-        changed = self.state.update_defaults(values, level)
-        if changed and getattr(self, "form_view", None) is not None:
+        if getattr(self, "form_view", None) is not None:
             self.form_view.show(changed)
         return bool(changed)
 
@@ -1485,9 +1496,7 @@ class PrintDialog:
         except OSError as error:
             ui.notify(f"Could not remember inputs: {error}", type="warning")
         if self.steps and self.steps.current():
-            for item in self.state.form.label_fields:
-                if item.prompt.remember:
-                    self.state.remembered[item.id] = saved_state.value(item.id)
+            self.state.keep_sent(saved_state)
             self.started = True
             self._inputs()
             self.refresh()

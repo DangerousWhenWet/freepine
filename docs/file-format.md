@@ -70,7 +70,8 @@ Units: millimetres for lengths, degrees for angles, points for font sizes.
 A prompt (ADR-0041) has `input` (`text`, `number`, `date`, `choice` or `checkbox`), `caption`
 (empty: the field name), `help`, `group`, `required` (default `true`), `default` (an expression,
 ADR-0040: `text` and `refs`, a map from the names in the text to field IDs), `remember` (use the
-last value entered on this computer) and `per_label` (ask before each label). Keys for one input
+last value entered on this computer), `remember_by` (a field ID, only with `remember`: keep one
+value for each value of that field, ADR-0049) and `per_label` (ask before each label). Keys for one input
 type only, left out for the others:
 
 | Key | Input | Contents |

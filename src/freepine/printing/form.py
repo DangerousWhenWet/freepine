@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from freepine.data.computed import Expressions
 from freepine.data.dataset import Value
@@ -27,6 +27,7 @@ from freepine.printing.selection import RecordId
 from freepine.render.scene import Scene
 
 Level = Literal["job", "label"]
+MAX_KEYS = 1000  # remembered values of one `remember_by` field (ADR-0049)
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class FormField:
     # The default without data: literals and expressions of literals. The print dialog
     # calculates it again with the record's values (#346).
     default: str = ""
+    key_name: str = ""  # the name of the `remember_by` field
 
 
 @dataclass(frozen=True)
@@ -83,6 +85,7 @@ def _grouped(fields: list[FormField]) -> tuple[FormField, ...]:
 def form(document: LabelDocument) -> Form:
     """The form of a label, from `LabelDocument.prompted()`."""
     expressions = Expressions(document)
+    names = {v.id: v.name for v in document.variables}
     fields = [
         FormField(
             v.id,
@@ -92,6 +95,7 @@ def form(document: LabelDocument) -> Form:
             v.prompt.group,
             v.prompt,
             expressions.default_text(v, {}.get),
+            names.get(v.prompt.remember_by, ""),
         )
         for v in document.prompted()
         if v.prompt is not None
@@ -194,22 +198,31 @@ class FormState:
 
     form: Form
     defaults: dict[str, str] = field(default_factory=dict)
-    remembered: Mapping[str, str] = field(default_factory=dict)
+    remembered: dict[str, str] = field(default_factory=dict)
+    # For `remember_by` fields (ADR-0049): every kept value by its key, and the key now.
+    # `remembered` has the value for that key.
+    keyed: dict[str, dict[str, str]] = field(default_factory=dict)
+    keys: dict[str, str] = field(default_factory=dict)
     revision: int = 0  # goes up at each set(); lookup answers carry the one they ran for
     typed: dict[str, str] = field(default_factory=dict)
     _pending: dict[str, int] = field(default_factory=dict)
     _no_match: set[str] = field(default_factory=set)
 
     @classmethod
-    def start(cls, form: Form, remembered: Mapping[str, str] | None = None) -> FormState:
+    def start(
+        cls,
+        form: Form,
+        remembered: Mapping[str, str] | None = None,
+        keyed: Mapping[str, Mapping[str, str]] | None = None,
+    ) -> FormState:
         """A new form: defaults from the prompts, remembered values for `remember` fields."""
         defaults = {f.id: f.default for f in form.fields}
         kept = {
             f.id: (remembered or {})[f.id]
             for f in form.fields
-            if f.prompt.remember and f.id in (remembered or {})
+            if f.prompt.remember and not f.prompt.remember_by and f.id in (remembered or {})
         }
-        return cls(form, defaults, kept)
+        return cls(form, defaults, kept, {k: dict(v) for k, v in (keyed or {}).items()})
 
     def value(self, field_id: str) -> str:
         if field_id in self.typed:
@@ -250,6 +263,43 @@ class FormState:
             if self.from_default(item.id):
                 changed.append(item.id)
         return changed
+
+    def update_remembered(
+        self, values: Mapping[str, Value], level: Level | None = None
+    ) -> list[str]:
+        """Take the remembered values for the keys in the record's `values` (ADR-0049).
+        Returns the fields whose shown value changed."""
+        changed = []
+        for item in self.form.fields if level is None else self.fields(level):
+            if not item.prompt.remember_by:
+                continue
+            before = self.value(item.id)
+            key = self.keys[item.id] = _key_text(values.get(item.prompt.remember_by))
+            kept = self.keyed.get(item.id, {}).get(key) if key else None
+            if kept is None:
+                self.remembered.pop(item.id, None)
+            else:
+                self.remembered[item.id] = kept
+            if self.value(item.id) != before:
+                changed.append(item.id)
+        return changed
+
+    def keep_sent(self, sent: FormState) -> None:
+        """The per-label values of the label that was sent, for the next labels."""
+        for item in self.form.label_fields:
+            if item.prompt.remember_by:
+                if key := sent.keys.get(item.id):
+                    self.keyed.setdefault(item.id, {})[key] = sent.value(item.id)
+            elif item.prompt.remember:
+                self.remembered[item.id] = sent.value(item.id)
+
+    def remembered_note(self, field_id: str) -> str:
+        """Tells the operator that the input shows a remembered value (ADR-0049)."""
+        if field_id in self.typed or not self.remembered.get(field_id):
+            return ""
+        key = self.keys.get(field_id)
+        what = f"Remembered for {self.form.field(field_id).key_name} {key}" if key else ""
+        return f"{what or 'Last value entered'}. Check it."
 
     def check(self, field_id: str) -> InputCheck:
         result = check_value(self.form.field(field_id).prompt, self.value(field_id))
@@ -322,14 +372,23 @@ class FormState:
         self.revision += 1
 
 
+def _key_text(value: Value | None) -> str:
+    """A `remember_by` field's value as a key. Empty when the record has no such value."""
+    if value is None or value.provisional or value.problem or value.no_match or value.failed:
+        return ""
+    return value.text.strip()
+
+
 class Remembered:
     """Values of `remember` fields on this computer, by document ID and field ID
-    (ADR-0041). Not in the label file. A file that cannot be read is treated as empty."""
+    (ADR-0041). A field with `remember_by` has one value for each key (ADR-0049): the key
+    field's ID in `by`, and `values`, the key used last at the end. Not in the label file.
+    A file that cannot be read is treated as empty."""
 
     def __init__(self, path: str | os.PathLike) -> None:
         self.path = Path(path)
 
-    def _all(self) -> dict[str, dict[str, str]]:
+    def _all(self) -> dict[str, dict[str, Any]]:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -342,16 +401,41 @@ class Remembered:
             return {}
         return {k: v for k, v in values.items() if isinstance(v, str)}
 
+    def load_keyed(self, document_id: str, form: Form) -> dict[str, dict[str, str]]:
+        """The values by key of the `remember_by` fields. Values that were kept for
+        another key field are not used."""
+        stored = self._all().get(document_id)
+        found = {}
+        for item in form.fields:
+            entry = stored.get(item.id) if isinstance(stored, dict) else None
+            if not item.prompt.remember_by or not isinstance(entry, dict):
+                continue
+            values = entry.get("values")
+            if entry.get("by") == item.prompt.remember_by and isinstance(values, dict):
+                found[item.id] = {k: v for k, v in values.items() if isinstance(v, str)}
+        return found
+
     def save(self, document_id: str, form: Form, state: FormState) -> None:
         """Keep the values of the `remember` fields after a job was sent."""
-        kept = {f.id: state.value(f.id) for f in form.fields if f.prompt.remember}
+        kept: dict[str, Any] = {}
+        for item in form.fields:
+            if item.prompt.remember and not item.prompt.remember_by:
+                kept[item.id] = state.value(item.id)
+            elif key := state.keys.get(item.id):
+                # From the file: another window may have kept other keys meanwhile.
+                values = self.load_keyed(document_id, form).get(item.id, {})
+                values.pop(key, None)  # the key used last goes to the end
+                values[key] = state.value(item.id)
+                values = dict(list(values.items())[-MAX_KEYS:])
+                kept[item.id] = {"by": item.prompt.remember_by, "values": values}
         if not kept:
             return
         data = self._all()
-        data[document_id] = {**data.get(document_id, {}), **kept}
+        stored = data.get(document_id)
+        data[document_id] = {**(stored if isinstance(stored, dict) else {}), **kept}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.path.with_name(self.path.name + ".tmp")
-        temporary.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         os.replace(temporary, self.path)
 
 
