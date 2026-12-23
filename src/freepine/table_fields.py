@@ -31,6 +31,8 @@ class TableFields:
         self.panel = panel
         self._owner: str | None = None  # the table that `_block` is about
         self._block: Block = (0, 0, 0, 0)
+        # Marks the cells on the canvas: table ID, cells, and whether to enter the table.
+        self.mark: Callable[[str, Block, bool], None] = lambda table, block, enter: None
 
     # ---- the chosen cells
 
@@ -83,6 +85,7 @@ class TableFields:
         if then is not None:
             self._block = then
         self.panel.history().execute(command)
+        self.mark(self.element.id, self.block, False)
 
     def _cells(self, label: str, **changes: Any) -> Command:
         return self._set(label, tables.set_cells(self.element, self.block, **changes))
@@ -104,7 +107,10 @@ class TableFields:
         )
         theme.style_control(chosen)
         chosen.without_auto_validation()
-        chosen.tooltip("One cell, for example B2, or more, for example A1:C2")
+        chosen.tooltip(
+            "One cell, for example B2, or more, for example A1:C2. "
+            "Or double-click the table, and click a cell."
+        )
         self.panel._fields.append((chosen, lambda: block_text(self.block)))
 
         def choose() -> None:
@@ -115,7 +121,9 @@ class TableFields:
                 return
             chosen.error = None
             chosen.value = block_text(block)
-            self.choose(block)
+            if block != self.block:
+                self.choose(block)
+                self.mark(self.element.id, block, True)
 
         chosen.on("keydown.enter", choose)
         chosen.on("blur", choose)

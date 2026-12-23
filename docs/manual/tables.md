@@ -3,18 +3,42 @@
 Use a table for a block of names and values, or for text in columns.
 
 1. Click **Table** at the left. Freepine adds a table with two columns and three rows.
-2. In **Properties**, enter a cell in **Cells**, for example `B2`: column B, row 2. Press Enter.
-3. Enter the text of the cell, or click **Field** to show a value from the data.
+2. Double-click the table to enter it. Then click a cell.
+3. Type the text. To show a value from the data, click **Field** in **Properties**.
+4. Press Tab to go to the next cell.
+5. Press Escape, or click outside the table, to leave it.
 
-To change more cells at once, enter the first and the last cell, for example `A1:C1`. The text
-fields then show the first cell. The style, alignment, padding, fill and lines change in all of
-them.
+## Edit the text of a cell
+
+When you type in a chosen cell, the new text replaces the old text. To change the old text,
+double-click the cell or press Enter. While you edit, a field shows its name on a gray background.
+
+| Key | While a cell is chosen | While you edit its text |
+|---|---|---|
+| Enter | Edit the text | Start a new line |
+| Tab, Shift+Tab | Next or previous cell | Next or previous cell |
+| Arrow keys | Go to another cell | Move in the text |
+| Delete | Remove the text | Delete a character |
+| Escape | Leave the table | Stop editing |
+
+## Choose more cells
+
+Drag over the cells, or click the first one and Shift+click the last one. You can also enter them in
+**Cells** in **Properties**, for example `A1:C1`: columns A to C of row 1.
+
+The text fields in **Properties** then show the first cell. The style, alignment, padding, fill and
+lines change in all chosen cells.
 
 ## Rows and columns
 
 Use the **Rows and columns** menu to insert or delete rows and columns next to the chosen cells.
-**Column** and **Row** set the width and the height. When you drag a corner of the table, all its
-columns and rows change in proportion. The size of the text stays the same.
+**Column** and **Row** set the width and the height.
+
+You can also drag a line in an entered table. The column to the left of the line, or the row above
+it, changes its size. The other columns and rows keep theirs, so the table gets larger or smaller.
+
+To scale the whole table, leave it and drag one of its corners. All columns and rows change in
+proportion. The size of the text stays the same.
 
 A table can have 26 columns and 100 rows.
 

@@ -13,15 +13,20 @@ from typing import Any, Literal
 from freepine.document.model import (
     MAX_COLUMNS,
     MAX_ROWS,
+    LabelDocument,
     LiteralRun,
+    Run,
     StyleOverride,
     TableCell,
     TableColumn,
     TableElement,
     TableRow,
+    TextStyle,
+    VariableRun,
     cell_name,
 )
 from freepine.editing.commands import EditError
+from freepine.text.layout import PT_TO_MM
 
 Block = tuple[int, int, int, int]
 Axis = Literal["row", "column"]
@@ -215,3 +220,69 @@ def resized(table: TableElement, width: float, height: float) -> dict[str, Any]:
             TableRow(height=max(SMALLEST, round(r.height * sy, 4))).model_dump() for r in table.rows
         ],
     }
+
+
+# ---------------------------------------------------------------- editing on the canvas
+
+
+def _css(style: TextStyle) -> dict[str, Any]:
+    return {
+        "family": f'"{style.family}"' if " " in style.family else style.family,
+        "size": round(style.size * PT_TO_MM, 4),  # mm
+        "weight": style.weight,
+        "italic": style.italic,
+        "color": style.color,
+    }
+
+
+def canvas_tables(document: LabelDocument) -> dict[str, Any]:
+    """What the canvas needs to choose cells and to edit their text, for each table."""
+    names = {v.id: v.name for v in document.variables}
+
+    def cell_data(table: TableElement, cell: TableCell) -> dict[str, Any]:
+        box = table.cell_text(cell)
+        runs = []
+        for run in cell.runs:
+            own = run.style.model_dump(exclude_none=True) if run.style is not None else {}
+            shown = (
+                {"field": names.get(run.variable, "?")}
+                if isinstance(run, VariableRun)
+                else {"text": run.text}
+            )
+            runs.append({**shown, "css": _css(box.style.model_copy(update=own))})
+        return {
+            "block": [cell.row, cell.column, cell.last_row, cell.last_column],
+            "name": cell_name(*cell.key),
+            "css": _css(box.style),
+            "align": box.align,
+            "vertical": box.vertical_align,
+            "padding": cell.padding if cell.padding is not None else table.padding,
+            "fill": cell.fill,
+            "runs": runs,
+        }
+
+    return {
+        table.id: {
+            "columns": [c.width for c in table.columns],
+            "rows": [r.height for r in table.rows],
+            "cells": [cell_data(table, c) for c in table.cells],
+            "empty": {**cell_data(table, TableCell(row=0, column=0)), "name": None},
+        }
+        for table in document.walk()
+        if isinstance(table, TableElement)
+    }
+
+
+def typed_runs(original: list[Run], parts: list[dict[str, Any]]) -> list[Run]:
+    """The runs after an edit on the canvas. A part has the `text` of a literal, or it is a
+    field. `from` is the original run that it comes from: it gives the style and the field."""
+    runs: list[Run] = []
+    for part in parts:
+        index = part.get("from")
+        source = original[index] if index is not None and 0 <= index < len(original) else None
+        if "text" in part:
+            style = source.style if source is not None else None
+            runs.append(LiteralRun(text=str(part["text"]).replace("\r", ""), style=style))
+        elif isinstance(source, VariableRun):
+            runs.append(source.model_copy(deep=True))
+    return runs

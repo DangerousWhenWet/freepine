@@ -145,3 +145,78 @@ def test_a_cell_that_does_not_fit_is_a_warning_of_its_records(tmp_path):
     assert label.warnings(job, label.scenes(job, 300), 300) == [
         "Cell B1 of Table does not fit its box in record 2. The rest is cut off."
     ]
+
+
+# ---------------------------------------------------------------- editing on the canvas
+
+
+def send(user, event, **args):
+    user.find(marker="label-canvas").trigger(event, {"id": table().id, **args})
+
+
+def cell_text(user, session, *parts, row=0, column=0):
+    send(user, "cell-text", row=row, column=column, session=session, parts=list(parts))
+
+
+async def test_the_canvas_chooses_and_clears_cells():
+    async with user_simulation(root=app.root) as user:
+        await with_table(user)
+        send(user, "cells", block=[1, 0, 2, 1])
+        assert field(user, "prop-cells").value == "A2:B3"
+        cell_text(user, 1, {"text": "a", "from": None}, row=1)
+        send(user, "cells-clear", block=[0, 0, 2, 1])
+        assert table().cells == []
+        history = app._current_session().history
+        assert history.undo_label == "Clear cells"
+        send(user, "cells-clear", block=[0, 0, 0, 0])  # already empty: no undo step
+        history.undo()
+        assert table().cell_at(1, 0).runs[0].text == "a"
+
+
+async def test_typing_in_a_cell_is_one_undo_step():
+    async with user_simulation(root=app.root) as user:
+        await with_table(user)
+        history = app._current_session().history
+        for text in ("L", "Lo", "Lot"):
+            cell_text(user, 1, {"text": text, "from": None})
+        cell_text(user, 2, {"text": "Lot 7", "from": 0})
+        assert table().cell_at(0, 0).runs[0].text == "Lot 7"
+        history.undo()
+        assert table().cell_at(0, 0).runs[0].text == "Lot"
+        history.undo()
+        assert table().cell_at(0, 0).runs[0].text == "Text"
+        assert history.undo_label != "Edit cell text"
+
+
+async def test_typing_that_changes_nothing_joins_no_older_step():
+    async with user_simulation(root=app.root) as user:
+        await with_table(user)
+        cell_text(user, 1, {"text": "a", "from": None})
+        cell_text(user, 2, {"text": "a", "from": 0})
+        cell_text(user, 2, {"text": "ab", "from": 0})
+        app._current_session().history.undo()
+        assert table().cell_at(0, 0).runs[0].text == "a"
+
+
+async def test_drag_a_line_and_events_that_come_too_late():
+    async with user_simulation(root=app.root) as user:
+        await with_table(user)
+        width, second = table().width, table().columns[1].width
+        send(user, "table-size", axis="column", index=0, size=7.5)
+        assert [c.width for c in table().columns] == [7.5, second] and table().width != width
+        send(user, "table-size", axis="row", index=9, size=5)
+        cell_text(user, 1, {"text": "x", "from": None}, row=9)
+        user.find(marker="label-canvas").trigger("cells", {"id": "gone", "block": [0, 0, 0, 0]})
+        assert len(table().cells) == 1 and len(table().rows) == 3
+
+
+def test_typed_runs_keep_styles_and_fields():
+    from freepine.document.model import StyleOverride
+    from freepine.editing.tables import typed_runs
+
+    bold = StyleOverride(weight=700)
+    original = [LiteralRun(text="Part ", style=bold), VariableRun(variable="p", style=bold)]
+    parts = [{"text": "No. ", "from": 0}, {"from": 1}, {"text": " kg", "from": None}, {"from": 8}]
+    assert typed_runs(original, parts) == [
+        LiteralRun(text="No. ", style=bold), original[1], LiteralRun(text=" kg"),
+    ]  # fmt: skip
