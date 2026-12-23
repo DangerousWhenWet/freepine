@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from freepine.data import paths
-from freepine.data.csv_source import SourceUnavailable, Table, _column_names
+from freepine.data.csv_source import SourceUnavailable, Table, column_names
 from freepine.document.model import SqlSource
 
 TIME_LIMIT = 30.0  # seconds
@@ -63,7 +63,7 @@ def is_binary(value: object) -> bool:
 def table(names: Sequence[str], rows: Sequence[Sequence[object]], row_limit: int) -> Result:
     """Turn raw rows into a text table. `rows` may hold one row more than the limit, to
     show that the result was cut."""
-    columns = _column_names(list(names), len(names))
+    columns = column_names(list(names), len(names))
     warnings = []
     if len(rows) > row_limit:
         rows = rows[:row_limit]

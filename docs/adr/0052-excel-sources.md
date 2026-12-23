@@ -65,8 +65,8 @@ Freepine keeps two things for each cell:
 | Error, such as `#N/A` | Missing data (ADR-0025). It needs **Print anyway**. |
 | Merged cells | The first cell has the value. The others are empty. |
 
-- **Other number formats** (such as fractions, conditions and colours): the plain value. The
-  Data panel names the columns where this happens.
+- **Other number formats** (such as fractions, exponents and conditions): the plain value. The
+  Data panel names the columns where this happens. Colours are ignored.
 - **Formulas without a saved result:** the cell is empty, and the source has a warning. Some
   programs write such files. To open and save the file in Excel corrects it.
 - **Hidden and filtered rows** are records, as all others. Record selection chooses rows
