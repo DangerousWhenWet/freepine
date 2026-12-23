@@ -27,6 +27,8 @@ dependencies = [
     "PyMySQL>=1.1",
     "pyodbc>=5; sys_platform == 'win32'",
     "keyring>=25",
+    # Excel sources (ADR-0052).
+    "openpyxl>=3.1.5",
     # Update check (ADR-0030, ADR-0033): minisign signatures, versions, system certificates.
     "cryptography>=44",
     "packaging>=24",
