@@ -54,6 +54,7 @@ from freepine.render import images
 from freepine.render.scene import Scene
 from freepine.text.embedding import candidates
 from freepine.text.fonts import default_library
+from freepine.units import DECIMALS, MM, Unit
 
 SYMBOLOGY_NAMES = SYMBOLOGIES
 WIDE_RATIOS = {2.0: "2 : 1", 2.5: "2.5 : 1", 3.0: "3 : 1"}
@@ -165,8 +166,10 @@ class PropertiesPanel(BoundFields):
         assets: Callable[[], Mapping[str, bytes]] = dict,
         library: Callable[[], MediaLibrary | None] = lambda: None,
         dpi: Callable[[], float | None] = lambda: None,
+        unit: Callable[[], Unit] = lambda: MM,
     ) -> None:
         super().__init__(history)
+        self.unit = unit  # for all lengths in the fields; the document stays in mm (#241)
         self.dpi = dpi  # of the printer the editor shows (ADR-0029)
         self.document = document
         self.library = library
@@ -196,6 +199,9 @@ class PropertiesPanel(BoundFields):
 
     def shape(self) -> tuple:
         """What the fields depend on. The fields are built again when it changes."""
+        return (self.unit(), *self._document_shape())
+
+    def _document_shape(self) -> tuple:
         document = self.document()
         present = [i for i in self.ids if document.find(i) is not None]
         variables = tuple((v.id, v.name) for v in document.variables)
@@ -262,6 +268,42 @@ class PropertiesPanel(BoundFields):
     def _attr(self, name: str) -> Callable[[], Any]:
         return lambda: getattr(self.element(), name, None)
 
+    def _length(
+        self,
+        label: str | None,
+        get: Callable[[], float | None],
+        make: Callable[[float], Command],
+        step: float = 0.1,
+        decimals: int = 2,
+        minimum: float | None = None,
+        plain: bool = False,
+    ) -> ui.number:
+        """An input for a length. `get`, `make`, `step`, `decimals` and `minimum` are in mm;
+        the user sees the chosen unit. `plain`: no unit and no fixed decimals."""
+        unit = self.unit()
+        if minimum is not None and unit is not MM:
+            minimum = 0  # the arrows count from the minimum; the document checks the value
+        widget = ui.number(
+            label,
+            step=unit.step(step),
+            min=minimum,
+            format=None if plain else f"%.{unit.places(decimals)}f",
+        )
+        if not plain:
+            widget.props(f'suffix="{unit.suffix}"')
+
+        def shown() -> float | None:
+            length = get()
+            if length is None:
+                return None
+            typed = widget.value
+            if typed is not None and unit.to_mm(typed) == round(length, DECIMALS):
+                return typed  # do not write over what the user types: 33 dots are 4.6567 mm
+            value = unit.from_mm(length)
+            return round(value, unit.places(decimals)) if plain and unit is not MM else value
+
+        return self._field(widget, shown, lambda v: make(unit.to_mm(float(v))))
+
     def _number(
         self,
         label: str,
@@ -272,16 +314,19 @@ class PropertiesPanel(BoundFields):
         minimum: float | None = None,
     ) -> ui.number:
         compact = name in {"x", "y", "width", "height", "rotation"}
-        widget = ui.number(
-            None if compact else label, step=step, min=minimum, format=f"%.{decimals}f"
-        )
-        widget.props(f'dense suffix="{suffix}"').classes("flex-1 min-w-0").mark(f"prop-{name}")
+        title = None if compact else label
+        make = lambda v: self._set(f"Change {label.lower()}", **{name: v})  # noqa: E731
+        if suffix == "mm":
+            widget = self._length(title, self._attr(name), make, step, decimals, minimum)
+        else:
+            widget = ui.number(title, step=step, min=minimum, format=f"%.{decimals}f")
+            widget.props(f'suffix="{suffix}"')
+            self._field(widget, self._attr(name), make)
+        widget.props("dense").classes("flex-1 min-w-0").mark(f"prop-{name}")
         if compact:
             prefix = {"Width": "W", "Height": "H"}.get(label, label)
             widget.props(f'prefix="{prefix}" aria-label="{label}"')
-        return self._field(
-            widget, self._attr(name), lambda v: self._set(f"Change {label.lower()}", **{name: v})
-        )
+        return widget
 
     # ------------------------------------------------------------ fields
 
@@ -297,9 +342,8 @@ class PropertiesPanel(BoundFields):
 
                 def describe() -> None:
                     stock = self.document().media
-                    media.text = (
-                        f"{stock.kind.capitalize()}  {stock.width:g} \u00d7 {stock.height:g} mm"
-                    )
+                    size = self.unit().size(stock.width, stock.height)
+                    media.text = f"{stock.kind.capitalize()}  {size}"
 
                 self._watchers.append(describe)
             return
@@ -359,17 +403,16 @@ class PropertiesPanel(BoundFields):
                 .mark("quick-code")
             )
             self._field(code, self._attr("symbology"), self._change_symbology)
-            module = (
-                ui.number(step=0.05, min=0.01, format="%.3f")
-                .props("prefix=Module suffix=mm aria-label=Module")
-                .classes("ol-module")
-                .mark("quick-module")
-            )
-            self._field(
-                module,
+            module = self._length(
+                None,
                 self._attr("module_size"),
                 lambda v: self._set("Change module", module_size=v),
+                step=0.05,
+                decimals=3,
+                minimum=0.01,
             )
+            module.props("prefix=Module aria-label=Module").classes("ol-module")
+            module.mark("quick-module")
             if element.symbology == "qr":
                 level = (
                     ui.select(
@@ -386,17 +429,13 @@ class PropertiesPanel(BoundFields):
                 )
         elif not isinstance(element, LineElement):
             for name in ("x", "y", "rotation"):
-                field = (
-                    ui.number(step=1)
-                    .props(f"prefix={name.capitalize()} aria-label={name}")
-                    .classes("ol-geometry")
-                    .mark("quick-" + name)
-                )
-                self._field(
-                    field,
-                    self._attr(name),
-                    lambda v, key=name: self._set(f"Change {key}", **{key: v}),
-                )
+                make = lambda v, key=name: self._set(f"Change {key}", **{key: v})  # noqa: E731
+                if name == "rotation":
+                    field = self._field(ui.number(step=1), self._attr(name), make)
+                else:
+                    field = self._length(None, self._attr(name), make, step=1, plain=True)
+                field.props(f"prefix={name.capitalize()} aria-label={name}")
+                field.classes("ol-geometry").mark("quick-" + name)
 
     def _build_fields(self) -> None:
         element = self.element()
@@ -508,20 +547,17 @@ class PropertiesPanel(BoundFields):
     def _media_number(
         self, label: str, name: str, *, minimum: float = 0, whole: bool = False
     ) -> ui.number:
-        widget = ui.number(
-            label, step=1 if whole else 0.1, min=minimum, format="%d" if whole else "%.2f"
-        )
-        widget.props("dense" if whole else 'dense suffix="mm"').classes("flex-1 min-w-0")
-        widget.mark(f"media-{name}")
-        convert = int if whole else float
-        return self._field(
-            widget, self._media_value(name), lambda v: self._set_media(**{name: convert(v)})
-        )
+        get = self._media_value(name)
+        if whole:
+            widget = ui.number(label, step=1, min=minimum, format="%d")
+            self._field(widget, get, lambda v: self._set_media(**{name: int(v)}))
+        else:
+            widget = self._length(
+                label, get, lambda v: self._set_media(**{name: v}), minimum=minimum
+            )
+        return widget.props("dense").classes("flex-1 min-w-0").mark(f"media-{name}")
 
     def _page_number(self, label: str, name: str) -> ui.number:
-        widget = ui.number(label, step=0.1, min=0, format="%.2f")
-        widget.props('dense suffix="mm"').classes("flex-1 min-w-0").mark(f"media-page-{name}")
-
         def get() -> float | None:
             page = self.document().media.page
             return getattr(page, name) if page else None
@@ -530,7 +566,8 @@ class PropertiesPanel(BoundFields):
             page = self.document().media.page
             return self._set_media(page={**page.model_dump(), name: value})
 
-        return self._field(widget, get, make)
+        widget = self._length(label, get, make, minimum=0)
+        return widget.props("dense").classes("flex-1 min-w-0").mark(f"media-page-{name}")
 
     def _library_fields(self, library: MediaLibrary) -> None:
         """Choose media from the library, save the media to it, and show changes from it."""
@@ -914,7 +951,14 @@ class PropertiesPanel(BoundFields):
         what = "Narrow bar" if element.symbology in LINEAR else "Module"
         dots = round(printed * dpi / 25.4)
         unit = "dot" if dots == 1 else "dots"
-        return f"{what} prints as {printed:.3f} mm ({dots} {unit} at {dpi:g} dpi)"
+        shown = self._text_unit()
+        size = f"{shown.fixed(printed, 3)} {shown.suffix}"
+        return f"{what} prints as {size} ({dots} {unit} at {dpi:g} dpi)"
+
+    def _text_unit(self) -> Unit:
+        """The unit for the size notes of a barcode: they give the dots as well."""
+        unit = self.unit()
+        return MM if unit.key == "dots" else unit
 
     def _barcode_size(self) -> str:
         scene = self.scene()
@@ -922,7 +966,9 @@ class PropertiesPanel(BoundFields):
         if node is None:
             return ""
         note = " (placeholder: the data cannot be encoded)" if node.error else ""
-        return f"Size {node.width:.2f} x {node.height:.2f} mm, with quiet zone{note}"
+        unit = self._text_unit()
+        size = f"{unit.fixed(node.width)} x {unit.fixed(node.height)} {unit.suffix}"
+        return f"Size {size}, with quiet zone{note}"
 
     def _barcode_fields(self, element: BarcodeElement) -> None:
         ui.separator()
@@ -1054,9 +1100,13 @@ class PropertiesPanel(BoundFields):
         minimum: float | None = None,
         maximum: float | None = None,
     ) -> ui.number:
-        widget = ui.number(label, step=step, min=minimum, max=maximum, format=f"%.{decimals}f")
-        widget.props(f'dense suffix="{suffix}"').classes("flex-1 min-w-0").mark(marker)
-        return self._field(widget, get, make)
+        if suffix == "mm":
+            widget = self._length(label, get, make, step, decimals, minimum)
+        else:
+            widget = ui.number(label, step=step, min=minimum, max=maximum, format=f"%.{decimals}f")
+            widget.props(f'suffix="{suffix}"')
+            self._field(widget, get, make)
+        return widget.props("dense").classes("flex-1 min-w-0").mark(marker)
 
     def _set_paint(self, part: str, label: str, **changes: Any) -> Command:
         """Change fields of the element's fill or stroke."""

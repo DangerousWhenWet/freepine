@@ -15,6 +15,7 @@ from pydantic import Field, ValidationError
 
 from freepine.document.model import Media, Model
 from freepine.recovery import data_dir
+from freepine.units import MM, Unit
 
 LIBRARY_FILE = "media-library.json"
 BUILTIN_PREFIX = "builtin:"
@@ -59,18 +60,20 @@ def builtin_entries() -> list[Entry]:
     return [_entry(item, BUILTIN_PREFIX, True) for item in _File.model_validate_json(text).media]
 
 
-def describe(media: Media) -> str:
-    """A short summary of media for the user."""
+def describe(media: Media, unit: Unit = MM) -> str:
+    """A short summary of media for the user. A tape is known by its width in mm."""
+    n = unit.number
     if media.kind == "tape":
-        return f"{media.height:g} mm tape, labels {media.width:g} mm long"
+        return f"{media.height:g} mm tape, labels {n(media.width)} {unit.suffix} long"
     if media.kind == "sheet":
         assert media.page is not None
         return (
-            f"Sheet {media.page.width:g} x {media.page.height:g} mm, {media.columns} x "
-            f"{media.rows} labels of {media.width:g} x {media.height:g} mm"
+            f"Sheet {n(media.page.width)} x {n(media.page.height)} {unit.suffix}, "
+            f"{media.columns} x "
+            f"{media.rows} labels of {n(media.width)} x {n(media.height)} {unit.suffix}"
         )
     across = f", {media.columns} across" if media.columns > 1 else ""
-    return f"Roll, labels {media.width:g} x {media.height:g} mm{across}"
+    return f"Roll, labels {n(media.width)} x {n(media.height)} {unit.suffix}{across}"
 
 
 def _definition(media: Media) -> dict:

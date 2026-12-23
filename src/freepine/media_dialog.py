@@ -11,6 +11,7 @@ from nicegui import ui
 from freepine.dialogs import Frame
 from freepine.document.model import Media
 from freepine.media.library import Entry, LibraryError, MediaLibrary, describe, use_entry
+from freepine.units import MM, Unit
 
 NEW_MEDIA_ID = "builtin:brother-dk-11209"  # 62 x 29 mm die-cut roll, when nothing else is set
 
@@ -82,9 +83,13 @@ class NewDialog:
     """New label: choose its media from the library. `create` makes the document."""
 
     def __init__(
-        self, library: Callable[[], MediaLibrary], create: Callable[[Media], Awaitable[None]]
+        self,
+        library: Callable[[], MediaLibrary],
+        create: Callable[[Media], Awaitable[None]],
+        unit: Callable[[], Unit] = lambda: MM,
     ) -> None:
         self.library = library
+        self.unit = unit
         self.create = create
         self.kinds = {}
         with ui.dialog() as self.dialog:
@@ -118,8 +123,8 @@ class NewDialog:
                     )
                 self.description = ui.label().mark("new-description")
                 self.length = (
-                    ui.number("Label length", min=0.01, step=1, on_change=self._measure)
-                    .props("outlined dense suffix=mm")
+                    ui.number("Label length", min=0, on_change=self._measure)
+                    .props("outlined dense")
                     .classes("w-full")
                     .mark("new-length")
                 )
@@ -172,7 +177,9 @@ class NewDialog:
         entry = self._entry()
         if entry:
             self.length.set_visibility(entry.media.kind == "tape")
-            self.length.value = entry.media.width
+            unit = self.unit()
+            self.length.props(f'suffix="{unit.suffix}" step={unit.step(1)}')
+            self.length.value = round(unit.from_mm(entry.media.width), unit.decimals)
         self._measure()
         self.remove_button.set_visibility(entry is not None and not entry.builtin)
 
@@ -183,7 +190,11 @@ class NewDialog:
             media = use_entry(None, entry)
             try:
                 if media.kind == "tape":
-                    length = self.length.value or 0
+                    unit, length = self.unit(), self.length.value or 0
+                    if length == round(unit.from_mm(media.width), unit.decimals):
+                        length = media.width  # not changed: no rounding
+                    else:
+                        length = unit.to_mm(length)
                     media = Media.model_validate(
                         {
                             **media.model_dump(),
@@ -198,8 +209,8 @@ class NewDialog:
         if not self.selected:
             self.size.text = "Enter a valid label length."
             return
-        self.description.text = describe(media)
-        self.size.text = f"{media.width:g} \u00d7 {media.height:g} mm per label"
+        self.description.text = describe(media, self.unit())
+        self.size.text = f"{self.unit().size(media.width, media.height)} per label"
         self.diagram.content = _diagram(media)
 
     def _remove(self) -> None:

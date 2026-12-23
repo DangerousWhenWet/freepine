@@ -929,3 +929,48 @@ def test_the_layers_panel_selects_and_reorders_by_drag(serve, run_steps, tmp_pat
         "order": ["front", "back"],
         "rows": ['Text "back"', 'Text "front"'],
     }
+
+
+def test_rulers_guides_and_arrow_keys_in_inches(serve, example, run_steps):
+    """#241: chosen in the footer. The label stays in mm."""
+    (result,) = run_steps(
+        serve(example),
+        [
+            KEYS
+            + """
+            const drawn = () => {
+              const texts = [], context = {};
+              const c = new Proxy(context, {
+                get: (t, k) => k === "fillText" ? (s) => texts.push(s) : t[k] || (() => {}),
+                set: (t, k, v) => { t[k] = v; return true; },
+              });
+              canvas.drawRulers(c);
+              return texts;
+            };
+            canvas.setZoomPercent(100);
+            const mm = drawn();
+            document.querySelector('[aria-label="Unit of lengths"]').click();
+            await pause(400);
+            [...document.querySelectorAll(".q-menu .q-item")]
+              .find((i) => i.innerText.includes("Inches")).click();
+            await pause(800);
+            canvas.setZoomPercent(100);
+            const inches = drawn();
+            canvas.select(["part-number-text"]);
+            await pause();
+            press("ArrowRight", {shiftKey: true});
+            await pause(600);
+            const moved = canvas.scene.nodes.find((n) => n.id === "part-number-text").x;
+            const v = canvas.viewState();
+            await canvas.pointerDrag({x: 10, y: v.y + 20}, {x: v.x + 12.8 * v.zoom, y: v.y + 20});
+            await pause(600);
+            return {mm, inches, moved, guide: canvas.scene.guides.vertical};
+            """,
+        ],
+    )
+    assert result["mm"][-1] == "mm" and "20" in result["mm"]
+    assert result["inches"][-1] == "in" and {"0", "1", "2"} <= set(result["inches"])
+    assert "-0" not in result["inches"]
+    assert abs(result["moved"] - (2 + 0.05 * 25.4)) < 1e-6
+    (guide,) = result["guide"]
+    assert abs(guide / 25.4 / 0.005 - round(guide / 25.4 / 0.005)) < 0.01  # on 0.005 in

@@ -12,6 +12,7 @@ from freepine.dialogs import Frame
 from freepine.render.scene import Scene
 from freepine.render.skia_output import to_pdf, to_png
 from freepine.text.fonts import FontLibrary
+from freepine.units import MM, Unit
 
 RESOLUTIONS = [180, 203, 300, 600]  # dpi
 DEFAULT_RESOLUTION = 300
@@ -35,6 +36,7 @@ class PreviewDialog:
         fonts: FontLibrary,
         file_stem: Callable[[], str],
         printer_dpi: Callable[[], float | None] = lambda: None,
+        unit: Callable[[], Unit] = lambda: MM,
     ) -> None:
         self.scene_for = scene_for
         self.record_count = record_count
@@ -42,6 +44,7 @@ class PreviewDialog:
         self.fonts = fonts
         self.file_stem = file_stem
         self.printer_dpi = printer_dpi
+        self.unit = unit
         self.dpi = DEFAULT_RESOLUTION
         self.smooth = False
         self.all_records = False
@@ -132,9 +135,11 @@ class PreviewDialog:
         count = self.record_count()
         self.previous.set_enabled(self.record > 0)
         self.next.set_enabled(self.record + 1 < count)
+        unit = self.unit()
         record = f"record {self.record + 1} of {count}" if count else "no data"
         self.caption.text = (
-            f"{scene.width:g} x {scene.height:g} mm, {dots_w} x {dots_h} dots at "
+            f"{unit.number(scene.width)} x {unit.number(scene.height)} {unit.suffix}, "
+            f"{dots_w} x {dots_h} dots at "
             f"{self.dpi} dpi, {record}"
         )
 

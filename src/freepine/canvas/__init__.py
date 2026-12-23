@@ -30,6 +30,7 @@ class LabelCanvas(ui.element, component="label_canvas.js", esm={"konva-esm": "ve
         super().__init__()
         self._props["scene"] = None
         self._props["outlines"] = {}
+        self._props["ruler"] = None  # units.Unit.ruler(); None: mm
         if on_select is not None:
             self.on("select", lambda e: on_select(list(e.args["ids"]), e.args.get("scope")))
         if on_edit is not None:
@@ -51,6 +52,12 @@ class LabelCanvas(ui.element, component="label_canvas.js", esm={"konva-esm": "ve
         self._props["outlines"] = outlines
         self._props["scene"] = scene
         self.update()
+
+    def set_ruler(self, ruler: dict) -> None:
+        """The unit of the rulers, the guides and the arrow keys."""
+        if self._props["ruler"] != ruler:
+            self._props["ruler"] = ruler
+            self.update()
 
     def select(self, ids: list[str]) -> None:
         """Set the selection on the canvas. It sends no select event back."""

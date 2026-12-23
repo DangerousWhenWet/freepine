@@ -18,7 +18,7 @@ from fastapi import Response
 from nicegui import Client, app, background_tasks, context, core, ui
 from nicegui import run as nicegui_run
 
-from freepine import files, local_access, recovery, theme
+from freepine import files, local_access, recovery, theme, units
 from freepine.canvas import LabelCanvas
 from freepine.data import credentials, sql_source, trust
 from freepine.data.dataset import Value
@@ -55,6 +55,7 @@ from freepine.session import DocumentSession
 from freepine.sql_dialog import SqlDialog
 from freepine.text.fonts import default_library
 from freepine.text.missing import missing_fonts, missing_message
+from freepine.units import Unit, stock_unit
 from freepine.update_dialog import UpdateDialog
 from freepine.window_guard import UNSAVED_MARK, guard_window
 
@@ -774,6 +775,33 @@ class LabelView:
             return None
         return self.print_backend.resolution(queue)
 
+    def unit(self) -> Unit:
+        """The unit of the inspector, the rulers and the arrow keys. The document is in mm."""
+        return units.unit(self.print_settings.unit, self.area_dpi())
+
+    def choose_unit(self, key: str) -> None:
+        try:
+            self.print_settings.set_unit(key)
+        except OSError as error:
+            ui.notify(f"The unit cannot be saved: {error}", type="warning")
+        self.redraw()
+
+    def fill_unit_menu(self) -> None:
+        self.unit_menu.clear()
+        dpi = self.area_dpi()
+        with self.unit_menu:
+            for key, name in units.NAMES.items():
+                if key == "dots":
+                    name += f" ({dpi:g} dpi)" if dpi else " (needs a printer)"
+                chosen = key == self.unit().key
+                item = self.menu_entry(
+                    name,
+                    "radio_button_checked" if chosen else "radio_button_unchecked",
+                    lambda key=key: self.choose_unit(key),
+                    f"unit-{key}",
+                )
+                item.set_enabled(key != "dots" or bool(dpi))
+
     def area_profile(self) -> Profile | None:
         queue = self.area_printer()
         if queue is None or self.print_backend.unavailable:
@@ -952,7 +980,9 @@ class LabelView:
         data["guides"] = self.session.document.guides.model_dump()
         data["printable"] = self.printable_area()
         if self.canvas is not None:
+            self.canvas.set_ruler(self.unit().ruler())
             self.canvas.show(data, outlines)
+            self.unit_button.text = self.unit().suffix
             self.footer_messages.refresh()
             self.selection_status.refresh()
         if self.properties is not None:
@@ -1151,9 +1181,8 @@ class LabelView:
         media = self.session.document.media
         with ui.row().classes("ol-dimensions items-center no-wrap gap-2"):
             ui.icon("straighten", size="16px")
-            ui.label(f"{media.kind.capitalize()}  {media.width:g} \u00d7 {media.height:g} mm").mark(
-                "media-size"
-            )
+            size = self.unit().size(media.width, media.height)
+            ui.label(f"{media.kind.capitalize()}  {size}").mark("media-size")
             if hidden := len(self.hidden_while_editing()):
                 ui.label(f"{hidden} hidden while editing").mark("hidden-count")
                 ui.button("Show all", on_click=self.show_all_elements, color=None).props(
@@ -1165,7 +1194,7 @@ class LabelView:
                 node = self.last_scene.find(self.selection[0])
                 if node:
                     size = (
-                        f"  {node.width:g} \u00d7 {node.height:g} mm"
+                        f"  {self.unit().size(node.width, node.height)}"
                         if node.width and node.height
                         else ""
                     )
@@ -1427,7 +1456,11 @@ class LabelView:
                 self.undo_button = _tool("undo", "Undo (Ctrl+Z)", self.session_undo, "undo")
                 self.redo_button = _tool("redo", "Redo (Ctrl+Shift+Z)", self.session_redo, "redo")
                 self.title = ui.label().classes("ol-title").mark("document-title")
-            self.new_dialog = NewDialog(lambda: self.library, self.create_new)
+            self.new_dialog = NewDialog(
+                lambda: self.library,
+                self.create_new,
+                lambda: stock_unit(self.print_settings.unit),
+            )
             self.preview = PreviewDialog(
                 self.scene,
                 lambda: self.record_count,
@@ -1435,6 +1468,7 @@ class LabelView:
                 self.fonts,
                 lambda: self.session.path.stem if self.session.path else "label",
                 self.area_dpi,
+                lambda: stock_unit(self.print_settings.unit),
             )
             with bar:
                 _tool(
@@ -1485,6 +1519,7 @@ class LabelView:
                         lambda: self.session.package.assets,
                         lambda: self.library,
                         self.area_dpi,
+                        self.unit,
                     )
                     self.properties.build(self.quick_fields)
                 with ui.tab_panel("Data").classes("p-0 pt-2"):
@@ -1533,6 +1568,10 @@ class LabelView:
             ui.space()
             self.footer_messages()
             self.record_selector()
+            ui.separator().props("vertical inset")
+            self.unit_button = _tool(None, "Unit of lengths", self.fill_unit_menu, "unit", "mm")
+            with self.unit_button:
+                self.unit_menu = ui.menu().props("auto-close").mark("unit-menu")
             ui.separator().props("vertical inset")
             _tool("zoom_out", "Zoom out (Ctrl+-)", self.zoom_out, "zoom-out")
             self.zoom_label = ui.label("100 %").classes("text-center").mark("zoom")
