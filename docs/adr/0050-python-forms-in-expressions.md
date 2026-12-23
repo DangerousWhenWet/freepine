@@ -1,6 +1,6 @@
 # ADR-0050: Python functions, text methods, subscripts and powers in expressions
 
-- Status: Proposed
+- Status: Accepted
 - Source: #386
 - Refines: [ADR-0040](0040-expressions.md)
 
@@ -97,6 +97,7 @@ Python: a field from a CSV file needs `f"{number(qty):X}"`.
 
 ### Differences from Python
 
+- `round` rounds halves up (2.5 gives 3), as on paper (ADR-0040). `floor` and `ceil` exist too.
 - `str(True)` is `true`, and `text` and `str` of a number have no trailing zeros (ADR-0040).
 - Methods and subscripts also work on numbers, dates and true/false.
 - `int`, `hex` and `chr` also accept a text that is a whole number, but not true/false.
