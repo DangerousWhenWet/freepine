@@ -278,9 +278,13 @@ class SqlDialog:
             fields["id"] = self.original.id
             fields["lookup"] = self.original.lookup  # its role stays (ADR-0037)
         try:
-            return SqlSource(**fields)
+            source = SqlSource(**fields)
+            sql_source.check_odbc(source)
         except ValidationError as error:
             raise EditError(f"Invalid value: {error.errors()[0]['msg']}") from error
+        except SourceUnavailable as error:
+            raise EditError(str(error)) from error
+        return source
 
     def _file_paths(self) -> tuple[str, str | None]:
         text = (self.path.value or "").strip()
@@ -413,7 +417,8 @@ class SqlDialog:
             except credentials.CredentialsError as error:
                 self._show_error(str(error))
                 return
-        session.trust.add(source)  # a query written in Freepine is trusted (ADR-0028)
+        # A query written in Freepine is trusted (ADR-0028).
+        session.trust.add(source, session.data.document_dir)
         try:
             session.history.execute(command)
         except EditError as error:

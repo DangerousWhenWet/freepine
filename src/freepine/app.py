@@ -322,7 +322,7 @@ class LabelView:
         """Ask about the SQL queries that have not run, one after the other (ADR-0028):
         first whether a query may run, then a missing password."""
         for source in self.session.untrusted_sources():
-            if trust.key(source) not in self._not_now:
+            if trust.key(source, self.session.data.document_dir) not in self._not_now:
                 self.ask_trust(source.id)
                 return
         for source in self.session.password_sources():
@@ -401,6 +401,8 @@ class LabelView:
             dialog.mark("password-dialog")
             ui.label("Password").classes("text-lg")
             ui.label(f'"{source.name}" needs the password for {sql_source.place(source)}.')
+            for detail in sql_source.details(source, self.session.data.document_dir):
+                ui.label(detail).classes("text-sm").mark("password-detail")
             ui.label("Freepine keeps it in the keyring of this computer, not in the file.").classes(
                 "text-xs text-grey-7"
             )
@@ -423,7 +425,7 @@ class LabelView:
         def answer(always: bool | None) -> None:
             _close_dialog(dialog)
             if always is None:
-                self._not_now.add(trust.key(source))
+                self._not_now.add(trust.key(source, self.session.data.document_dir))
             else:
                 self.session.allow_query(source_id, always)
                 self.source_read()
@@ -439,6 +441,10 @@ class LabelView:
                 "data: it does not change the database."
             ).classes("text-grey-8")
             ui.label(sql_source.place(source)).classes("text-sm font-medium").mark("trust-place")
+            for detail in sql_source.details(source, self.session.data.document_dir):
+                ui.label(detail).classes("text-sm").style("overflow-wrap: anywhere").mark(
+                    "trust-detail"
+                )
             ui.code(source.query, language="sql").classes("w-full").mark("trust-query")
             if source.parameters:
                 values = ", ".join(f"{p.name} = {p.value!r}" for p in source.parameters)

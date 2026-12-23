@@ -291,10 +291,59 @@ def read_mysql(source: SqlSource, password: str | None, connect=None) -> Result:
         _close(connection)
 
 
+# The ODBC options that a label can set (#418). Others could send the password to another
+# server, load a library or write files. The server, the user and the driver have their own
+# fields, which the user sees before the query runs.
+ODBC_OPTIONS = {
+    name.lower()
+    for name in (
+        "Encrypt", "TrustServerCertificate", "HostNameInCertificate", "SSLMode",
+        "Trusted_Connection", "Authentication", "ApplicationIntent", "MultiSubnetFailover",
+        "APP", "Port", "Charset", "ClientCharset", "TDS_Version", "Language", "ReadOnly",
+    )
+}  # fmt: skip
+_ODBC_OPTION = re.compile(r"\s*([\w ]+?)\s*=\s*(\{(?:[^}]|\}\})*\}|[^;{}]*)(?:;|$)")
+
+
+def odbc_options(text: str) -> list[tuple[str, str]]:
+    """The `key=value;` pairs of a connection. Raises SourceUnavailable for an option that
+    Freepine does not allow."""
+    found: list[tuple[str, str]] = []
+    text = text.strip().rstrip("; ")
+    position = 0
+    while position < len(text):
+        match = _ODBC_OPTION.match(text, position)
+        if match is None:
+            raise SourceUnavailable(f"The ODBC options cannot be read: {text[position:][:60]!r}.")
+        name, value = match.group(1), match.group(2).strip()
+        if name.lower() not in ODBC_OPTIONS:
+            raise SourceUnavailable(
+                f"The ODBC option {name!r} is not allowed. Set it in a data source (DSN) of "
+                "this computer, and use that."
+            )
+        if name.lower() in (n.lower() for n, _ in found):
+            raise SourceUnavailable(f"The ODBC option {name!r} is there more than once.")
+        found.append((name, value))
+        position = match.end()
+    return found
+
+
+def check_odbc(source: SqlSource) -> None:
+    """Raise SourceUnavailable for ODBC settings that Freepine does not allow. unixODBC
+    loads a library when the driver is a file name: refuse that too (#418)."""
+    odbc_options(source.options or "")
+    name = source.odbc_driver or ""
+    if re.search(r"[/\\]|\.(so|dll|dylib)\b", name, re.IGNORECASE):
+        raise SourceUnavailable(
+            f"The ODBC driver {name!r} is a file. Use the name of an installed driver."
+        )
+
+
 def odbc_connection_string(source: SqlSource, password: str | None) -> str:
     def quoted(value: str) -> str:
         return "{" + value.replace("}", "}}") + "}"
 
+    check_odbc(source)
     parts = []
     if source.host:
         if source.odbc_driver:
@@ -309,14 +358,13 @@ def odbc_connection_string(source: SqlSource, password: str | None) -> str:
         parts.append(f"UID={quoted(source.user)}")
     if password:
         parts.append(f"PWD={quoted(password)}")
-    text = ";".join(parts)
-    if source.options:
-        text += ";" + source.options.strip().strip(";")
-    return text
+    parts += [f"{name}={value}" for name, value in odbc_options(source.options or "")]
+    return ";".join(parts)
 
 
 def read_odbc(source: SqlSource, password: str | None, connect=None) -> Result:
     """Run the query through ODBC: a read-only connection with a query time limit."""
+    connection_string = odbc_connection_string(source, password)
     if connect is None:
         try:
             import pyodbc
@@ -330,9 +378,7 @@ def read_odbc(source: SqlSource, password: str | None, connect=None) -> Result:
         errors = (Exception,)
     text, values = _bound(source, "qmark")
     try:
-        connection = connect(
-            odbc_connection_string(source, password), timeout=10, readonly=True, autocommit=False
-        )
+        connection = connect(connection_string, timeout=10, readonly=True, autocommit=False)
     except errors as error:
         raise SourceUnavailable(f"The connection failed: {_first_line(error)}") from error
     try:
@@ -372,3 +418,18 @@ def place(source: SqlSource) -> str:
     user = f"{source.user}@" if source.user else ""
     database = f"/{source.database}" if source.database else ""
     return f"{name}: {user}{server}{database}"
+
+
+def details(source: SqlSource, document_dir: str | os.PathLike | None) -> list[str]:
+    """What `place` leaves out and the user must see before a query runs or a password is
+    sent (#418, #423): the full path of a SQLite file, and the ODBC settings."""
+    if source.driver == "sqlite":
+        first, *others = [str(p) for p in paths.candidates(source, document_dir)] or [source.path]
+        return [f"File: {first}", *(f"If it is not there: {other}" for other in others)]
+    found = []
+    if source.driver == "odbc":
+        if source.odbc_driver:
+            found.append(f"ODBC driver: {source.odbc_driver}")
+        if source.options:
+            found.append(f"ODBC options: {source.options}")
+    return found

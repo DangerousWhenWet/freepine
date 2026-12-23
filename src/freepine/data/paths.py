@@ -35,18 +35,23 @@ def resolve(source: FileSource, document_dir: str | os.PathLike | None) -> Path 
     Paths are normalized as text, so `a/../b` means `b` on every OS (Windows does this
     itself; POSIX would need `a` to exist).
     """
-    candidates: list[Path] = []
+    return next((c for c in candidates(source, document_dir) if c.is_file()), None)
+
+
+def candidates(source: FileSource, document_dir: str | os.PathLike | None) -> list[Path]:
+    """The full paths where `resolve` looks for the file, in order. This does not touch the
+    disk: the user may not have agreed yet to read the file."""
+    found: list[Path] = []
     if source.path is None:
-        return None
+        return []
     path = Path(source.path)
     if path.is_absolute():
-        candidates.append(path)
+        found.append(path)
     elif document_dir is not None:
-        candidates.append(Path(document_dir) / path)
+        found.append(Path(document_dir) / path)
     if source.absolute_path:
-        candidates.append(Path(source.absolute_path))
-    candidates = [Path(os.path.normpath(c)) for c in candidates]
-    return next((c for c in candidates if c.is_file()), None)
+        found.append(Path(source.absolute_path))
+    return list(dict.fromkeys(Path(os.path.normpath(c)) for c in found))
 
 
 def rebase(

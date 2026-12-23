@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
 
@@ -58,7 +59,8 @@ class DocumentSession:
         return cls(container.load(path), path)
 
     def trusted(self, source: SqlSource) -> bool:
-        return source in self.trust or trust.key(source) in self.run_once
+        folder = document_dir(self.path)
+        return self.trust.trusts(source, folder) or trust.key(source, folder) in self.run_once
 
     def allow_query(self, source_id: str, always: bool) -> None:
         """The user agreed that a query may run: once in this session, or always on this
@@ -66,9 +68,9 @@ class DocumentSession:
         source = next(s for s in self.document.sources if s.id == source_id)
         assert isinstance(source, SqlSource)
         if always:
-            self.trust.add(source)
+            self.trust.add(source, document_dir(self.path))
         else:
-            self.run_once.add(trust.key(source))
+            self.run_once.add(trust.key(source, document_dir(self.path)))
         self.data.refresh_source(source_id)
 
     def password_sources(self) -> list[SqlSource]:
@@ -99,6 +101,12 @@ class DocumentSession:
         if target is None:
             raise ValueError("The document has no file name yet.")
         old_dir = document_dir(self.path)
+        trusted = [
+            s
+            for s in self.document.sources
+            if isinstance(s, SqlSource) and self.trust.trusts(s, old_dir)
+        ]
+        once = [s for s in self.document.sources if isinstance(s, SqlSource) and self.trusted(s)]
         # What saving changes before it writes. When the write fails, it is put back, so
         # the session still describes its old file (#190).
         document = self.document
@@ -139,6 +147,11 @@ class DocumentSession:
             raise
         self.history.mark_saved()
         self.path = target
+        # The same queries, with their paths from the new folder (#423).
+        self.run_once |= {trust.key(s, target.parent) for s in once}
+        with contextlib.suppress(OSError):  # the label is saved: Freepine only asks again
+            for source in trusted:
+                self.trust.add(source, target.parent)
         self.data.document_dir = target.parent
         if save_as:
             self.state.memory.clear()  # a new label starts at the start values

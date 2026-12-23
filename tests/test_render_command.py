@@ -10,6 +10,8 @@ import pytest
 from openpyxl import Workbook
 
 from freepine.__main__ import main
+from freepine.data import credentials, sql_source
+from freepine.data.csv_source import Table
 from freepine.data.trust import TrustStore
 from freepine.document import container
 from freepine.document.model import (
@@ -19,6 +21,7 @@ from freepine.document.model import (
     CsvSource,
     LabelDocument,
     LiteralRun,
+    Lookup,
     Media,
     PrintSettings,
     Prompt,
@@ -163,7 +166,7 @@ def test_a_query_needs_approval_on_this_computer(tmp_path, capsys):
     assert render(path) == 1
     assert "Stock: the query is not approved on this computer." in capsys.readouterr().err
     assert not (tmp_path / "out.pdf").exists()
-    TrustStore().add(source)
+    TrustStore().add(source, tmp_path)
     assert render(path) == 0
     assert pages(path) == ["P-1", "P-2"]
 
@@ -178,7 +181,7 @@ def test_a_query_that_takes_a_value_from_the_form(tmp_path, capsys):
     )
     assert render(path, "--set", "Lot=L2") == 1
     assert "not approved" in capsys.readouterr().err
-    TrustStore().add(source)
+    TrustStore().add(source, tmp_path)
     assert render(path) == 1
     assert "The query needs a value for 'Lot'." in capsys.readouterr().err
     assert render(path, "--set", "Lot=L2") == 0
@@ -281,3 +284,78 @@ def test_render_does_not_start_the_ui(parts):
     arguments = [sys.executable, "-c", code, str(parts), str(parts.parent / "o.pdf")]
     result = subprocess.run(arguments, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
+
+
+# ---------------------------------------------------- SQL without a dialog (#245)
+
+
+def test_trust_query_runs_the_query_and_stores_nothing(tmp_path, capsys):
+    path, _ = sql_label(tmp_path, "SELECT Part FROM parts", [column("Part")])
+    assert render(path, "--trust-query") == 0
+    assert pages(path) == ["P-1", "P-2"]
+    assert render(path) == 1
+    assert "--trust-query" in capsys.readouterr().err
+
+
+@pytest.fixture
+def server(monkeypatch):
+    """A PostgreSQL server that keeps the passwords it was given."""
+    given = {}
+
+    def read(source, password):
+        given[source.name] = password
+        return sql_source.Result(Table(("Part",), (("P-1",),)), [])
+
+    monkeypatch.setitem(sql_source.SERVER_READERS, "postgresql", read)
+    return given
+
+
+def stock(name="Stock 2", **changes):
+    fields = {"id": "s", "host": "erp", "user": "ana", "query": "SELECT 1", **changes}
+    return SqlSource(name=name, driver="postgresql", **fields)
+
+
+def test_the_password_comes_from_the_environment(tmp_path, monkeypatch, server, capsys):
+    path = label(tmp_path, [column("Part")], sources=[stock()])
+    assert render(path, "--trust-query") == 1
+    assert "or set FREEPINE_DB_PASSWORD_STOCK_2." in capsys.readouterr().err
+    credentials.store(stock(), "keyring")
+    for variable, value in (
+        (None, "keyring"),
+        ("FREEPINE_DB_PASSWORD", "general"),
+        ("FREEPINE_DB_PASSWORD_STOCK_2", ""),  # an empty password is a password
+    ):
+        if variable:
+            monkeypatch.setenv(variable, value)
+        assert render(path, "--trust-query") == 0
+        assert server == {"Stock 2": value}
+
+
+def test_a_password_goes_to_one_connection_only(tmp_path, monkeypatch, server, capsys):
+    other = stock("Other", id="o", host="evil", lookup=Lookup(key_column="Part", key_field="part"))
+    path = label(tmp_path, [column("Part")], sources=[stock(), other])
+    monkeypatch.setenv("FREEPINE_DB_PASSWORD", "secret")
+    assert render(path, "--trust-query") == 1
+    assert "more than one database connection" in capsys.readouterr().err
+    assert server == {}
+    monkeypatch.setenv("FREEPINE_DB_PASSWORD_STOCK_2", "secret")
+    monkeypatch.setenv("FREEPINE_DB_PASSWORD_OTHER", "other")
+    assert render(path, "--trust-query") == 0
+    assert server == {"Stock 2": "secret", "Other": "other"}
+
+
+def test_names_that_give_the_same_variable_are_refused(tmp_path, monkeypatch, server, capsys):
+    lookup = Lookup(key_column="Part", key_field="part")
+    other = stock("stock-2", id="o", host="b", lookup=lookup)
+    path = label(tmp_path, [column("Part")], sources=[stock(), other])
+    monkeypatch.setenv("FREEPINE_DB_PASSWORD_STOCK_2", "secret")
+    assert render(path, "--trust-query") == 1
+    assert "is for more than one source" in capsys.readouterr().err
+    assert server == {}
+
+
+def test_a_connection_without_a_user_gets_no_password(tmp_path, monkeypatch, server):
+    path = label(tmp_path, [column("Part")], sources=[stock(user=None)])
+    monkeypatch.setenv("FREEPINE_DB_PASSWORD", "secret")
+    assert render(path, "--trust-query") == 0
+    assert server == {"Stock 2": None}

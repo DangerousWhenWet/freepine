@@ -8,12 +8,14 @@ asks a question or shows a stand-in value, this raises `CommandError`.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 from freepine.data import credentials, csv_source, excel_source
+from freepine.data.credentials import needs_password
 from freepine.data.csv_source import SourceUnavailable
 from freepine.data.dataset import DataSet, DrivingRead, SourceState, document_dir
 from freepine.data.trust import TrustStore
@@ -36,6 +38,45 @@ class CommandError(Exception):
     """Why a command cannot do its work: a sentence for the user."""
 
 
+PASSWORD_VARIABLE = "FREEPINE_DB_PASSWORD"
+
+
+def password_variable(source: Source) -> str:
+    """The environment variable for the password of one source: "Stock 2" has
+    FREEPINE_DB_PASSWORD_STOCK_2."""
+    return f"{PASSWORD_VARIABLE}_{re.sub(r'[^A-Z0-9]+', '_', source.name.upper()).strip('_')}"
+
+
+def environment_password(document: LabelDocument, source: SqlSource) -> str | None:
+    """The password from the environment (#245). FREEPINE_DB_PASSWORD without a name is only
+    for a label with one connection: it must not go to a second server."""
+    needed = [s for s in document.sources if isinstance(s, SqlSource) and needs_password(s)]
+    same_name = {
+        credentials.account(s) for s in needed if password_variable(s) == password_variable(source)
+    }
+    named = os.environ.get(password_variable(source))
+    if named is not None and len(same_name) > 1:
+        raise CommandError(
+            f"{password_variable(source)} is for more than one source. Rename one of them."
+        )
+    if named is not None:
+        return named
+    general = os.environ.get(PASSWORD_VARIABLE)
+    if general is not None and len({credentials.account(s) for s in needed}) > 1:
+        raise CommandError(
+            f"The label has more than one database connection. Use {password_variable(source)} "
+            f"in place of {PASSWORD_VARIABLE}."
+        )
+    return general
+
+
+def _password(document: LabelDocument, source: SqlSource) -> str | None:
+    if not needs_password(source):
+        return None
+    given = environment_password(document, source)
+    return given if given is not None else credentials.get(source)
+
+
 @dataclass
 class HeadlessLabel:
     """A label file, its data and its form values. The label file is never changed."""
@@ -51,7 +92,9 @@ class HeadlessLabel:
         self.inputs = FormState.start(form(self.document))
 
     @classmethod
-    def open(cls, path: str | os.PathLike) -> HeadlessLabel:
+    def open(cls, path: str | os.PathLike, trust_queries: bool = False) -> HeadlessLabel:
+        """`trust_queries`: the caller read the queries of this label, and they may run now.
+        Nothing is stored (ADR-0028)."""
         path = Path(os.path.abspath(path))
         try:
             package = container.load(path)
@@ -60,12 +103,12 @@ class HeadlessLabel:
         fonts = default_library()
         embedding.register(package, fonts)
         state = LabelState(package.document, path, package.id_saved)
-        trusted = TrustStore()
+        folder, trusted = document_dir(path), TrustStore()
         data = DataSet(
             package.document,
-            document_dir(path),
-            trust=lambda source: source in trusted,
-            password=credentials.get,
+            folder,
+            trust=lambda source: trust_queries or trusted.trusts(source, folder),
+            password=lambda source: _password(package.document, source),
         )
         return cls(path, package, state, fonts, data)
 
@@ -196,12 +239,12 @@ class HeadlessLabel:
         if state.untrusted:
             raise CommandError(
                 f"{source.name}: the query is not approved on this computer. Open the label "
-                "in Freepine, and choose to always run the query."
+                "in Freepine and choose to always run it, or read it and use --trust-query."
             )
         if state.needs_password:
             raise CommandError(
                 f"{source.name}: the password is not saved on this computer. Open the label "
-                "in Freepine, and enter it."
+                f"in Freepine and enter it, or set {password_variable(source)}."
             )
         # A lookup that runs for each record was read with stand-in values here: the
         # planner reports the records where it fails.

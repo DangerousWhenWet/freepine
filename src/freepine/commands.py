@@ -54,6 +54,11 @@ def add_label_arguments(parser: argparse.ArgumentParser) -> None:
         default=[],
         help="the value of a field that the label asks for; can be used more than once",
     )
+    parser.add_argument(
+        "--trust-query",
+        action="store_true",
+        help="run the SQL queries of the label without the approval in Freepine: read them first",
+    )
 
 
 def render(argv: list[str]) -> int:
@@ -98,7 +103,7 @@ def _render(args: argparse.Namespace) -> list[Path]:
 
     if not args.out.absolute().parent.is_dir():
         raise CommandError(f"The folder {args.out.absolute().parent} does not exist.")
-    label = HeadlessLabel.open(args.file)
+    label = HeadlessLabel.open(args.file, args.trust_query)
     if args.data is not None:
         label.use_data(args.data)
     label.set_inputs(dict(args.settings))
@@ -192,7 +197,7 @@ def _validate(args: argparse.Namespace):
     from freepine.printing.profiles import ProfileError, ProfileStore, media_key, named
     from freepine.validation import check
 
-    label = HeadlessLabel.open(args.file)
+    label = HeadlessLabel.open(args.file, args.trust_query)
     profile = None
     if args.profile is not None:
         media = label.document.media

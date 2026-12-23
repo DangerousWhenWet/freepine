@@ -37,6 +37,28 @@ run before the user agrees.
 - Trust is stored on this computer only. It covers the exact connection details and
   query text: when either changes, Freepine asks again.
 - A query that the user writes or changes in Freepine is trusted.
+- For SQLite, trust covers the full paths where the file can be, and the question shows
+  them. The same relative path beside another label is another file (#423). Save As in
+  another folder keeps the trust.
+- For ODBC, the question also shows the driver and the options (#418).
+
+### ODBC settings (#418)
+
+- A driver that is a file name is refused, because unixODBC would load that file.
+- Only these options are allowed in a label: `Encrypt`, `TrustServerCertificate`,
+  `HostNameInCertificate`, `SSLMode`, `Trusted_Connection`, `Authentication`,
+  `ApplicationIntent`, `MultiSubnetFailover`, `APP`, `Port`, `Charset`, `ClientCharset`,
+  `TDS_Version`, `Language` and `ReadOnly`. Others could send the password to another server
+  or write files. For other settings, use a data source (DSN) of the computer.
+- The saved password is for one driver and one set of options.
+
+### The command line (#245)
+
+- There is no question. A query runs when it is trusted on this computer, or with
+  `--trust-query`, which stores nothing.
+- The password comes from `FREEPINE_DB_PASSWORD_<SOURCE>`, then from `FREEPINE_DB_PASSWORD`
+  when the label has only one connection, then from the keyring. One password never goes to
+  two connections by itself.
 
 ### Running a query
 
