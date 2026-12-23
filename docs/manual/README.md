@@ -22,7 +22,7 @@ a value for each record, and print a set of labels together.
 codes that you can use in computed fields and conditions, with examples.
 
 [Use Freepine from the command line](command-line.md) tells you how to write labels to PDF or
-PNG files from a script.
+PNG files, and how to check them, from a script.
 
 ### Required fields
 

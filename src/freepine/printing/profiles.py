@@ -17,6 +17,7 @@ import json
 import os
 import re
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
@@ -211,6 +212,13 @@ class Profile:
     builtin: BuiltinProfile | None = None
     black_only: bool = False  # freepine makes the dots (ADR-0023)
 
+    def apply(self, layers: Sequence[tuple[Source, ProfileValues | None]]) -> None:
+        """Take the values of each layer: a later one overrides an earlier one."""
+        for source, values in layers:
+            for name, value in values.given().items() if values is not None else ():
+                setattr(self, name, value)
+                self.sources[name] = source
+
     @property
     def known(self) -> bool:
         """False when no layer gave the printable area: freepine assumes the full label."""
@@ -221,6 +229,26 @@ class Profile:
         width = max(0.0, media.width - self.margin_left - self.margin_right)
         height = max(0.0, media.height - self.margin_top - self.margin_bottom)
         return (self.margin_left, self.margin_top, width, height)
+
+
+def named(name: str, media: Media, store: ProfileStore | None = None) -> Profile | None:
+    """The profile with this name, without a printer: the values that the user measured for
+    a print queue, or the built-in profile of a printer model. A profile for this platform
+    comes first. None when there is none for this media."""
+    key = media_key(media)
+    known = [p for p in builtin_profiles() if re.search(p.model, name, re.IGNORECASE)]
+    known.sort(key=lambda p: p.platform != current_platform())
+    builtin = next((p for p in known if key in p.media), None)
+    layers = (
+        ("built-in", builtin.media[key] if builtin else None),
+        ("user", store.get(name, key) if store else None),
+    )
+    if not any(values for _, values in layers):
+        return None
+    profile = Profile(PrinterIdentity(name, name, "", current_platform()), key, builtin=builtin)
+    profile.black_only = any(p.black_only for p in known)
+    profile.apply(layers)
+    return profile
 
 
 def resolve(
@@ -243,10 +271,5 @@ def resolve(
         ("built-in", builtin.media[key] if builtin else None),
         ("user", store.get(printer.queue, key) if store else None),
     ]
-    for source, values in layers:
-        if values is None:
-            continue
-        for name, value in values.given().items():
-            setattr(profile, name, value)
-            profile.sources[name] = source
+    profile.apply(layers)
     return profile
