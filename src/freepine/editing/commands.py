@@ -441,7 +441,8 @@ def element_label(element: ElementBase) -> str:
 
 def expression_uses(document: LabelDocument, variable_ids: set[str]) -> list[str]:
     """Where expressions use any of these fields (ADR-0040): 'the field "Total"', "the
-    condition of a text", 'the default of "Qty"'. Such a field cannot be removed."""
+    condition of a text", 'the default of "Qty"', and the inputs whose remembered values
+    use one as their key (ADR-0049). Such a field cannot be removed."""
     found = []
     for variable in document.variables:
         if (
@@ -452,6 +453,8 @@ def expression_uses(document: LabelDocument, variable_ids: set[str]) -> list[str
         default = variable.prompt.default if variable.prompt is not None else None
         if default is not None and set(default.refs.values()) & variable_ids:
             found.append(f'the default of "{variable.name}"')
+        if variable.prompt is not None and variable.prompt.remember_by in variable_ids:
+            found.append(f'the remembered values of "{variable.name}"')
     for element in document.walk():
         condition = element.visible_when
         if condition is not None and set(condition.refs.values()) & variable_ids:
@@ -557,6 +560,9 @@ class RemoveVariables(Command):
         for source in document.sources:  # a lookup whose key is gone needs a new one
             if source.lookup is not None and source.lookup.key_field in gone:
                 source.lookup.key_field = None
+        for variable in document.variables:
+            if variable.prompt is not None and variable.prompt.remember_by in gone:
+                variable.prompt.remember_by = None
 
     def revert(self, document: LabelDocument) -> None:
         document.sources = [s.model_copy(deep=True) for s in self._old_sources]

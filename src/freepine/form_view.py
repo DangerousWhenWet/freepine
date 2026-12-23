@@ -17,11 +17,14 @@ class FormView:
         self.rows = {}
         self.inputs = {}
         self.messages = {}
+        self.notes = {}
         self.showing = False  # show() sets a widget: not the operator's input
 
     def show(self, keys) -> None:
         """Show values that changed without the operator, such as defaults calculated
-        again after a lookup (#346)."""
+        again after a lookup (#346), and mark the remembered ones (ADR-0049)."""
+        for key in self.notes:
+            self._note(key)
         self.showing = True
         try:
             for key in keys:
@@ -42,6 +45,11 @@ class FormView:
                 widget.props["aria-invalid"] = str(bool(error)).lower()
         finally:
             self.showing = False
+
+    def _note(self, key: str) -> None:
+        note = self.state.remembered_note(key)
+        self.notes[key].set_text(note)
+        self.notes[key].set_visibility(bool(note))
 
     def section(self, level: Level, title: str) -> None:
         fields = self.state.fields(level)
@@ -95,6 +103,11 @@ class FormView:
             self.inputs[key] = widget
             if field.help:
                 ui.label(field.help).classes("ol-note")
+            if p.remember:
+                self.notes[key] = (
+                    ui.label().props("role=status").classes("ol-note").mark(marker + "-remembered")
+                )
+                self._note(key)
             message = (
                 ui.label()
                 .props("role=status")
@@ -115,6 +128,8 @@ class FormView:
                 if p.input == "checkbox":
                     text = p.checked_value if event.value else p.unchecked_value
                 self.state.set(key, text)
+                if key in self.notes:
+                    self._note(key)
                 validate()
 
             widget.on_value_change(change)

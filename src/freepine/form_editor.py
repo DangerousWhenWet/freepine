@@ -95,6 +95,7 @@ class FormEditor(BoundFields):
             tuple(
                 (v.id, v.prompt.per_label, v.prompt.input, len(v.prompt.choices)) for v in fields
             ),
+            self._keys(variables[self.selected]) if self.selected else None,
         )
         if shape != self.shape:
             self.shape = shape
@@ -282,6 +283,16 @@ class FormEditor(BoundFields):
 
         self._watchers.append(sync)
 
+    def _keys(self, v: Variable) -> dict[str, str] | None:
+        """The fields that can be the key of a remembered value (ADR-0049). The model
+        refuses those that depend on the input or change within a job."""
+        if not v.prompt.remember:
+            return None
+        fields = self.document().variables
+        return {"": "All labels"} | {
+            f.id: f.name for f in fields if f.id != v.id and not f.counter and not f.clock
+        }
+
     def _prompt(self) -> Prompt:
         return self._variable(self.selected).prompt
 
@@ -296,6 +307,8 @@ class FormEditor(BoundFields):
                 if {value, data["input"]} == {"number", "date"}:
                     data["min"] = data["max"] = None
         data[key] = value
+        if not data["remember"]:
+            data["remember_by"] = None
         return SetVariable.build(self.document(), self.selected, "Edit prompt", prompt=data)
 
     def _edit(self, v: Variable, index: int, count: int) -> None:
@@ -348,6 +361,15 @@ class FormEditor(BoundFields):
                 lambda k=key: getattr(self._prompt(), k),
                 lambda value, k=key: self._change(k, value),
             )
+        keys = self._keys(v)
+        if keys is not None:
+            self._field(
+                ui.select(keys)
+                .props('prefix="For each" aria-label="Remember for each"')
+                .mark("prompt-remember_by"),
+                lambda: self._prompt().remember_by or "",
+                lambda field: self._change("remember_by", field or None),
+            ).tooltip("Keep one value for each value of a field, for example a bottle number.")
 
     def _input(self, title: str, key: str) -> ui.input:
         return ui.input().props(f'prefix="{title}" aria-label="{title}"').mark(f"prompt-{key}")
