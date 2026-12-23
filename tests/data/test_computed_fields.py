@@ -255,6 +255,39 @@ def test_a_broken_expression_empties_the_field(folder):
     assert [p.field.id for p in Expressions(document).problems()] == ["c"]
 
 
+def test_python_forms_in_fields_and_conditions(folder):
+    """ADR-0050: also with counters, after a rename and after a save."""
+    document = label(
+        Variable(id="n", name="Serial", counter=Counter(start=7)),
+        computed("c", "Code", "part_number.split('-')[1].zfill(3)", part_number="pn"),
+        computed("sn", "SN", "serial.zfill(4) + f'{serial:X}'", serial="n"),
+        computed("e", "Tail", "part_number.split('-')[2]", part_number="pn"),
+        elements=[
+            TextElement(id="t", width=40, height=8, runs=[VariableRun(variable="c")]),
+            ShapeElement(
+                shape="rectangle",
+                id="box",
+                width=5,
+                height=5,
+                visible_when=expression(
+                    "part_number[0].upper() == part_number[0]", part_number="pn"
+                ),
+            ),
+        ],
+    )
+    document.variables[0].name = "Upper"  # a field can have the name of a method
+    document = from_json(to_json(document))
+    data = data_for(document, folder)
+    first, second, third = (data.values(r) for r in range(3))
+    assert (first["c"].text, first["sn"].text) == ("001", "00077")
+    assert first["e"].failed and "no part [2] in 2" in first["e"].problem
+    assert third["c"].failed  # an empty part number has one part
+    fonts = default_library()
+    assert build_scene(document, first, fonts).find("box") is not None
+    assert build_scene(document, second, fonts).find("box") is None
+    assert Expressions(document).hidden(third)["box"] == '"" has no character [0].'
+
+
 # ---------------------------------------------------------------- conditions and scenes
 
 

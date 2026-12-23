@@ -9,6 +9,11 @@ If you already have a list of parts, try the
 [parts label example](../../README.md#try-the-parts-label).
 It shows how to use one CSV column for both text and a QR code.
 
+## Reference
+
+[Calculate values with expressions](expressions.md) lists the operators, functions and date
+codes that you can use in computed fields and conditions, with examples.
+
 ## Planned chapters
 
 | Chapter | Tasks |
