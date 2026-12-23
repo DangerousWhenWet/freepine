@@ -6,8 +6,14 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from freepine.headless import CommandError, HeadlessLabel
-from freepine.printing.check import barcode_problems, missing_font_problems, preflight, record_list
-from freepine.printing.planner import Result
+from freepine.printing.check import (
+    barcode_problems,
+    missing_font_problems,
+    preflight,
+    record_list,
+    reprinted_problems,
+)
+from freepine.printing.planner import Job, Result
 from freepine.printing.profiles import Profile
 
 Severity = Literal["error", "warning"]
@@ -94,7 +100,19 @@ def check(
 ) -> Report:
     """Check each record as the Print dialog does. A record that does not print is an error.
     What needs "Print anyway" is a warning. Raises CommandError when nothing can be checked."""
-    job = label.job(records, one_value=True)
+    return check_job(label, label.job(records, one_value=True), file, profile, dpi)
+
+
+def check_job(
+    label: HeadlessLabel,
+    job: Job,
+    file: str,
+    profile: Profile | None,
+    dpi: float,
+    slots: list[int] | None = None,
+) -> Report:
+    """The checks of `check` for a job that is ready. The printable area is checked in these
+    slots of a sheet, or in all."""
     report = Report(file)
     driven = job.snapshot is not None and job.snapshot.driven
     blocked = job.blocked()
@@ -117,10 +135,14 @@ def check(
     except CommandError as error:
         report.add("error", "print-history", str(error))
         return report
+    for problem in reprinted_problems(
+        label.document, job.first_numbers(), len(job.printed_records()), label.state.used
+    ):
+        report.add("warning", "numbers-used", problem.message)
     for record, scene in scenes:
         # The printer check includes the fonts and the barcodes.
         problems = (
-            preflight(label.document, scene, profile, dpi=dpi)
+            preflight(label.document, scene, profile, slots, dpi)
             if profile is not None
             else missing_font_problems(label.document, scene)
             + barcode_problems(label.document, scene, dpi)

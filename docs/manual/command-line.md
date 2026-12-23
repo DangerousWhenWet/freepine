@@ -74,6 +74,47 @@ Messages go to standard error. The names of the written files go to standard out
 Freepine does not write a label with wrong data. It stops when it cannot read a data source,
 or when a record cannot print, for example because a barcode cannot be encoded.
 
+## Print a label
+
+```sh
+freepine print part-label.fpine --printer PT-D600 --records "1-5"
+```
+
+This does the same as the Print dialog. It uses the next numbers of the counters, and writes
+the job to the print history of the label, so you can print it again in Freepine.
+
+`--records`, `--data` and `--set` work as above.
+
+| Option | What it does |
+| --- | --- |
+| `--printer QUEUE` | The name of the print queue. This option is necessary |
+| `--copies 3` | Print each label three times. Not for a label where a field gives the quantity |
+| `--numbers 10` | Print ten numbers, for a label with a counter and no data source |
+| `--start 5` | Start at the fifth label of a sheet |
+| `--dry-run` | Check everything, but print nothing and use no numbers |
+| `--anyway` | Print also with warnings, and leave out records that cannot print |
+| `--format json` | Write the result as JSON |
+
+Where the Print dialog shows **Print anyway**, this command prints nothing, shows the problems
+and stops. Start it with `--dry-run` first, read the problems, and then decide about
+`--anyway`. A label with a counter always needs `--anyway` for its first print, because it has
+no print history yet.
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | The job was sent to the printer, or the dry run found no problems |
+| 1 | An error: nothing was printed |
+| 2 | The options are not correct |
+| 3 | Nothing was printed, because of warnings. See `--anyway` |
+
+The JSON has `status` (`printed`, `dry-run`, `stopped` or `failed`), `labels`, `pages`,
+`print_job` (the job ID of the print system), `history_job` (the ID in the print history),
+`numbers` (the first and last number of each counter), `error`, and `records`, `printing` and
+`problems` as in `validate`.
+
+Exit status 0 means that the print system took the job. It does not mean that the printer
+finished it.
+
 ## Labels that read a database
 
 A query from a label file can come from another person. A command runs it only if:
@@ -95,4 +136,5 @@ database user that can only read data.
 
 ## Limits
 
-- **Labels that ask for a value before each label** cannot be used.
+- **Labels that ask for a value before each label** cannot be printed or written to a file.
+- **Remembered values** of the print form are not used. Give the values with `--set`.

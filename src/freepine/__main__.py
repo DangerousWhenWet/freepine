@@ -34,10 +34,15 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(errors="backslashreplace")
     if argv[:1] == ["dump"]:
         return _dump(argv[1:])
-    if argv[:1] in (["render"], ["validate"]):
+    if argv[:1] in (["render"], ["validate"], ["print"]):
         from freepine import commands
 
-        return (commands.render if argv[0] == "render" else commands.validate)(argv[1:])
+        run_command = {
+            "render": commands.render,
+            "validate": commands.validate,
+            "print": commands.print_,
+        }[argv[0]]
+        return run_command(argv[1:])
 
     operator = argv[:1] == ["run"]
     if operator:
@@ -49,6 +54,7 @@ def main(argv: list[str] | None = None) -> int:
         else "Label designer. Use freepine run FILE for Operator mode.",
         epilog="Other commands: freepine render FILE --out LABEL.pdf writes a label to PDF or "
         "PNG. freepine validate FILE checks it with every record. "
+        "freepine print FILE --printer QUEUE prints it. "
         "freepine dump FILE prints a document as text (for git diff).",
     )
     parser.add_argument("file", nargs="?", help="a .fpine document to open")

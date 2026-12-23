@@ -21,8 +21,8 @@ a value for each record, and print a set of labels together.
 [Calculate values with expressions](expressions.md) lists the operators, functions and date
 codes that you can use in computed fields and conditions, with examples.
 
-[Use Freepine from the command line](command-line.md) tells you how to write labels to PDF or
-PNG files, and how to check them, from a script.
+[Use Freepine from the command line](command-line.md) tells you how to print and check labels, and
+how to write them to PDF or PNG files, from a script.
 
 ### Required fields
 
