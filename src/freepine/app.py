@@ -274,6 +274,8 @@ class LabelView:
         self.layers: LayersPanel | None = None
         self.rail_tools: dict[str, ui.button] = {}
         self._last_nudge = 0.0
+        self._typing: tuple[tuple, list] | None = None  # the cell being edited, and its first runs
+        self._typed = False  # its text changed already: more typing joins that undo step
         self.last_scene: Scene | None = None
 
     # ------------------------------------------------------------ state
@@ -968,6 +970,60 @@ class LabelView:
             ui.notify(str(error), type="negative")
         self.redraw()  # put the canvas back where the model is
 
+    def _table(self, args: dict) -> TableElement | None:
+        found = self.session.document.find(args["id"])
+        return found if isinstance(found, TableElement) else None
+
+    def cells_chosen(self, args: dict) -> None:
+        """Cells are chosen on the canvas: the inspector shows them."""
+        table = self._table(args)
+        if table is not None and self.selection == [table.id] and self.properties is not None:
+            self.properties.table.choose(tables.whole(table, tuple(args["block"])))
+
+    def _change_table(self, table: TableElement, label: str, changes: dict, merge=False) -> bool:
+        try:
+            command = SetProperties.build(self.session.document, table.id, label, **changes)
+        except EditError as error:
+            ui.notify(str(error), type="negative")
+            self.redraw()
+            return False
+        if command.new == command.old:
+            return False
+        self.session.history.execute(command, merge=merge)
+        return True
+
+    def cells_cleared(self, args: dict) -> None:
+        if (table := self._table(args)) is not None:
+            changes = tables.set_cells(table, tuple(args["block"]), runs=[])
+            self._change_table(table, "Clear cells", changes)
+
+    def table_sized(self, args: dict) -> None:
+        """A line of a table was dragged. The row or column before it changes."""
+        if (table := self._table(args)) is None:
+            return
+        axis, index = args["axis"], int(args["index"])
+        if index < len(table.rows if axis == "row" else table.columns):
+            changes = tables.set_size(table, axis, index, index, round(float(args["size"]), 4))
+            self._change_table(table, f"Change {axis} size", changes)
+
+    def cell_typed(self, args: dict) -> None:
+        """Text typed in a cell. The canvas sends all of it after each pause; from opening
+        the cell to leaving it is one undo step."""
+        if (table := self._table(args)) is None:
+            return
+        row, column = int(args["row"]), int(args["column"])
+        if row >= len(table.rows) or column >= len(table.columns):
+            return
+        key = (table.id, row, column, args["session"])
+        if self._typing is None or self._typing[0] != key:
+            cell = table.cell_at(row, column)
+            self._typing = (key, [r.model_copy(deep=True) for r in cell.runs] if cell else [])
+            self._typed = False
+        runs = tables.typed_runs(self._typing[1], args["parts"])
+        changes = tables.set_cells(table, (row, column, row, column), runs=runs)
+        if self._change_table(table, "Edit cell text", changes, merge=self._typed):
+            self._typed = True
+
     def _gesture_command(self, changes: list[dict], nudge: bool = False) -> Command | None:
         document = self.session.document
         commands: list[Command] = []
@@ -1013,6 +1069,7 @@ class LabelView:
         data, outlines = canvas_data(self.last_scene, self.fonts)
         data["guides"] = self.session.document.guides.model_dump()
         data["printable"] = self.printable_area()
+        data["tables"] = tables.canvas_tables(self.session.document)
         if self.canvas is not None:
             self.canvas.set_ruler(self.unit().ruler())
             self.canvas.show(data, outlines)
@@ -1595,6 +1652,11 @@ class LabelView:
                     self.shortcut,
                 )
                 self.canvas.on("close-requested", self.close_requested)
+                self.properties.table.mark = self.canvas.show_cells
+                self.canvas.on("cells", lambda e: self.cells_chosen(e.args))
+                self.canvas.on("cells-clear", lambda e: self.cells_cleared(e.args))
+                self.canvas.on("cell-text", lambda e: self.cell_typed(e.args))
+                self.canvas.on("table-size", lambda e: self.table_sized(e.args))
                 self.canvas.classes("w-full h-full").mark("label-canvas")
                 self.context_menu()
             editor = self.data_panel.form_editor

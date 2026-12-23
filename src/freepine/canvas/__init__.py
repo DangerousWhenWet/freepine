@@ -17,6 +17,10 @@ class LabelCanvas(ui.element, component="label_canvas.js", esm={"konva-esm": "ve
     `on_zoom(percent, fit)` reports the zoom after it changes. `on_edit` also gets `nudge`:
     True for an arrow-key move. `on_shortcut(action)` gets a keyboard shortcut that Python
     carries out, for example "undo" or "save".
+
+    An entered table (ADR-0038) sends "cells" (id, block), "cells-clear" (id, block),
+    "table-size" (id, axis, index, size) and "cell-text" (id, row, column, session, parts).
+    `show` needs `tables.canvas_tables` in the scene's "tables" for that.
     """
 
     def __init__(
@@ -88,6 +92,10 @@ class LabelCanvas(ui.element, component="label_canvas.js", esm={"konva-esm": "ve
 
     def set_snap(self, on: bool) -> None:
         self.run_method("setSnap", on)
+
+    def show_cells(self, table: str, block: tuple[int, int, int, int], enter: bool) -> None:
+        """Mark cells of a table. It sends no event back. `enter`: also enter the table."""
+        self.run_method("showCells", table, list(block), enter)
 
     @property
     def scene(self) -> dict | None:

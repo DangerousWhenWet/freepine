@@ -6,6 +6,10 @@
 // and rotates. A completed gesture sends one "edit" event; Python applies it as a command
 // and sends a new scene. A double-click enters a group; a click outside leaves it.
 //
+// A double-click also enters a table (ADR-0038). Then clicks and drags choose cells, a drag
+// on a line changes a column or a row, and a text box over the cell edits its text. Events:
+// "cells", "table-size", "cells-clear" and "cell-text".
+//
 // View: zoom (fit, or a fixed scale where 100 % is 96 CSS px per inch), pan with the wheel
 // or the middle button, Ctrl+wheel zooms at the pointer. Rulers show the chosen unit from the label's
 // top-left corner. Guides are dragged out of the rulers and back into them to remove them;
@@ -53,6 +57,9 @@ const KEY_CODES = { BracketRight: "]", BracketLeft: "[" };
 const SNAP_LINE = "#e91e63";
 const HANDLE = 5; // CSS px, radius of a line end handle
 const LINE_HIT = 10; // CSS px, width of a line's click area
+const GRIP = 4; // CSS px, how near to a line of a table a drag moves it
+const TYPE_DELAY = 120; // ms after the last key until the label shows typed text
+let cellSessions = 0; // numbers the times that a cell is edited: each is one undo step
 
 // Trace path commands from geometry.py: ["M", x, y], ["L", x, y], ["C", ...6], ["Z"].
 function tracePath(c, commands) {
@@ -118,6 +125,12 @@ export default {
     this.selected = []; // element IDs
     this.scopeId = null; // ID of the entered group, or null for the top level
     this.snapOn = true;
+    this.entered = null; // ID of the entered table; it is also the one selected element
+    this.cells = [0, 0, 0, 0]; // chosen cells: first row and column, last row and column
+    this.anchor = this.far = [0, 0]; // the cell where the choice started, and its other end
+    this.sizing = null; // the line that is dragged
+    this.presses = []; // the cells of the last two presses
+    this.cellEditor = null;
     const style = getComputedStyle(this.$el);
     const color = role => style.getPropertyValue("--ol-" + role).trim();
     this.palette = {
@@ -168,6 +181,7 @@ export default {
     });
     this.stage.on("pointerdown", (ev) => this.onDown(ev));
     this.stage.on("dblclick dbltap", (ev) => this.onDouble(ev));
+    this.stage.on("pointermove", () => this.showTableCursor());
     this.$el.addEventListener("wheel", (ev) => this.onWheel(ev), { passive: false });
     this.trackAlt = (ev) => {
       this.altKey = ev.altKey;
@@ -311,6 +325,8 @@ export default {
           hitFunc: this.boxHit(n.w, n.h),
         });
       } else if (n.type === "table") {
+        const typed = (cell) => this.cellEditor && this.cellEditor.id === n.id
+          && this.cellEditor.name === cell.name; // the text box shows this text
         const cells = n.cells.map((cell) => ({ ...cell,
           glyphs: cell.glyphs.map(([key, x, y, scale, color]) => [this.path(key), x, y, scale, color]) }));
         node = new Konva.Shape({
@@ -326,7 +342,7 @@ export default {
               c.rect(0, 0, cell.w, cell.h);
               c.clip();
               for (const op of cell.ops) drawOp(c, op);
-              for (const [p, x, y, scale, color] of cell.glyphs) {
+              for (const [p, x, y, scale, color] of typed(cell) ? [] : cell.glyphs) {
                 c.save();
                 c.translate(x, y);
                 c.scale(scale, scale);
@@ -536,7 +552,10 @@ export default {
         strokeWidth: 1, strokeScaleEnabled: false });
       this.root.add(this.paper);
       for (const n of s.nodes) this.root.add(this.build(n));
-      this.layer.add(this.root, this.guideGroup, this.snapGroup, this.tr);
+      const marks = new Konva.Shape({ listening: false,
+        sceneFunc: (ctx) => this.drawCellMarks(ctx._context) });
+      this.layer.add(this.root, marks, this.guideGroup, this.snapGroup, this.tr);
+      if (this.entered && !this.table()) this.forgetTable();
       if (this.scopeId && !this.nodes[this.scopeId]) this.scopeId = null;
       this.applyScope();
       this.select(this.selected.filter((id) => this.nodes[id]), false);
@@ -575,6 +594,7 @@ export default {
       this.drawGuides();
       this.tr.forceUpdate();
       this.placeLineHandles();
+      this.placeCellEditor();
       // Draw now, not at the next frame: hit tests use the drawn hit canvas, and a click
       // right after a new scene must find the new shapes.
       this.layer.draw();
@@ -901,7 +921,7 @@ export default {
     applyScope() {
       const scope = this.scopeNode();
       for (const n of Object.values(this.nodes)) {
-        n.draggable(n.getParent() === scope && !n.getAttr("locked"));
+        n.draggable(n.getParent() === scope && !n.getAttr("locked") && n.id() !== this.entered);
       }
     },
     scopeChild(target) {
@@ -914,6 +934,7 @@ export default {
     select(ids, emit = true) {
       const changed = ids.join() !== this.selected.join();
       this.selected = ids;
+      if (this.entered && ids.join() !== this.entered) this.forgetTable();
       for (const n of Object.values(this.nodes)) {
         if (n.getAttr("locked")) n.setAttr("lockShown", ids.includes(n.id()));
       }
@@ -929,7 +950,7 @@ export default {
       const oneImage = nodes.length === 1 && nodes[0].getAttr("kind") === "image";
       this.tr.keepRatio(oneImage);
       this.tr.shiftBehavior(oneImage ? "inverted" : "default");
-      this.tr.nodes(oneLine ? [] : nodes);
+      this.tr.nodes(oneLine || this.entered ? [] : nodes);
       this.showLineHandles(oneLine ? nodes[0] : null);
       this.layer.draw(); // now: the hit canvas must have the new anchors and handles
       if (emit && changed) this.$emit("select", { ids, scope: this.scopeId });
@@ -955,6 +976,7 @@ export default {
       }
       if (ev.target.findAncestor((a) => a === this.tr)) return; // a transformer handle
       if (ev.target.hasName("line-handle")) return;
+      if (this.entered && ev.evt.button === 0 && this.tableDown(ev)) return;
       let n = this.scopeChild(ev.target);
       if (!n && this.scopeId && ev.target !== this.stage && ev.target !== this.paper) {
         // clicked an element outside the entered group: leave the group
@@ -983,7 +1005,408 @@ export default {
         this.scopeId = n.id();
         this.applyScope();
         this.select([]);
+      } else if (n && n.id() === this.entered) {
+        // Two quick clicks on different cells also arrive here: they only choose cells.
+        const [before, now] = this.presses;
+        if (before && before === now && !ev.evt?.shiftKey && !this.lineAt(this.tablePointer())) this.editCell();
+      } else if (n && n.getAttr("kind") === "table" && !n.getAttr("locked")) {
+        this.enterTable(n.id(), this.tablePointer(n.id()));
       }
+    },
+
+    // ---- tables
+    table(id = this.entered) {
+      // The columns, rows and texts of a table, from Python (tables.canvas_tables).
+      return (id && this.nodes[id] && this.scene.tables && this.scene.tables[id]) || null;
+    },
+    edges(sizes) {
+      const found = [0];
+      for (const size of sizes) found.push(found[found.length - 1] + size);
+      return found;
+    },
+    tablePoint(x, y, id = this.entered) {
+      return this.nodes[id].getAbsoluteTransform().copy().invert().point({ x, y });
+    },
+    tablePointer(id = this.entered) {
+      const { x, y } = this.stage.getPointerPosition();
+      return this.tablePoint(x, y, id);
+    },
+    cellAt(p, id = this.entered) {
+      const { columns, rows } = this.table(id);
+      const index = (sizes, at) => {
+        const found = this.edges(sizes).slice(1).findIndex((edge) => at < edge);
+        return found < 0 ? sizes.length - 1 : found;
+      };
+      return [index(rows, p.y), index(columns, p.x)];
+    },
+    wholeCells([a, b, c, d]) {
+      // With all of every merged cell, inside the table: as tables.whole in Python.
+      const { columns, rows, cells } = this.table();
+      const lastRow = rows.length - 1, lastColumn = columns.length - 1;
+      let block = [Math.min(a, lastRow), Math.min(b, lastColumn),
+        Math.min(c, lastRow), Math.min(d, lastColumn)];
+      for (let before = null; before !== block.join();) {
+        before = block.join();
+        for (const { block: m } of cells) {
+          if (m[0] <= block[2] && m[2] >= block[0] && m[1] <= block[3] && m[3] >= block[1]) {
+            block = [Math.min(block[0], m[0]), Math.min(block[1], m[1]),
+              Math.max(block[2], m[2]), Math.max(block[3], m[3])];
+          }
+        }
+      }
+      return block;
+    },
+    between(a, b) {
+      return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+    },
+    chosenCells() {
+      return this.wholeCells(this.cells);
+    },
+    chooseCells(anchor, far = anchor) {
+      this.anchor = anchor;
+      this.far = far;
+      const block = this.wholeCells(this.between(anchor, far));
+      const changed = block.join() !== this.cells.join();
+      this.cells = block;
+      this.layer.draw();
+      if (changed) this.$emit("cells", { id: this.entered, block });
+    },
+    enterTable(id, p = null) {
+      this.select([id]);
+      this.entered = id;
+      this.presses = [];
+      this.cells = []; // so that the first choice is always sent
+      this.applyScope();
+      this.select([id], false); // without handles
+      this.chooseCells(p ? this.cellAt(p) : [0, 0]);
+    },
+    showCells(id, block, enter) {
+      // From Python: the inspector chose cells. A new scene can still be on its way.
+      const node = this.nodes[id];
+      if (this.entered !== id) {
+        if (!enter || !node || node.getAttr("locked") || this.selected.join() !== id) return;
+        this.entered = id;
+        this.applyScope();
+        this.select([id], false);
+      }
+      this.cells = block;
+      this.anchor = [block[0], block[1]];
+      this.far = [block[2], block[3]];
+      this.layer.draw();
+    },
+    forgetTable() {
+      this.closeCellEditor(false);
+      this.entered = this.sizing = null;
+      this.$el.style.cursor = "";
+      this.applyScope();
+    },
+    leaveTable() {
+      const ids = this.selected;
+      this.forgetTable();
+      this.select(ids, false); // the table stays selected, with its handles
+    },
+    blockBox([top, left, bottom, right]) {
+      const { columns, rows } = this.table();
+      const xs = this.edges(columns), ys = this.edges(rows);
+      return { x: xs[left], y: ys[top], w: xs[right + 1] - xs[left], h: ys[bottom + 1] - ys[top] };
+    },
+    drawCellMarks(c) {
+      if (!this.table()) return;
+      const t = this.nodes[this.entered].getAbsoluteTransform();
+      const trace = (points) => {
+        c.beginPath();
+        points.map(([x, y]) => t.point({ x, y })).forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
+      };
+      const corners = ({ x, y, w, h }) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+      const { columns, rows } = this.table();
+      const all = this.blockBox([0, 0, rows.length - 1, columns.length - 1]);
+      c.save();
+      c.strokeStyle = c.fillStyle = this.palette.handle;
+      c.lineWidth = 1;
+      c.setLineDash([4, 3]);
+      trace(corners(all));
+      c.closePath();
+      c.stroke();
+      c.setLineDash([]);
+      trace(corners(this.blockBox(this.chosenCells())));
+      c.closePath();
+      c.globalAlpha = 0.14;
+      c.fill();
+      c.globalAlpha = 1;
+      c.lineWidth = 2;
+      c.stroke();
+      if (this.sizing) {
+        const at = this.sizing.at;
+        trace(this.sizing.axis === "column" ? [[at, 0], [at, all.h]] : [[0, at], [all.w, at]]);
+        c.stroke();
+      }
+      c.restore();
+    },
+    lineAt(p) {
+      // The line after a column or a row at a point, also the outer right and bottom one.
+      const { columns, rows } = this.table();
+      const near = GRIP / this.nodes[this.entered].getAbsoluteScale().x;
+      const [row, column] = this.cellAt(p);
+      const find = (axis, sizes, at, other, length) => {
+        if (other < -near || other > length + near) return null;
+        const edges = this.edges(sizes);
+        // From the end: a very small column can still be made larger.
+        for (let i = sizes.length; i > 0; i--) {
+          if (Math.abs(at - edges[i]) > near) continue;
+          const cell = axis === "column" ? [row, i - 1] : [i - 1, column];
+          const block = this.wholeCells([...cell, ...cell]);
+          if (block[axis === "column" ? 3 : 2] !== i - 1) continue; // inside a merged cell
+          return { axis, index: i - 1, start: edges[i - 1], at: edges[i], from: edges[i] };
+        }
+        return null;
+      };
+      const box = this.blockBox([0, 0, rows.length - 1, columns.length - 1]);
+      return find("column", columns, p.x, p.y, box.h) || find("row", rows, p.y, p.x, box.w);
+    },
+    showTableCursor() {
+      if (!this.table() || this.sizing || !this.stage.getPointerPosition()) return;
+      const line = this.lineAt(this.tablePointer());
+      const turned = Math.round(this.nodes[this.entered].getAbsoluteRotation() / 90) % 2 !== 0;
+      this.$el.style.cursor = !line ? ""
+        : (line.axis === "column") !== turned ? "col-resize" : "row-resize";
+    },
+    tableDown(ev) {
+      // A press in the entered table: drag a line, or choose cells. False: outside it.
+      if (!this.table()) return false;
+      const p = this.tablePointer();
+      const line = this.lineAt(p);
+      if (!line && ev.target !== this.nodes[this.entered]) return false;
+      const content = this.stage.content.getBoundingClientRect();
+      const local = (e) => this.tablePoint(e.clientX - content.left, e.clientY - content.top);
+      const cell = this.cellAt(p);
+      const shift = ev.evt.shiftKey;
+      this.presses = [this.presses[1], cell.join()];
+      const choose = () => this.chooseCells(shift ? this.anchor : cell, cell);
+      if (!line) choose();
+      const from = { x: ev.evt.clientX, y: ev.evt.clientY };
+      const move = (e) => {
+        if (!this.table()) return;
+        const at = local(e);
+        if (!line) {
+          const far = this.cellAt(at);
+          if (far.join() !== this.far.join()) this.chooseCells(this.anchor, far);
+          return;
+        }
+        if (!this.sizing && Math.hypot(e.clientX - from.x, e.clientY - from.y) < 3) return;
+        const by = line.axis === "column" ? at.x - p.x : at.y - p.y;
+        const size = Math.max(0.5, Math.round((line.from + by - line.start) * 10) / 10);
+        this.sizing = { ...line, at: line.start + size, size };
+        this.layer.batchDraw();
+      };
+      const up = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", up);
+        const done = this.sizing;
+        this.sizing = null;
+        if (!this.table() || !line) return;
+        if (!done) {
+          choose(); // a click near a line
+          return;
+        }
+        this.layer.draw();
+        this.$emit("table-size", { id: this.entered, axis: done.axis, index: done.index, size: done.size });
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", up);
+      return true;
+    },
+    nextCell(step) {
+      // Tab: the next cell in reading order. A merged cell counts once.
+      const { columns, rows } = this.table();
+      const firsts = [];
+      rows.forEach((_, r) => columns.forEach((_, c) => {
+        const block = this.wholeCells([r, c, r, c]);
+        if (block[0] === r && block[1] === c) firsts.push([r, c]);
+      }));
+      const now = this.wholeCells([...this.anchor, ...this.anchor]).slice(0, 2).join();
+      const at = firsts.findIndex((f) => f.join() === now) + step;
+      this.chooseCells(firsts[Math.max(0, Math.min(at, firsts.length - 1))]);
+    },
+    tableKey(ev, key, ctrl) {
+      // Keys while cells are chosen. True: the key is used.
+      if (ev.target !== document.body && !this.$el.contains(ev.target)) return false;
+      const { columns, rows } = this.table();
+      const text = ev.key.length === 1 && (!(ctrl || ev.altKey) || ev.getModifierState("AltGraph"));
+      if (text) this.editCell(ev.key);
+      else if (ctrl && key === "a") this.chooseCells([0, 0], [rows.length - 1, columns.length - 1]);
+      else if (ctrl && key === "x") return true; // it would remove the whole table
+      else if (ctrl) return false;
+      else if (key === "escape") this.leaveTable();
+      else if (key === "tab") this.nextCell(ev.shiftKey ? -1 : 1);
+      else if (key === "enter" || key === "f2") this.editCell();
+      else if (key === "delete" || key === "backspace") {
+        this.$emit("cells-clear", { id: this.entered, block: this.chosenCells() });
+      } else if (key.startsWith("arrow")) {
+        const [dr, dc] = { arrowleft: [0, -1], arrowright: [0, 1], arrowup: [-1, 0], arrowdown: [1, 0] }[key];
+        const clamp = (at, sizes) => Math.max(0, Math.min(at, sizes.length - 1));
+        const step = ([r, c]) => [clamp(r + dr, rows), clamp(c + dc, columns)];
+        if (ev.shiftKey) this.chooseCells(this.anchor, step(this.far));
+        else {
+          const [r, c] = this.anchor;
+          const block = this.wholeCells([r, c, r, c]); // step over all of a merged cell
+          this.chooseCells(step([dr > 0 ? block[2] : dr < 0 ? block[0] : r,
+            dc > 0 ? block[3] : dc < 0 ? block[1] : c]));
+        }
+      } else return false;
+      return true;
+    },
+
+    // ---- the text of a cell
+    editCell(typed = null) {
+      // A text box over the first chosen cell. `typed`: a first key, which replaces the text.
+      this.closeCellEditor(false);
+      const first = this.chosenCells().slice(0, 2);
+      const block = this.wholeCells([...first, ...first]);
+      this.chooseCells(first);
+      const info = this.table();
+      const name = String.fromCharCode(65 + block[1]) + (block[0] + 1); // as cell_name in Python
+      const cell = info.cells.find((c) => c.name === name) || info.empty;
+      const box = document.createElement("div");
+      box.className = "ol-cell-editor";
+      Object.assign(box.style, { position: "absolute", boxSizing: "border-box", display: "flex",
+        flexDirection: "column", transformOrigin: "0 0", background: cell.fill || "white",
+        outline: `2px solid ${this.palette.handle}`,
+        justifyContent: { top: "flex-start", middle: "center", bottom: "flex-end" }[cell.vertical] });
+      const text = document.createElement("div");
+      text.contentEditable = "plaintext-only";
+      text.setAttribute("role", "textbox");
+      text.setAttribute("aria-multiline", "true");
+      text.setAttribute("aria-label", `Text of cell ${name}`);
+      text.spellcheck = false;
+      const dress = (el, css) => Object.assign(el.style, { fontFamily: css.family,
+        fontWeight: css.weight, fontStyle: css.italic ? "italic" : "normal", color: css.color });
+      dress(text, cell.css);
+      Object.assign(text.style, { outline: "none", whiteSpace: "pre-wrap", overflowWrap: "anywhere",
+        textAlign: cell.align, minWidth: "1px", lineHeight: "1.3" });
+      if (typed === null) {
+        cell.runs.forEach((run, index) => {
+          const span = document.createElement("span");
+          span.dataset.from = index;
+          dress(span, run.css);
+          span.style.fontSize = `${run.css.size / cell.css.size}em`;
+          span.textContent = run.field ?? run.text;
+          if (run.field !== undefined) {
+            span.dataset.field = "1";
+            span.contentEditable = "false";
+            Object.assign(span.style, { background: "color-mix(in srgb, currentColor 14%, transparent)",
+              borderRadius: "3px", padding: "0 2px" });
+          }
+          text.append(span);
+        });
+      }
+      text.append(document.createElement("br")); // a caret after a field needs it
+      box.append(text);
+      // The canvas must not see presses in the text box, and the right-click menu is the browser's.
+      for (const type of ["pointerdown", "mousedown", "touchstart", "pointerup", "mouseup", "touchend",
+        "click", "dblclick", "contextmenu"]) box.addEventListener(type, (e) => e.stopPropagation());
+      box.addEventListener("mousedown", (e) => {
+        if (e.target === box) { // beside the text: keep the caret
+          e.preventDefault();
+          text.focus();
+        }
+      });
+      const editor = this.cellEditor = { id: this.entered, name, block, box, text,
+        size: cell.css.size, padding: cell.padding, session: ++cellSessions, dirty: false, timer: null };
+      text.addEventListener("input", () => {
+        editor.dirty = true;
+        clearTimeout(editor.timer);
+        editor.timer = setTimeout(() => this.sendCellText(editor), TYPE_DELAY);
+      });
+      text.addEventListener("keydown", (e) => this.cellEditorKey(e));
+      text.addEventListener("blur", () => {
+        if (this.cellEditor !== editor) return;
+        if (document.activeElement === text) this.sendCellText(editor); // another window is active
+        else this.closeCellEditor(false);
+      });
+      this.stage.content.append(box);
+      this.placeCellEditor();
+      this.layer.draw(); // without the text of this cell
+      text.focus({ preventScroll: true });
+      const range = document.createRange();
+      range.setStartBefore(text.lastChild); // the caret at the end
+      range.collapse(true);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      if (typed !== null) document.execCommand("insertText", false, typed);
+    },
+    placeCellEditor() {
+      const editor = this.cellEditor;
+      if (!editor || !this.table()) return;
+      const node = this.nodes[editor.id];
+      const { x, y, w, h } = this.blockBox(this.wholeCells(editor.block));
+      const at = node.getAbsoluteTransform().point({ x, y });
+      const scale = node.getAbsoluteScale().x;
+      Object.assign(editor.box.style, { left: `${at.x}px`, top: `${at.y}px`, width: `${w * scale}px`,
+        minHeight: `${h * scale}px`, padding: `${editor.padding * scale}px`,
+        transform: `rotate(${node.getAbsoluteRotation()}deg)` });
+      editor.text.style.fontSize = `${editor.size * scale}px`;
+    },
+    cellEditorKey(ev) {
+      if (ev.isComposing) {
+        ev.stopPropagation();
+        return;
+      }
+      if (ev.ctrlKey || ev.metaKey || ev.key === "F4") this.sendCellText(this.cellEditor); // save, print
+      if (ev.key === "Escape" || (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey))) {
+        this.closeCellEditor(true);
+      } else if (ev.key === "Tab" && !ev.ctrlKey && !ev.altKey) {
+        this.closeCellEditor(true);
+        this.nextCell(ev.shiftKey ? -1 : 1);
+      } else if (ev.key === "Enter") {
+        document.execCommand("insertLineBreak");
+      } else {
+        return; // handleKey leaves it to the text box, except for save and print
+      }
+      ev.preventDefault();
+      ev.stopPropagation();
+    },
+    cellParts(text) {
+      // What the text box holds. `from`: the run that a part comes from, for its style.
+      const parts = [];
+      const add = (value, from) => {
+        const last = parts[parts.length - 1];
+        if (last && last.text !== undefined && last.from === from) last.text += value;
+        else parts.push({ text: value, from });
+      };
+      const walk = (node, from) => {
+        for (const child of node.childNodes) {
+          if (child.nodeType === Node.TEXT_NODE) add(child.data, from);
+          else if (child.nodeName === "BR") add("\n", from);
+          else if (child.nodeType === Node.ELEMENT_NODE) {
+            const own = child.dataset.from === undefined ? from : Number(child.dataset.from);
+            if (child.dataset.field) parts.push({ from: own });
+            else walk(child, own);
+          }
+        }
+      };
+      walk(text, null);
+      // The browser never shows a line break at the very end: it only holds the caret.
+      const last = parts[parts.length - 1];
+      if (last && last.text !== undefined) last.text = last.text.replace(/\n$/, "");
+      return parts.filter((p) => p.text !== "");
+    },
+    sendCellText(editor) {
+      clearTimeout(editor.timer);
+      if (!editor.dirty) return;
+      editor.dirty = false;
+      this.$emit("cell-text", { id: editor.id, row: editor.block[0], column: editor.block[1],
+        session: editor.session, parts: this.cellParts(editor.text) });
+    },
+    closeCellEditor(focus) {
+      const editor = this.cellEditor;
+      if (!editor) return;
+      this.sendCellText(editor);
+      this.cellEditor = null; // first: the removal makes a blur event
+      editor.box.remove();
+      this.layer.draw();
+      if (focus) this.$el.focus({ preventScroll: true });
     },
 
     // ---- shapes and lines
@@ -1113,7 +1536,7 @@ export default {
     editing(target) {
       // Keys typed into a field belong to the field.
       if (!target || !target.closest) return false;
-      return Boolean(target.closest("input, textarea, select, [contenteditable=''], [contenteditable=true]"));
+      return Boolean(target.closest("input, textarea, select, [contenteditable=''], [contenteditable=true], [contenteditable=plaintext-only]"));
     },
     handleKey(ev) {
       if (ev.defaultPrevented || ev.isComposing) return;
@@ -1124,6 +1547,10 @@ export default {
       // Let controls handle navigation and activation. Keep global shortcuts.
       if (!ctrl && ev.target?.closest?.("button, a, [tabindex]") && !this.$el.contains(ev.target)
           && (key.startsWith("arrow") || ["enter", "delete", "backspace"].includes(key))) return;
+      if (this.table() && !inField && this.tableKey(ev, key, ctrl)) {
+        ev.preventDefault();
+        return;
+      }
       const found = SHORTCUTS.find(([c, sh, k]) => c === ctrl && sh === ev.shiftKey && k === key);
       if (key === "f4" && (ev.altKey || ev.repeat)) return;
       if (found && (!inField || ANYWHERE.has(found[3]))) {
@@ -1159,6 +1586,9 @@ export default {
           this.scopeId = n.id();
           this.applyScope();
           this.select([]);
+        } else if (n && n.getAttr("kind") === "table" && !n.getAttr("locked")) {
+          ev.preventDefault();
+          this.enterTable(n.id());
         }
       } else if (!ctrl && key.startsWith("arrow") && this.selected.length) {
         ev.preventDefault();
@@ -1198,6 +1628,10 @@ export default {
     },
     selectedIds() {
       return this.selected;
+    },
+    tableState() {
+      return { entered: this.entered, cells: this.table() && this.chosenCells(),
+        editing: this.cellEditor && this.cellEditor.name };
     },
     stagePoint(id, lx, ly) {
       return this.nodes[id].getAbsoluteTransform().point({ x: lx, y: ly });

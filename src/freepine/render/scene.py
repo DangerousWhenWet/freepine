@@ -548,6 +548,7 @@ def canvas_data(scene: Scene, fonts: FontLibrary) -> tuple[dict, dict[str, str]]
             data.update(w=node.width, h=node.height)
             data["cells"] = [
                 {
+                    "name": c.id.rpartition("/")[2],
                     "x": c.x,
                     "y": c.y,
                     "w": c.width,
