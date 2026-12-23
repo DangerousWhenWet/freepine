@@ -3,16 +3,16 @@ it is."""
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from freepine.document.model import (
-    DATE_PATTERNS,
     DateFormat,
     NumberFormat,
     TextFormat,
     ValueFormat,
 )
+from freepine.expressions import format_date
 
 
 def number(text: str) -> Decimal | None:
@@ -28,11 +28,11 @@ def number(text: str) -> Decimal | None:
     return value if value.is_finite() else None
 
 
-def iso_date(text: str) -> date | None:
-    """The date of an ISO date, optionally with a time. None for other text."""
+def iso_date(text: str) -> datetime | None:
+    """The moment of an ISO date, optionally with a time. None for other text."""
     text = text.strip()
     try:
-        return datetime.fromisoformat(text).date()
+        return datetime.fromisoformat(text)
     except ValueError:
         return None
 
@@ -51,8 +51,8 @@ def clock_text(clock: str, value_format: ValueFormat | None, now: datetime) -> s
     """The text of a print date or print time field."""
     if clock == "time":
         return now.strftime(TIME_PATTERN)
-    pattern = value_format.pattern if isinstance(value_format, DateFormat) else "yyyy-mm-dd"
-    return now.strftime(DATE_PATTERNS[pattern])
+    chosen = value_format if isinstance(value_format, DateFormat) else DateFormat()
+    return format_date(now, chosen.codes)
 
 
 def apply(value_format: ValueFormat | None, text: str) -> str:
@@ -74,5 +74,5 @@ def apply(value_format: ValueFormat | None, text: str) -> str:
         found_date = iso_date(text)
         if found_date is None:
             return text
-        return found_date.strftime(DATE_PATTERNS[value_format.pattern])
+        return format_date(found_date, value_format.codes)
     raise TypeError(value_format)

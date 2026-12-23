@@ -48,6 +48,7 @@ class SourceState:
     untrusted: bool = False  # a SQL query that has not run: the user did not agree yet
     definition: Source | None = None  # the source as it was read
     pending: bool = False  # a server query that runs in the background
+    automatic_dates: tuple[str, ...] = ()  # Excel columns without a fixed date format
     needs_password: bool = False  # the keyring has no password for the connection
 
 
@@ -170,7 +171,12 @@ class DataSet:
             result = excel_source.read(file, source.sheet, source.has_header)
         except SourceUnavailable as error:
             return SourceState(file=file, problem=str(error))
-        return SourceState(table=result.table, file=file, warnings=result.warnings)
+        return SourceState(
+            table=result.table,
+            file=file,
+            warnings=result.warnings,
+            automatic_dates=result.automatic_dates,
+        )
 
     def _read_sql(self, source: SqlSource) -> SourceState:
         if not self.trust(source):
