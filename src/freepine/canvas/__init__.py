@@ -46,7 +46,17 @@ class LabelCanvas(ui.element, component="label_canvas.js", esm={"konva-esm": "ve
                 lambda e: on_guides(list(e.args["vertical"]), list(e.args["horizontal"])),
             )
         if on_zoom is not None:
-            self.on("zoom", lambda e: on_zoom(float(e.args["percent"]), bool(e.args["fit"])))
+            self._last_zoom = 0
+
+            def zoomed(e) -> None:
+                """Before the page is connected, NiceGUI retries each event on its own timer.
+                So the zoom of the first layout can arrive after the right one (#400)."""
+                number = int(e.args.get("number", self._last_zoom))
+                if number >= self._last_zoom:
+                    self._last_zoom = number
+                    on_zoom(float(e.args["percent"]), bool(e.args["fit"]))
+
+            self.on("zoom", zoomed)
 
     def show(self, scene: dict, outlines: dict[str, str]) -> None:
         self._props["outlines"] = outlines

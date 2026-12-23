@@ -52,6 +52,18 @@ async def test_zoom_label_and_snap_toggle():
         assert snap.props["aria-pressed"] == "false"
 
 
+async def test_a_late_zoom_event_is_ignored():
+    """#400: the first events of a page can arrive in another order."""
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        events = user.find(marker="label-canvas")
+        events.trigger("zoom", {"percent": 413.6, "fit": True, "number": 2})
+        events.trigger("zoom", {"percent": 2.6, "fit": True, "number": 1})
+        await user.should_see("414 %")
+        events.trigger("zoom", {"percent": 100, "fit": False, "number": 3})
+        await user.should_see("100 %")
+
+
 async def test_align_menu():
     async with user_simulation(root=app.root) as user:
         await user.open("/")
