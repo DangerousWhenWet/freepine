@@ -26,7 +26,7 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0013](0013-group-scaling-resizes-children.md) | Scaling a group resizes its children | Accepted |
 | [0014](0014-zint-encodes-barcodes.md) | zint encodes barcodes | Accepted |
 | [0015](0015-document-file-format.md) | Document file format | Accepted |
-| [0016](0016-format-version-1-until-first-release.md) | Format version 1 until the first release | Accepted |
+| [0016](0016-format-version-1-until-first-release.md) | Format version 1 until the first release | Superseded by [0051](0051-0x-releases-are-pre-releases.md) |
 | [0017](0017-media-model.md) | Media model for tape, rolls and sheets | Accepted |
 | [0018](0018-undo-history-and-recovery.md) | Undo history limits, typing steps and crash recovery | Accepted |
 | [0019](0019-shapes-and-stacking-controls.md) | Shape options and stacking controls | Accepted |
@@ -61,3 +61,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0048](0048-copies-with-per-label-prompts.md) | Copies with per-label prompts | Accepted |
 | [0049](0049-held-labels-and-values-per-record.md) | Per-label prompts: print together, and remember values per record | Accepted |
 | [0050](0050-python-forms-in-expressions.md) | Python functions, text methods, subscripts and powers in expressions | Accepted |
+| [0051](0051-0x-releases-are-pre-releases.md) | 0.x releases are pre-releases, and 1.0.0 freezes the file format | Accepted |

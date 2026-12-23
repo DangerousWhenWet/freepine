@@ -106,6 +106,9 @@ def test_self_signed_certificate_only_for_prereleases():
     signing.refuse_self_signed("CN=Open Source Developer", "CN=Certum Code Signing CA", "v1.0.0")
     with pytest.raises(SystemExit, match=r"v1\.0\.0 is a release"):
         signing.refuse_self_signed(test_cert, test_cert, "v1.0.0")
+    with pytest.raises(SystemExit, match="is a release"):
+        signing.refuse_self_signed(test_cert, test_cert, "v10.2.0")
+    signing.refuse_self_signed(test_cert, test_cert, "v0.1.0")  # ADR-0051
 
 
 def test_inno_setup_signs_only_when_asked():

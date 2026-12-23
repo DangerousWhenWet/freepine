@@ -48,7 +48,8 @@ and [ADR-0033](adr/0033-release-signing-keys.md).
 If the Actions variable `WINDOWS_SIGNING_SHA1` is set, the `windows` job signs
 `Freepine.exe`, the installer and its uninstaller with Authenticode
 ([`ci-setup.md`](ci-setup.md), part 5). Until the Certum card arrives (issue #161), only
-a self-signed test certificate exists, and a release tag refuses it.
+a self-signed test certificate exists. A plain release tag from `v1.0.0` on refuses it;
+a 0.x tag accepts it (ADR-0051).
 
 `publish.yml` copies each published release to GitHub. It stops when the files are not
 signed or do not match `SHA256SUMS`, when the notes are missing or name the Gitea server,

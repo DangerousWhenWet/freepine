@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from freepine.expressions import unique_names
 
 FORMAT = "freepine"
-FORMAT_VERSION = 1  # until the first release (ADR-0016)
+FORMAT_VERSION = 1  # until 1.0.0 (ADR-0051)
 
 Mm = Annotated[float, Field(allow_inf_nan=False)]
 PositiveMm = Annotated[float, Field(gt=0, allow_inf_nan=False)]

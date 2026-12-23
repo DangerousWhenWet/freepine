@@ -5,7 +5,7 @@ Design a single label or print a batch from a CSV file or database.
 You can also save labels as a PDF.
 
 **Pre-release.** Freepine is not ready for daily use. The file format can change
-before the first release. Keep a copy of any label you need.
+until version 1.0.0, so a later 0.x version may not open a label that you save now.
 
 ![Freepine editing a parts label. The inspector shows the PartNumber field beside the label and its QR code.](docs/artwork/editor.png)
 

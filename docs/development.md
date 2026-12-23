@@ -168,11 +168,11 @@ trust that certificate.
 
 The format is described in [`file-format.md`](file-format.md).
 
-Until the first release, the format stays at version 1 (ADR-0016). To change the stored
+Until 1.0.0, the format stays at version 1 (ADR-0051). To change the stored
 structure, change the model, regenerate the files in `tests/data/format/v1/` and update
 `docs/file-format.md`.
 
-After the first release:
+After 1.0.0:
 
 1. Increment `FORMAT_VERSION` in `src/freepine/document/model.py`.
 2. Add a migration from the old version to `MIGRATIONS` in `serialize.py`.

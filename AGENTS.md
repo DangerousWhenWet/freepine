@@ -11,7 +11,7 @@ Freepine: an open-source desktop label designer and printing tool. Read
   that supersedes the old one. Do not treat them as fixed.
 - `docs/handoff/` is the frozen record of the first design interview. It contains
   proposals, not commitments.
-- The `.fpine` format version stays 1 until the first release (ADR-0016).
+- The `.fpine` format version stays 1 until 1.0.0 (ADR-0051).
 - The program's name in the UI, dialogs and messages is "Freepine" (ADR-0046). Use `freepine`
   only for the command, the repository, the package and the file-format identifiers.
 

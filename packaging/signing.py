@@ -3,7 +3,7 @@
 The certificate is chosen by its SHA-1 thumbprint in WINDOWS_SIGNING_SHA1. It must be in
 the current user's store (Cert:\\CurrentUser\\My). Without that variable, nothing is
 signed. A self-signed certificate (the rehearsal in docs/ci-setup.md, part 5) is refused
-for a release tag vX.Y.Z: only pre-releases may carry it.
+for a plain release tag from v1.0.0 on: only pre-releases may carry it (ADR-0051).
 """
 
 import os
@@ -40,7 +40,7 @@ def iscc_sign_tool(signtool: str, thumb: str) -> str:
 
 
 def refuse_self_signed(subject: str, issuer: str, tag: str | None) -> None:
-    if subject == issuer and tag and re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+    if subject == issuer and tag and re.fullmatch(r"v[1-9]\d*\.\d+\.\d+", tag):
         raise SystemExit(f"{tag} is a release: it must not be signed with {subject!r}.")
 
 
