@@ -228,7 +228,7 @@ async def test_the_editor_reads_waiting_lookups_in_the_background(
     package = load(folder / "part-label.fpine")
     package.document = document
     container.save(package, folder / "part-label.fpine")
-    TrustStore().add(server_lookup())
+    TrustStore().add(server_lookup(), folder)
     app.set_document(folder / "part-label.fpine")
     try:
         async with user_simulation(root=app.root) as user:
@@ -250,7 +250,7 @@ async def test_the_sql_dialog_sets_a_field_parameter_and_keeps_the_lookup(folder
     package = load(folder / "part-label.fpine")
     package.document = document
     container.save(package, folder / "part-label.fpine")
-    TrustStore().add(document.sources[1])
+    TrustStore().add(document.sources[1], folder)
     app.set_document(folder / "part-label.fpine")
     try:
         async with user_simulation(root=app.root) as user:

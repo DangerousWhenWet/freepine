@@ -9,14 +9,18 @@ import os
 from pathlib import Path
 
 from freepine.appdata import data_dir
+from freepine.data import paths
 from freepine.document.model import SqlSource
 
 TRUST_FILE = "trusted-queries.json"
 
 
-def key(source: SqlSource) -> str:
+def key(source: SqlSource, document_dir: str | os.PathLike | None) -> str:
     """The identity of a query: connection details and query text. Parameter values and
-    the row limit are not part of it: parameters are never put into the query text."""
+    the row limit are not part of it: parameters are never put into the query text.
+
+    A SQLite file counts with the full paths where it can be: the same relative path beside
+    another label is another file (#423)."""
     fields = source.model_dump(
         include={
             "driver",
@@ -30,6 +34,9 @@ def key(source: SqlSource) -> str:
             "query",
         }
     )
+    if source.driver == "sqlite":
+        files = paths.candidates(source, document_dir)
+        fields["path"] = [os.path.normcase(f) for f in files]
     text = json.dumps(fields, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -44,13 +51,13 @@ class TrustStore:
         except (OSError, ValueError, AttributeError):
             pass  # nothing trusted yet, or unreadable: trust nothing
 
-    def __contains__(self, source: SqlSource) -> bool:
-        return key(source) in self.keys
+    def trusts(self, source: SqlSource, document_dir: str | os.PathLike | None) -> bool:
+        return key(source, document_dir) in self.keys
 
-    def add(self, source: SqlSource) -> None:
-        if key(source) in self.keys:
+    def add(self, source: SqlSource, document_dir: str | os.PathLike | None) -> None:
+        if self.trusts(source, document_dir):
             return
-        self.keys.add(key(source))
+        self.keys.add(key(source, document_dir))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.path.with_name(self.path.name + ".tmp")
         data = {"queries": sorted(self.keys)}

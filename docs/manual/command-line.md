@@ -74,8 +74,25 @@ Messages go to standard error. The names of the written files go to standard out
 Freepine does not write a label with wrong data. It stops when it cannot read a data source,
 or when a record cannot print, for example because a barcode cannot be encoded.
 
+## Labels that read a database
+
+A query from a label file can come from another person. A command runs it only if:
+
+- you chose **Always for this query** for it in Freepine, on this computer and with this user
+  account, or
+- you add `--trust-query`. Read the queries of the label first. This runs all of them, also
+  after somebody changes the file, and stores nothing.
+
+A command takes the password from the first of these that exists:
+
+1. The environment variable `FREEPINE_DB_PASSWORD_` with the name of the source. For a source
+   named "Stock 2", that is `FREEPINE_DB_PASSWORD_STOCK_2`.
+2. `FREEPINE_DB_PASSWORD`, if the label has only one database connection.
+3. The keyring of this computer, where Freepine saves it.
+
+Do not put a password in the command itself: other users of the computer can see it. Use a
+database user that can only read data.
+
 ## Limits
 
-- **SQL queries** run only if you chose to always run the query on this computer. Open the
-  label in Freepine once to do that, and to save the password.
 - **Labels that ask for a value before each label** cannot be used.

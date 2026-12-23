@@ -323,7 +323,7 @@ async def test_opening_asks_for_the_password_then_reads_in_the_background(
 ):
     path = tmp_path / "stock.fpine"
     container.save(DocumentPackage(label(server())), path)
-    TrustStore().add(server())  # trusted, but this computer has no password
+    TrustStore().add(server(), tmp_path)  # trusted, but this computer has no password
     app.set_document(path)
     try:
         async with user_simulation(root=app.root) as user:
