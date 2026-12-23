@@ -28,6 +28,9 @@ FORMAT_VERSION = 1  # follows the label format rules (ADR-0015, ADR-0016)
 LOCK_WAIT = 10.0  # seconds a writer retries a held lock
 LOCK_STALE = 60.0  # seconds after which a lock is removed
 SUFFIX = "-state"
+# Windows refuses to create or delete a file for a moment while another process still has
+# it open, for example a lock that was just released (#394).
+RETRY_REFUSED = os.name == "nt"
 DURABLE = True  # flush each write to the disk; tests turn it off: they need no durability
 
 
@@ -300,11 +303,21 @@ class StateFile:
         while True:
             try:
                 handle = os.open(self.lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+            except PermissionError:
+                if not RETRY_REFUSED or time.monotonic() >= deadline:
+                    raise
+                self.sleep(0.1)
+                continue
             except FileExistsError:
                 try:
                     age = time.time() - self.lock.stat().st_mtime
                 except FileNotFoundError:
                     continue  # released meanwhile
+                except PermissionError:
+                    if not RETRY_REFUSED or time.monotonic() >= deadline:
+                        raise
+                    self.sleep(0.1)
+                    continue
                 if age > LOCK_STALE:
                     holder = self._holder()
                     self.lock.unlink(missing_ok=True)
@@ -317,6 +330,17 @@ class StateFile:
             with os.fdopen(handle, "w", encoding="utf-8") as file:
                 json.dump({**_who(), "pid": os.getpid(), "time": self.clock().isoformat()}, file)
             return
+
+    def _release_lock(self) -> None:
+        deadline = time.monotonic() + LOCK_WAIT
+        while True:
+            try:
+                self.lock.unlink(missing_ok=True)
+                return
+            except PermissionError:
+                if not RETRY_REFUSED or time.monotonic() >= deadline:
+                    raise
+                self.sleep(0.1)
 
     def _holder(self) -> str:
         try:
@@ -370,7 +394,7 @@ class StateFile:
                 f"Cannot write {self.path.name}: {error.strerror or error}."
             ) from error
         finally:
-            self.lock.unlink(missing_ok=True)
+            self._release_lock()
 
     def _write(self, events: Sequence[Mapping[str, Any]]) -> None:
         text = "".join(
