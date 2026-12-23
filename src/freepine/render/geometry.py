@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from itertools import accumulate
 
-from freepine.document.model import Fill, Hatch, Stroke
+from freepine.document.model import Fill, Hatch, Stroke, TableElement
 
 KAPPA = 0.5522847498307936  # cubic Bézier control distance for a quarter circle
 HATCH_LIMIT = 100_000  # most lines or dots in one hatch fill
@@ -333,3 +334,129 @@ def line_ops(
         ]
         ops.append(Op(path=head, fill=stroke.color, opacity=stroke.opacity))
     return ops
+
+
+# ---------------------------------------------------------------- tables (ADR-0038)
+
+
+def _pieces(shown: list[bool]) -> list[tuple[int, int]]:
+    """The runs of True: (first, after the last)."""
+    found, start = [], None
+    for index, on in enumerate([*shown, False]):
+        if on and start is None:
+            start = index
+        elif not on and start is not None:
+            found.append((start, index))
+            start = None
+    return found
+
+
+def _segments_op(segments: list[float], stroke: Stroke) -> list[Op]:
+    if not segments or stroke.width <= 0:
+        return []
+    dash, cap = _dash(stroke, stroke.width)
+    return [
+        Op(
+            segments=segments,
+            stroke=stroke.color,
+            width=stroke.width,
+            opacity=stroke.opacity,
+            dash=dash,
+            cap=cap,
+        )
+    ]
+
+
+def table_lines(table: TableElement) -> list[Op]:
+    """The lines of a table: between rows, between columns, then the outer border. A line
+    between two cells is centred on the grid line, and is left out inside a merged cell or
+    when one of the two cells turns it off. The outer border lies inside the table."""
+    rows, columns = len(table.rows), len(table.columns)
+    xs = list(accumulate((c.width for c in table.columns), initial=0.0))
+    ys = list(accumulate((r.height for r in table.rows), initial=0.0))
+    owner = {
+        (r, c): cell
+        for cell in table.cells
+        for r in range(cell.row, cell.last_row + 1)
+        for c in range(cell.column, cell.last_column + 1)
+    }
+
+    def between(first: tuple[int, int], second: tuple[int, int], sides: tuple[str, str]) -> bool:
+        a, b = owner.get(first), owner.get(second)
+        if a is not None and a is b:
+            return False
+        return (a is None or getattr(a, sides[0])) and (b is None or getattr(b, sides[1]))
+
+    across = {  # the line above row r, at column c
+        (r, c): between((r - 1, c), (r, c), ("bottom", "top"))
+        for r in range(1, rows)
+        for c in range(columns)
+    }
+    down = {  # the line left of column c, at row r
+        (r, c): between((r, c - 1), (r, c), ("right", "left"))
+        for r in range(rows)
+        for c in range(1, columns)
+    }
+    # A line that ends at a crossing line reaches its far side, so corners have no notch.
+    half_row = table.row_lines.width / 2
+    half_column = table.column_lines.width / 2
+
+    def inside(start: float, end: float, size: float, stroke: Stroke) -> tuple[float, float]:
+        """The dots of a dotted line are round: they stay inside the table."""
+        dot = stroke.width / 2 if stroke.pattern == "dotted" else 0.0
+        return max(start, dot), min(end, size - dot)
+
+    ops: list[Op] = []
+    segments: list[float] = []
+    for r in range(1, rows):
+        for a, b in _pieces([across[r, c] for c in range(columns)]):
+            meets = [down.get((r - 1, c)) or down.get((r, c)) for c in (a, b)]
+            start = xs[a] - (half_column if meets[0] else 0)
+            end = xs[b] + (half_column if meets[1] else 0)
+            start, end = inside(start, end, xs[-1], table.row_lines)
+            segments += [start, ys[r], end, ys[r]]
+    ops += _segments_op(segments, table.row_lines)
+    segments = []
+    for c in range(1, columns):
+        for a, b in _pieces([down[r, c] for r in range(rows)]):
+            meets = [across.get((r, c - 1)) or across.get((r, c)) for r in (a, b)]
+            start = ys[a] - (half_row if meets[0] else 0)
+            end = ys[b] + (half_row if meets[1] else 0)
+            start, end = inside(start, end, ys[-1], table.column_lines)
+            segments += [xs[c], start, xs[c], end]
+    ops += _segments_op(segments, table.column_lines)
+
+    def side(name: str, places: list[tuple[int, int]]) -> list[bool]:
+        return [p not in owner or getattr(owner[p], name) for p in places]
+
+    top = side("top", [(0, c) for c in range(columns)])
+    bottom = side("bottom", [(rows - 1, c) for c in range(columns)])
+    left = side("left", [(r, 0) for r in range(rows)])
+    right = side("right", [(r, columns - 1) for r in range(rows)])
+    outer, width, height = table.outer, xs[-1], ys[-1]
+    if outer.width <= 0:
+        return ops
+    line = min(outer.width, width, height)
+    if all(top + bottom + left + right):
+        inner_w, inner_h = width - line, height - line
+        dash, cap = _dash(outer, line, 2 * (inner_w + inner_h) or None)
+        path = rectangle_path(line / 2, line / 2, inner_w, inner_h)
+        ops.append(
+            Op(
+                path=path,
+                stroke=outer.color,
+                width=line,
+                opacity=outer.opacity,
+                dash=dash,
+                cap=cap,
+            )
+        )
+        return ops
+    segments = []
+    for shown, y in ((top, line / 2), (bottom, height - line / 2)):
+        for a, b in _pieces(shown):
+            segments += [xs[a], y, xs[b], y]
+    for shown, x in ((left, line / 2), (right, width - line / 2)):
+        for a, b in _pieces(shown):
+            segments += [x, ys[a], x, ys[b]]
+    return ops + _segments_op(segments, outer.model_copy(update={"width": line}))

@@ -675,6 +675,151 @@ class LineElement(ElementBase):
     arrow_size: Annotated[float, Field(gt=0, le=100, allow_inf_nan=False)] = 2.0
 
 
+MAX_COLUMNS, MAX_ROWS = 26, 100
+
+
+def cell_name(row: int, column: int) -> str:
+    """The name of a cell for the user: B2 is the second column of the second row."""
+    return f"{chr(ord('A') + column)}{row + 1}"
+
+
+class TableColumn(Model):
+    width: PositiveMm
+
+
+class TableRow(Model):
+    height: PositiveMm
+
+
+class TableCell(Model):
+    """A cell with content, a span or a setting of its own (ADR-0038). None: the value of
+    the table applies. Rows and columns count from 0."""
+
+    row: Annotated[int, Field(ge=0, lt=MAX_ROWS)]
+    column: Annotated[int, Field(ge=0, lt=MAX_COLUMNS)]
+    row_span: Annotated[int, Field(ge=1, le=MAX_ROWS)] = 1
+    column_span: Annotated[int, Field(ge=1, le=MAX_COLUMNS)] = 1
+    runs: list[Run] = Field(default_factory=list)
+    style: StyleOverride | None = None
+    align: Literal["left", "center", "right"] | None = None
+    vertical_align: Literal["top", "middle", "bottom"] | None = None
+    padding: NonNegativeMm | None = None
+    fill: Color | None = None
+    # Whether the lines at its sides are drawn. A line needs both of its cells.
+    top: bool = True
+    right: bool = True
+    bottom: bool = True
+    left: bool = True
+
+    @property
+    def key(self) -> tuple[int, int]:
+        return self.row, self.column
+
+    @property
+    def last_row(self) -> int:
+        return self.row + self.row_span - 1
+
+    @property
+    def last_column(self) -> int:
+        return self.column + self.column_span - 1
+
+    @property
+    def merged(self) -> bool:
+        return self.row_span > 1 or self.column_span > 1
+
+    @property
+    def plain(self) -> bool:
+        """It has nothing that needs to be stored."""
+        return self == TableCell(row=self.row, column=self.column)
+
+
+class TableElement(ElementBase):
+    """Fixed columns and rows of text cells (ADR-0038). The size of the table is the sum of
+    its columns and rows."""
+
+    type: Literal["table"] = "table"
+    columns: Annotated[list[TableColumn], Field(min_length=1, max_length=MAX_COLUMNS)]
+    rows: Annotated[list[TableRow], Field(min_length=1, max_length=MAX_ROWS)]
+    style: TextStyle = Field(default_factory=TextStyle)
+    align: Literal["left", "center", "right"] = "left"
+    vertical_align: Literal["top", "middle", "bottom"] = "middle"
+    padding: NonNegativeMm = 0.5
+    shrink_min: Points | None = None  # shrink to fit, for each cell (ADR-0047)
+    outer: Stroke = Field(default_factory=lambda: Stroke(width=0.3))
+    row_lines: Stroke = Field(default_factory=lambda: Stroke(width=0.2))
+    column_lines: Stroke = Field(default_factory=lambda: Stroke(width=0.2))
+    cells: list[TableCell] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _cells_fit(self) -> TableElement:
+        taken: set[tuple[int, int]] = set()
+        for cell in self.cells:
+            if cell.last_row >= len(self.rows) or cell.last_column >= len(self.columns):
+                raise ValueError(f"the cell {cell_name(*cell.key)} is outside the table")
+            for row in range(cell.row, cell.last_row + 1):
+                for column in range(cell.column, cell.last_column + 1):
+                    if (row, column) in taken:
+                        raise ValueError(f"two cells use the place {cell_name(row, column)}")
+                    taken.add((row, column))
+        return self
+
+    @property
+    def width(self) -> float:
+        return sum(c.width for c in self.columns)
+
+    @property
+    def height(self) -> float:
+        return sum(r.height for r in self.rows)
+
+    def cell_at(self, row: int, column: int) -> TableCell | None:
+        """The stored cell that covers a place."""
+        return next(
+            (
+                c
+                for c in self.cells
+                if c.row <= row <= c.last_row and c.column <= column <= c.last_column
+            ),
+            None,
+        )
+
+    def cell_box(self, cell: TableCell) -> tuple[float, float, float, float]:
+        """x, y, width and height of a cell in the table."""
+        return (
+            sum(c.width for c in self.columns[: cell.column]),
+            sum(r.height for r in self.rows[: cell.row]),
+            sum(c.width for c in self.columns[cell.column : cell.last_column + 1]),
+            sum(r.height for r in self.rows[cell.row : cell.last_row + 1]),
+        )
+
+    def cell_text(self, cell: TableCell) -> TextElement:
+        """The text of a cell as a text box, inside the padding. It shares the runs."""
+        padding = cell.padding if cell.padding is not None else self.padding
+        x, y, width, height = self.cell_box(cell)
+        own = cell.style.model_dump(exclude_none=True) if cell.style is not None else {}
+        return TextElement.model_construct(
+            id=self.id,
+            x=x + padding,
+            y=y + padding,
+            width=max(0.01, width - 2 * padding),
+            height=max(0.01, height - 2 * padding),
+            style=self.style.model_copy(update=own),
+            align=cell.align or self.align,
+            vertical_align=cell.vertical_align or self.vertical_align,
+            wrap=True,
+            runs=cell.runs,
+            shrink_min=self.shrink_min,
+        )
+
+
+def text_boxes(element: ElementBase) -> list[TextElement]:
+    """The text boxes of an element: a text itself, or the cells of a table."""
+    if isinstance(element, TextElement):
+        return [element]
+    if isinstance(element, TableElement):
+        return [element.cell_text(c) for c in element.cells]
+    return []
+
+
 class GroupElement(ElementBase):
     """Children in stacking order, back to front."""
 
@@ -683,7 +828,13 @@ class GroupElement(ElementBase):
 
 
 Element = Annotated[
-    TextElement | BarcodeElement | ImageElement | ShapeElement | LineElement | GroupElement,
+    TextElement
+    | BarcodeElement
+    | ImageElement
+    | ShapeElement
+    | LineElement
+    | TableElement
+    | GroupElement,
     Field(discriminator="type"),
 ]
 GroupElement.model_rebuild()
@@ -885,9 +1036,9 @@ class LabelDocument(Model):
         variable_ids = {v.id for v in self.variables}
         for element in self.walk():
             refs: list[str] = []
-            if isinstance(element, TextElement):
-                refs = [r.variable for r in element.runs if isinstance(r, VariableRun)]
-            elif isinstance(element, BarcodeElement):
+            for box in text_boxes(element):
+                refs += [r.variable for r in box.runs if isinstance(r, VariableRun)]
+            if isinstance(element, BarcodeElement):
                 refs = [p.variable for p in element.data if isinstance(p, VariablePart)]
             elif isinstance(element, ImageElement) and not element.assets() <= set(hashes):
                 raise ValueError(f"element {element.id!r} refers to an unlisted asset")

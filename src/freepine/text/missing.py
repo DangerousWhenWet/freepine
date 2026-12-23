@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from freepine.document.model import LabelDocument, TextElement
+from freepine.document.model import LabelDocument, TextElement, text_boxes
 from freepine.text.fonts import FontLibrary
 
 
@@ -27,8 +27,8 @@ def missing_fonts(document: LabelDocument, fonts: FontLibrary) -> dict[str, str]
     """Each missing family of the label, with the family used instead."""
     found: dict[str, str] = {}
     for element in document.walk():
-        if isinstance(element, TextElement):
-            found.update(missing_in(element, fonts))
+        for box in text_boxes(element):
+            found.update(missing_in(box, fonts))
     return found
 
 

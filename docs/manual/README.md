@@ -16,6 +16,8 @@ a value for each record, and print a set of labels together.
 
 [Use an Excel file](excel.md) shows how to print labels from a workbook.
 
+[Tables](tables.md) shows how to put names and values in rows and columns.
+
 [Images that change with the data](images.md) shows how to print a different mark or photo on
 each label.
 

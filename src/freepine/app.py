@@ -24,8 +24,8 @@ from freepine.data import credentials, sql_source, trust
 from freepine.data.dataset import Value
 from freepine.data_panel import DataPanel
 from freepine.dialogs import Frame
-from freepine.document.model import Asset, GroupElement, Media, SqlSource
-from freepine.editing import arrange, elements
+from freepine.document.model import Asset, GroupElement, Media, SqlSource, TableElement
+from freepine.editing import arrange, elements, tables
 from freepine.editing.commands import (
     AddAsset,
     Command,
@@ -634,6 +634,10 @@ class LabelView:
                 self.toggle_inspector()
             self.properties.select_literal()
 
+    def add_table(self) -> None:
+        element = elements.new_table(self.session.document)
+        self._run(lambda: (InsertElement(element, self._parent(), label="Add table"), [element.id]))
+
     def add_barcode(self, symbology: str) -> None:
         element = elements.new_barcode(self.session.document, symbology)
         self._run(
@@ -987,6 +991,10 @@ class LabelView:
                 updates = {"x": round(float(change["x"]), 4), "y": round(float(change["y"]), 4)}
             if updates:
                 kinds |= {CANVAS_FIELDS[name] for name in updates}
+                if isinstance(element, TableElement) and updates.keys() & {"width", "height"}:
+                    width = updates.pop("width", element.width)
+                    height = updates.pop("height", element.height)
+                    updates |= tables.resized(element, max(width, 0.1), max(height, 0.1))
                 commands.append(SetProperties.build(document, element.id, **updates))
             scale_x, scale_y = change.get("scaleX", 1), change.get("scaleY", 1)
             if isinstance(element, GroupElement) and (
@@ -1165,10 +1173,13 @@ class LabelView:
             boxes = {node.id: node for node in self.last_scene.walk() if node.text_overflows}
             for element in self.session.document.walk():
                 node = boxes.get(element.id)
-                if node is None or node.text is None:
+                if node is None:
                     continue
                 name = (element.name or "").strip()
-                if not name:
+                if node.kind == "table":
+                    cells = [c.id.rpartition("/")[2] for c in node.children if c.overflows]
+                    name = f"{name or 'Table'} {', '.join(cells[:5])}"
+                elif not name:
                     text = " ".join(node.text.text.split())
                     name = text[:36].rstrip() + ("..." if len(text) > 36 else "")
                 overflow.append((name or "Text", element.id))
@@ -1322,6 +1333,7 @@ class LabelView:
             )
             ui.separator()
             tools["text"] = tool("Text", "text_fields", "Add text", "add-text", self.add_text)
+            tools["table"] = tool("Table", "table_chart", "Add table", "add-table", self.add_table)
             tools["barcode"] = tool("Code", "qr_code_2", "Add barcode", "add-code")
             with tools["barcode"], ui.menu().props("auto-close"):
                 self.menu_entry("QR Code", "qr_code_2", lambda: self.add_barcode("qr"), "add-qr")

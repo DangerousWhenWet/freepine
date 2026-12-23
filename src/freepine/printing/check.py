@@ -17,10 +17,13 @@ from freepine.document.model import (
     ElementBase,
     ImageElement,
     LabelDocument,
+    TableElement,
     TextElement,
     VariablePart,
     VariableRun,
+    cell_name,
     field_inputs,
+    text_boxes,
 )
 from freepine.editing.arrange import Box, box
 from freepine.printing.compose import printable_areas
@@ -36,6 +39,7 @@ KIND_NAMES = {
     "image": "Image",
     "group": "Group",
     "line": "Line",
+    "table": "Table",
 }
 
 
@@ -229,9 +233,9 @@ def used_variables(document: LabelDocument, hidden: Collection[str] = ()) -> lis
     for element in document.walk():
         if element.id in hidden:
             continue
-        if isinstance(element, TextElement):
-            direct.update(r.variable for r in element.runs if isinstance(r, VariableRun))
-        elif isinstance(element, BarcodeElement):
+        for text in text_boxes(element):
+            direct.update(r.variable for r in text.runs if isinstance(r, VariableRun))
+        if isinstance(element, BarcodeElement):
             direct.update(p.variable for p in element.data if isinstance(p, VariablePart))
         elif isinstance(element, ImageElement) and element.source is not None:
             direct.update(element.source.name.refs.values())
@@ -367,11 +371,13 @@ def _overlap(numbers: range, low: int, high: int, step: int) -> list[int]:
 @dataclass
 class TextFit:
     """A text element whose text does not fit its box in a record. Text is not clipped:
-    it prints past the box (#239)."""
+    it prints past the box (#239). The text of a table cell is cut off (ADR-0038)."""
 
-    element: TextElement
+    element: TextElement  # for a cell: its text box, with the ID of the table
     wide: bool  # a line is wider than the box
     tall: bool  # the lines are taller than the box
+    cell: str = ""  # the name of the cell in a table
+    table: TableElement | None = None
 
     @property
     def unbreakable(self) -> bool:
@@ -397,21 +403,24 @@ def text_fit(
     values = expressions.resolve(values)
     hidden = expressions.hidden(values)
     for element in document.walk():
-        if not isinstance(element, TextElement) or element.id in hidden:
+        if element.id in hidden:
             continue
-        spans = tuple(text_spans(element, values))
-        key = (element.model_dump_json(), spans)
-        fit = cache.get(key) if cache is not None else None
-        if fit is None:
-            result = text_layout(element, spans, fonts)
-            fit = (
-                any(line.width > element.width + 1e-6 for line in result.lines),
-                result.height > element.height + 1e-6,
-            )
-            if cache is not None:
-                cache[key] = fit
-        if any(fit):
-            found.append(TextFit(element, *fit))
+        table = element if isinstance(element, TableElement) else None
+        for index, text in enumerate(text_boxes(element)):
+            spans = tuple(text_spans(text, values))
+            key = (text.model_dump_json(), spans)
+            fit = cache.get(key) if cache is not None else None
+            if fit is None:
+                result = text_layout(text, spans, fonts)
+                fit = (
+                    any(line.width > text.width + 1e-6 for line in result.lines),
+                    result.height > text.height + 1e-6,
+                )
+                if cache is not None:
+                    cache[key] = fit
+            if any(fit):
+                name = cell_name(*table.cells[index].key) if table is not None else ""
+                found.append(TextFit(text, *fit, name, table))
     return found
 
 

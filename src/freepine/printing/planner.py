@@ -53,6 +53,8 @@ from freepine.render.images import ImageError
 from freepine.render.scene import Scene
 from freepine.text.fonts import FontLibrary
 
+PAST_EDGE = "it prints past the edge."
+CUT_OFF = "the rest is cut off."  # in a table cell
 MAX_COPIES = 999
 MAX_QUANTITY = 10_000  # a quantity field's value: 0 to this (ADR-0039)
 LARGE_JOB = 10_000  # more labels than this: ask before the job starts
@@ -517,18 +519,18 @@ class Job:
 
     def _text_problems(self) -> list[Problem]:
         """The text elements that do not fit their box, with the records (#239)."""
-        found: dict[tuple[str, str], tuple[Reason, list[int]]] = {}
+        found: dict[tuple[str, str, str], tuple[Reason, list[int]]] = {}
         for plan in self.record_plans():
             for reason in plan.reasons:
                 if reason.code in ("text-overflow", "word-too-wide") and reason.element:
-                    key = (reason.element, reason.code)
+                    key = (reason.element, reason.code, reason.message)
                     found.setdefault(key, (reason, []))[1].append(plan.record)
         driven = self.snapshot is not None and self.snapshot.driven
         problems = []
-        for (element_id, _code), (reason, records) in found.items():
+        for (element_id, _code, _message), (reason, records) in found.items():
             where = f" in {record_list(records)}" if driven else ""
-            text = reason.message.removesuffix(": it prints past the edge.")
-            problems.append(Problem(f"{text}{where}. It prints past the edge.", element_id))
+            text, _, end = reason.message.rpartition(": ")
+            problems.append(Problem(f"{text}{where}. {end[:1].upper()}{end[1:]}", element_id))
         return problems
 
     def _image_problems(self) -> list[Problem]:
@@ -619,15 +621,17 @@ class Job:
 
 
 def _text_reason(fit: TextFit) -> Reason:
-    name = element_name(fit.element)
+    name = element_name(fit.table or fit.element)
+    name = f"Cell {fit.cell} of {name}" if fit.table is not None else name
+    end = CUT_OFF if fit.table is not None else PAST_EDGE
     smallest = fit.element.shrink_min
     even = f" even at {smallest:g} pt" if smallest is not None else ""  # ADR-0047
     if fit.unbreakable:
-        message = f"A word in {name} is wider than its box{even}: it prints past the edge."
+        message = f"A word in {name} is wider than its box{even}: {end}"
         return Reason("word-too-wide", message, element=fit.element.id)
     return Reason(
         "text-overflow",
-        f"{name} does not fit its box{even}: it prints past the edge.",
+        f"{name} does not fit its box{even}: {end}",
         element=fit.element.id,
     )
 
