@@ -1,0 +1,254 @@
+"""A label opened without the UI, for the command line (#242 to #245).
+
+It uses the same data set, form checks, record selection and planner as the Print dialog,
+so that both give the same labels (ADR-0039). It does not import NiceGUI. Where the dialog
+asks a question or shows a stand-in value, this raises `CommandError`.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+from freepine.data import credentials, csv_source, excel_source
+from freepine.data.csv_source import SourceUnavailable
+from freepine.data.dataset import DataSet, DrivingRead, SourceState, document_dir
+from freepine.data.trust import TrustStore
+from freepine.document import container
+from freepine.document.container import DocumentPackage
+from freepine.document.model import CsvSource, LabelDocument, Source, SqlSource, XlsxSource
+from freepine.document.serialize import DocumentError
+from freepine.printing import planner
+from freepine.printing.check import missing_font_problems, used_counters
+from freepine.printing.form import FormState, form
+from freepine.printing.planner import Choices, Job
+from freepine.printing.selection import RangeError, Selection, Snapshot, selected
+from freepine.printing.state import LabelState
+from freepine.render.scene import Scene, build_scene
+from freepine.text import embedding
+from freepine.text.fonts import FontLibrary, default_library
+
+
+class CommandError(Exception):
+    """Why a command cannot do its work: a sentence for the user."""
+
+
+@dataclass
+class HeadlessLabel:
+    """A label file, its data and its form values. The label file is never changed."""
+
+    path: Path
+    package: DocumentPackage
+    state: LabelState
+    fonts: FontLibrary
+    data: DataSet
+    inputs: FormState = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.inputs = FormState.start(form(self.document))
+
+    @classmethod
+    def open(cls, path: str | os.PathLike) -> HeadlessLabel:
+        path = Path(os.path.abspath(path))
+        try:
+            package = container.load(path)
+        except (OSError, DocumentError) as error:
+            raise CommandError(f"{path.name} cannot be opened: {error}") from error
+        fonts = default_library()
+        embedding.register(package, fonts)
+        state = LabelState(package.document, path, package.id_saved)
+        trusted = TrustStore()
+        data = DataSet(
+            package.document,
+            document_dir(path),
+            trust=lambda source: source in trusted,
+            password=credentials.get,
+        )
+        return cls(path, package, state, fonts, data)
+
+    @property
+    def document(self) -> LabelDocument:
+        return self.package.document
+
+    # ---- what the caller chooses
+
+    def use_data(self, file: str | os.PathLike) -> None:
+        """Read the records from this CSV or Excel file, in place of the label's own
+        source. It must have the columns that the label uses."""
+        old = self.document.driving()
+        if old is None:
+            raise CommandError("The label has no data source, so it cannot use a data file.")
+        path = Path(os.path.abspath(file))
+        if not path.is_file():
+            raise CommandError(f"The data file {path} was not found.")
+        header = getattr(old, "has_header", True)
+        common = {"id": old.id, "name": old.name, "path": str(path), "has_header": header}
+        try:
+            if path.suffix.lower() in excel_source.SUFFIXES:
+                new: Source = XlsxSource(**common, sheet=self._sheet(old, path))
+            else:
+                found = csv_source.detect(path)
+                new = CsvSource(**common, encoding=found.encoding, delimiter=found.delimiter)
+        except (OSError, SourceUnavailable) as error:
+            raise CommandError(f"{path.name}: {error}") from error
+        self.document.sources[self.document.sources.index(old)] = new
+
+    @staticmethod
+    def _sheet(old: Source, path: Path) -> str:
+        """The sheet with the name in the label, or the only sheet of the file."""
+        names = [s.name for s in excel_source.sheets(path)]
+        if isinstance(old, XlsxSource) and old.sheet in names:
+            return old.sheet
+        if len(names) == 1:
+            return names[0]
+        raise CommandError(f"{path.name} has more than one sheet: {', '.join(names)}.")
+
+    def set_inputs(self, values: Mapping[str, str]) -> None:
+        """Values for the fields of the print form, by field name."""
+        fields = {f.name: f.id for f in self.inputs.form.fields}
+        names = [f.name for f in self.inputs.form.fields]
+        for name, text in values.items():
+            if names.count(name) > 1:
+                raise CommandError(f"The label asks for more than one value named {name!r}.")
+            if name not in fields:
+                known = f" It asks for: {', '.join(fields)}." if fields else ""
+                raise CommandError(f"The label does not ask for a value named {name!r}.{known}")
+            self.inputs.set(fields[name], text)
+
+    # ---- the job
+
+    def job(self, records: str | None = None) -> Job:
+        """The job for these records ("3-7,12"), or for all. The label's own filter
+        applies, as in the Print dialog. Reads the data."""
+        self._check_inputs()
+        data, driving = self._read()
+        missing = self._missing_columns(data)
+        if missing:
+            raise CommandError(f"The data has no column {', '.join(map(repr, missing))}.")
+        if self.document.driving() is not None and not data.records():
+            raise CommandError("The data source has no records.")
+        snapshot = Snapshot(
+            self.document,
+            data.records(),
+            data.values,
+            inputs=self.inputs.values(),
+            lookup=data.lookups,
+            driving=driving,
+        )
+        settings = self.document.print
+        selection = Selection(
+            "all" if records is None else "ranges",
+            ranges=records or "",
+            filter=tuple(settings.filter) if settings else (),
+        )
+        try:
+            chosen = selected(selection, snapshot)
+        except RangeError as error:
+            raise CommandError(str(error)) from error
+        return planner.plan_snapshot(
+            self.document, snapshot, Choices(records=chosen), self.fonts, state=self.state
+        )
+
+    def _check_inputs(self) -> None:
+        names = {f.id: f.name for f in self.inputs.form.fields}
+        asked = [f.name for f in self.inputs.form.label_fields]
+        if asked:  # ADR-0041
+            raise CommandError(
+                f"The label asks for {', '.join(asked)} before each label. "
+                "The command line cannot do that."
+            )
+        for field_id in self.inputs.blocking("job"):
+            check = self.inputs.check(field_id)
+            what = "needs a value." if check.state == "empty" else f"is not valid. {check.message}"
+            raise CommandError(f"The field {names[field_id]!r} {what} Use --set to give a value.")
+
+    def _read(self) -> tuple[DataSet, DrivingRead | None]:
+        """Read every source. A source that cannot be read is an error: a stand-in value
+        must not get into the output."""
+        data, read = self.data, None
+        data.refresh()
+        wanted = self.document.driving_inputs()
+        driving = self.document.driving()
+        for source in self.document.sources:
+            if wanted and source is driving:
+                continue  # read below, with the values of the form
+            self._check_source(source, data.sources[source.id])
+        if wanted:
+            assert driving is not None
+            read = data.read_driving(self.inputs.values())
+            if read.missing:
+                names = {v.id: v.name for v in self.document.variables}
+                missing = ", ".join(repr(names[i]) for i in read.missing)
+                raise CommandError(f"The query needs a value for {missing}. Use --set.")
+            if read.state is None:
+                self._check_source(driving, data.sources[driving.id])
+            data = data.with_driving(read)
+            self._check_source(driving, data.sources[driving.id])
+        self.data = data
+        return data, read
+
+    @staticmethod
+    def _check_source(source: Source, state: SourceState) -> None:
+        if state.untrusted:
+            raise CommandError(
+                f"{source.name}: the query is not approved on this computer. Open the label "
+                "in Freepine, and choose to always run the query."
+            )
+        if state.needs_password:
+            raise CommandError(
+                f"{source.name}: the password is not saved on this computer. Open the label "
+                "in Freepine, and enter it."
+            )
+        # A lookup that runs for each record was read with stand-in values here: the
+        # planner reports the records where it fails.
+        per_record = isinstance(source, SqlSource) and any(p.field for p in source.parameters)
+        if state.table is None and not (per_record and source.lookup is not None):
+            raise CommandError(f"{source.name}: {state.problem}")
+
+    def _missing_columns(self, data: DataSet) -> list[str]:
+        """Columns that the fields use and that their source does not have."""
+        missing = []
+        for variable in self.document.variables:
+            state = data.sources.get(variable.source or "")
+            if state and state.table and variable.column not in state.table.columns:
+                missing.append(variable.column or "")
+        return list(dict.fromkeys(missing))
+
+    def scenes(self, job: Job, dpi: float) -> list[tuple[int, Scene]]:
+        """Each label that prints, once, without its copies: (record, scene)."""
+        if used_counters(self.document):
+            problem = self.state.problem()
+            if problem is not None and problem[0] in ("foreign", "newer", "error"):
+                raise CommandError(problem[1])  # the next numbers are not known
+        moment = datetime.now()
+        assert job.snapshot is not None
+        found = []
+        for record, position, _copies in job.runs():
+            values = {**job.snapshot.values(record), **job.counter_values(position, moment)}
+            scene = build_scene(self.document, values, self.fonts, dpi, self.package.assets)
+            found.append((record, scene))
+        return found
+
+    def warnings(self, job: Job, scenes: Sequence[tuple[int, Scene]], dpi: float) -> list[str]:
+        """What the Print dialog would show before Print anyway, without the checks that
+        need a printer."""
+        assert job.snapshot is not None
+        found = [
+            f"{source.name}: {warning}"
+            for source in self.document.sources
+            if source.id in self.data.sources
+            for warning in self.data.sources[source.id].warnings
+        ]
+        if used_counters(self.document):
+            problem = self.state.problem()
+            if problem is not None:
+                found.append(problem[1])
+        for _record, scene in scenes[:1]:
+            found += [p.message for p in missing_font_problems(self.document, scene)]
+        # Also when nothing prints: they say why. Without a profile, no scene is checked.
+        scene = scenes[0][1] if scenes else Scene(0, 0, [])
+        found += [p.message for p in job.problems(job.snapshot.values, scene, None, dpi)]
+        return list(dict.fromkeys(found))
