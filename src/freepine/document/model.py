@@ -714,6 +714,9 @@ class PrintSettings(Model):
     # The form order. A listed field that is not prompted is skipped and keeps its place.
     form: list[Id] = Field(default_factory=list)
     print_when_complete: bool = False  # Enter in the last valid input prints
+    # Labels with per-label inputs: send each one when it is complete (None is the same),
+    # or hold them and send them as one job after a review (ADR-0049)
+    per_label_output: Literal["each", "together"] | None = None
 
     def empty(self) -> bool:
         return self == PrintSettings()

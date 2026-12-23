@@ -8,6 +8,8 @@ import base64
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
+from dataclasses import dataclass, replace
+from datetime import datetime
 from functools import partial
 from typing import Any
 
@@ -35,7 +37,15 @@ from freepine.printing.compose import (
     used_slots,
 )
 from freepine.printing.cups import PrintError
-from freepine.printing.form import FormState, LabelSteps, Remembered, StaleProof, form
+from freepine.printing.form import (
+    FormState,
+    HeldLabel,
+    LabelStep,
+    LabelSteps,
+    Remembered,
+    StaleProof,
+    form,
+)
 from freepine.printing.history import (
     Reprint,
     ReprintError,
@@ -147,6 +157,9 @@ def count_text(labels: int, pages: int, media: Media) -> str:
     elif imposed(media):
         text += f" in {pages} row{'s' if pages != 1 else ''}"
     return text
+
+
+REVIEW_ROWS = 10  # labels on one page of the review
 
 
 class PrintDialog:
@@ -398,11 +411,28 @@ class PrintDialog:
                 ui.button("Job inputs", icon="arrow_back", on_click=self._back_to_job).props(
                     "dense flat"
                 ).mark("job-inputs")
+            if self._holding():
+                with ui.row().classes("w-full items-center gap-1"):
+                    if self.steps.current():
+                        ui.button(
+                            "Previous label",
+                            icon="arrow_back",
+                            on_click=lambda: self._go(self.steps.index - 1),
+                        ).props("dense flat no-caps").mark("previous-label").set_enabled(
+                            self.steps.index > 0
+                        )
+                    ui.space()
+                    ui.button("Start over", on_click=self._start_over).props(
+                        "dense flat no-caps"
+                    ).mark("start-over")
             self.step_text = ui.label().classes("font-medium").mark("step-title")
             self.form_view = FormView(self.state, "live")
-            self.form_view.section(
-                self.level, "Once per job" if self.level == "job" else "Each label"
-            )
+            if self._reviewing():
+                self.review_box = ui.column().classes("w-full gap-0").mark("held-labels")
+            else:
+                self.form_view.section(
+                    self.level, "Once per job" if self.level == "job" else "Each label"
+                )
             self.feedback = LookupFeedback(self.document(), self.form_view)
             self.editing_key = None
             self.cue = ui.label().classes("ol-note").props("role=status").mark("form-cue")
@@ -467,6 +497,8 @@ class PrintDialog:
                 self.waiting_enter = key
             elif self.level == "job" and self.state.form.label_fields:
                 self._begin()
+            elif self.level == "label" and self._together():
+                self._next()  # holds the label: nothing prints (ADR-0049)
             elif (
                 self.document().print
                 and self.document().print.print_when_complete
@@ -538,8 +570,80 @@ class PrintDialog:
         self.refresh()
         self._focus()
 
-    def _stop(self):
-        if self.busy:
+    # ---- labels that print together (ADR-0049)
+
+    def _together(self) -> bool:
+        settings = self.document().print
+        return settings is not None and settings.per_label_output == "together"
+
+    def _holding(self) -> bool:
+        """Labels are held: the records, the copies and the job inputs cannot change."""
+        return bool(self.started and self.steps and self.steps.together)
+
+    def _reviewing(self) -> bool:
+        return bool(self.steps and self.steps.reviewing)
+
+    def _next(self) -> None:
+        """Hold the current label and open the next one, or the review."""
+        if self.busy or self.pending_lookup or self.blocked or not self.steps or not self.proof:
+            return
+        try:
+            self.steps.hold(self.proof, self.step_values)
+        except StaleProof:
+            self.refresh()
+            return
+        self.started = True
+        self._show_step()
+
+    def _go(self, index: int) -> None:
+        if not self.busy and self.steps:
+            self.steps.go(index)
+            self._show_step()
+
+    def _show_step(self) -> None:
+        self.waiting_enter = None
+        self.editing_key = None
+        self.position = 0
+        self._inputs()
+        self.refresh()
+        if not self._reviewing():
+            self._focus()
+        elif not self.problems and not self.blocked:
+            self._focus_button()
+
+    async def _discard(self, question: str, action: str) -> bool:
+        """Ask before held labels are lost."""
+        if not self._holding():
+            return True
+        with ui.dialog() as confirm, ui.card():
+            ui.label(question)
+            ui.label("Nothing was printed. The values that you entered are lost.")
+            with ui.row():
+                ui.button("Keep them", on_click=lambda: confirm.submit(False)).props(
+                    "autofocus"
+                ).mark("keep-held")
+                ui.button(action, on_click=lambda: confirm.submit(True)).props("flat").mark(
+                    "discard-held"
+                )
+        approved = await confirm
+        confirm.delete()
+        return bool(approved) and not self.busy and self.dialog.value
+
+    async def _start_over(self) -> None:
+        if self.busy or not await self._discard("Start over?", "Start over"):
+            return
+        entered = dict(self.state.typed)
+        self.steps, self.started, self.position = None, False, 0
+        self._new_form()
+        for item in self.state.form.job_fields:  # the job inputs stay, to be changed
+            if item.id in entered:
+                self.state.set(item.id, entered[item.id])
+        self._inputs()
+        self.refresh()
+        self._focus()
+
+    async def _stop(self):
+        if self.busy or not await self._discard("Discard the held labels?", "Discard"):
             return
         self.waiting_enter = None
         if self.steps:
@@ -788,7 +892,10 @@ class PrintDialog:
             records = []
         choices = self.choices(records)
         if self.started:
-            self._present(self.steps.job)
+            job = self.steps.job
+            if self.steps.together:  # nothing is reserved yet, and the start slot can change
+                job.choices = replace(job.choices, start=choices.start, first=choices.first)
+            self._present(job)
             return
         self.steps = None
         self.job = None
@@ -806,6 +913,8 @@ class PrintDialog:
         inputs, lookups and the record: find them again and show them where nobody typed
         (#346, ADR-0049)."""
         if not any(f.prompt.default or f.prompt.remember_by for f in self.state.form.fields):
+            return False
+        if self._reviewing():
             return False
         step = self.steps.current() if self.started and self.steps else None
         if step is not None:
@@ -860,6 +969,30 @@ class PrintDialog:
         job.record_plans()
         return job
 
+    def _check_printer(self, job) -> int:
+        """Start the lists of problems with those of the printer. Returns its dpi."""
+        media = job.document.media
+        self.problems, self.blocked, self.profile = [], None, None
+        self.skipped = job.skipped
+        if self.backend.unavailable:
+            self.blocked = self.backend.unavailable
+        elif self.queue is None:
+            self.blocked = "No printers are installed."
+        else:
+            self.profile = self._profile()
+            state = self.states.get(self.queue)
+            if state is not None and not state.accepting:
+                message = f" ({state.message})" if state.message else ""
+                self.problems.append(Problem(f"{self.queue} is stopped{message}."))
+            if (problem := self.backend.media_problem(self.queue, media)) is not None:
+                self.problems.append(Problem(problem))
+        dpi = self.backend.resolution(self.queue) if self.profile is not None else 300
+        self.start.set_visibility(media.kind == "sheet")
+        if media.kind == "sheet":
+            self.start.max = len(slot_origins(media))
+            self.start.update()
+        return dpi
+
     def _present(self, job):
         document = self.document()
         self.job = job
@@ -881,27 +1014,38 @@ class PrintDialog:
         self.quantity.text = f"Quantity · {quantity.name}" if quantity else ""
         self.quantity.set_visibility(bool(quantity))
         if self.level == "label" and self.state.form.label_fields and not self.steps:
-            self.steps = LabelSteps(job, self.state)
+            self.steps = LabelSteps(job, self.state, self._together())
         step = self.steps.current() if self.steps else None
+        together = bool(self.steps and self.steps.together)
         if step and not self.started:
             self._show_defaults(job.snapshot, step.record, "label")
         self.step_text.text = _step_title(step) if step else ""
-        self.stop.set_visibility(bool(step))
-        self.cancel.set_visibility(not step)
-        self.job_controls.props(
-            "inert" if self.started else "", remove="" if self.started else "inert"
-        )
+        holding = self._holding()
+        self.stop.set_visibility(bool(step) and not together)
+        self.cancel.set_visibility(not step or together)
+        self.cancel.text = "Close" if self.operator and not holding else "Cancel"
+        locked = self.started and not together
+        self.job_controls.props("inert" if locked else "", remove="" if locked else "inert")
+        # The printer and the start slot can change until the labels are sent.
+        for control in (self.records, self.copies, self.numbers, *self.first_inputs.values()):
+            control.set_enabled(not holding)
+        self.dialog.props("persistent" if holding else "", remove="" if holding else "persistent")
         self.page.set_enabled(not self.started)
         self.proof_box.set_visibility(bool(job.choices.records))
         self.review.controls.props(
             "inert" if self.started else "", remove="" if self.started else "inert"
         )
+        if self._reviewing():
+            self._present_review(job)
+            return
         missing = self.state.blocking(self.level)
         fields = self.state.fields(self.level)
         self.cue.text = (
             (
                 "Next input · " + self.state.form.field(missing[0]).caption
                 if missing
+                else "Ready"
+                if together
                 else "Ready to print"
             )
             if fields
@@ -930,26 +1074,7 @@ class PrintDialog:
         self.records.set_visibility(count > 1)
         self.records.options = {False: "This record", True: f"All {count} records"}
         self.records.update()
-        self.problems, self.blocked, self.profile = [], None, None
-
-        self.skipped = job.skipped
-        if self.backend.unavailable:
-            self.blocked = self.backend.unavailable
-        elif self.queue is None:
-            self.blocked = "No printers are installed."
-        else:
-            self.profile = self._profile()
-            state = self.states.get(self.queue)
-            if state is not None and not state.accepting:
-                message = f" ({state.message})" if state.message else ""
-                self.problems.append(Problem(f"{self.queue} is stopped{message}."))
-            if (problem := self.backend.media_problem(self.queue, media)) is not None:
-                self.problems.append(Problem(problem))
-        dpi = self.backend.resolution(self.queue) if self.profile is not None else 300
-        self.start.set_visibility(media.kind == "sheet")
-        if media.kind == "sheet":
-            self.start.max = len(slot_origins(media))
-            self.start.update()
+        dpi = self._check_printer(job)
         if self.query and not count:
             self.feedback.clear()
             self.blocked = job.blocked() if self.driving else "Reading records…"
@@ -970,16 +1095,14 @@ class PrintDialog:
         except ComposeError as error:
             self.blocked = self.blocked or str(error)
         if step:
+            self.step_values = job.snapshot.lookup(
+                {**job.snapshot.values(step.record), **self.state.values()}
+            )
             self.proof = self.steps.prepare(
                 lambda current, values: self.scene_for(
                     current.record,
                     dpi,
-                    {
-                        **job.snapshot.lookup(
-                            {**job.snapshot.values(current.record), **self.state.values()}
-                        ),
-                        **job.counter_values(current.position),
-                    },
+                    {**self.step_values, **job.counter_values(current.position)},
                 )
             )
             scene = self.proof.scene
@@ -1008,7 +1131,9 @@ class PrintDialog:
             if actual.failures:
                 self.blocked = "This label has a barcode that cannot be encoded."
             labels = step.copies
-            if used[0]:
+            if used[0] and together and media.kind == "sheet":
+                used = _step_slots(used, self.steps.steps, step)
+            elif used[0]:
                 used = used_slots(media, labels, job.slots())
         else:
             scene = self._scene(record, dpi, job.counter_values(position))
@@ -1034,21 +1159,7 @@ class PrintDialog:
             shown = [scene] * len(used[0]) if step else [scene] if self.position else None
             self._preview_page(job, used[0], dpi, shown)
         else:
-            dots = None
-            if self.profile is not None and self.profile.black_only:
-                across = getattr(self.backend, "tape_page_across", True)
-                page = pages([scene], media, self.profile, tape_page_across=across)[0]
-                dots = (page, dpi, True)
-            png = preview_png(
-                scene.width,
-                scene.height,
-                [(scene, IDENTITY)],
-                self.fonts,
-                dpi,
-                self.profile,
-                dots=dots,
-            )
-            self._show_image(png, round(scene.width * dpi / 25.4), pixelated=True)
+            self._preview_label(scene, dpi)
         pages_count = len(used) if imposed(media) else labels
         self.summary.text = count_text(labels, pages_count, media)
         if step:
@@ -1059,11 +1170,7 @@ class PrintDialog:
             self.summary.text += f" · {len(record_ids)} selected"
         if self.large and not self.started:
             self.summary.text += " · Confirmation required"
-        shaded = self.profile is not None and self.profile.known
-        dots_note = (
-            "Black dots only. " if self.profile is not None and self.profile.black_only else ""
-        )
-        self.caption.text = f"{dpi} dpi. {dots_note}" + ("Grey: does not print." if shaded else "")
+        self._caption(dpi)
         if self.feedback.dependencies:
             shown = actual if step else job
             self.feedback.display(shown.snapshot.values(record), record)
@@ -1072,6 +1179,191 @@ class PrintDialog:
         if self.pending_lookup:
             self.cue.text = "Waiting for lookup results…"
         self._show_problems()
+
+    def _caption(self, dpi: int) -> None:
+        shaded = self.profile is not None and self.profile.known
+        dots_note = (
+            "Black dots only. " if self.profile is not None and self.profile.black_only else ""
+        )
+        self.caption.text = f"{dpi} dpi. {dots_note}" + ("Grey: does not print." if shaded else "")
+
+    def _preview_label(self, scene: Scene, dpi: int) -> None:
+        """One label on tape or a single roll."""
+        media = self.document().media
+        dots = None
+        if self.profile is not None and self.profile.black_only:
+            across = getattr(self.backend, "tape_page_across", True)
+            page = pages([scene], media, self.profile, tape_page_across=across)[0]
+            dots = (page, dpi, True)
+        png = preview_png(
+            scene.width,
+            scene.height,
+            [(scene, IDENTITY)],
+            self.fonts,
+            dpi,
+            self.profile,
+            dots=dots,
+        )
+        self._show_image(png, round(scene.width * dpi / 25.4), pixelated=True)
+
+    def _present_review(self, job) -> None:
+        """All held labels, before they are sent as one job (ADR-0049)."""
+        media = job.document.media
+        self.media.text = describe(media)
+        self.step_text.text = f"Review · {_label_count(self.total_labels)}"
+        self.cue.text = "Select a label to change it."
+        dpi = self._check_printer(job)
+        used: list[list[int]] = [[]]
+        try:
+            used = job.used_slots()
+        except ComposeError as error:
+            self.blocked = self.blocked or str(error)
+        args = (job, self.steps.labels(), used, self.profile, dpi, self.label_state())
+        args += (dict(self.assets()),)
+        if len(self.steps.steps) <= 40:
+            self._show_review(job, self._check_held(*args), used, dpi)
+            return
+        self.summary.text = "Checking labels…"
+        self.send.disable()
+        self.test.disable()
+        self.pending_lookup = True  # Print waits
+        background_tasks.create(self._review_later(args, self.generation))
+
+    async def _review_later(self, args, generation) -> None:
+        await asyncio.sleep(0.15)
+        if generation != self.generation:
+            return
+        checked = await run.io_bound(self._check_held, *args)
+        if checked is not None and generation == self.generation and self.dialog.value:
+            with self.dialog.client:
+                self.pending_lookup = False
+                self._show_review(args[0], checked, args[2], args[4])
+                if not self.problems and not self.blocked:
+                    self._focus_button()
+
+    def _check_held(self, job, labels, used, profile, dpi, state, assets) -> list[_Checked]:
+        """Draw and check each held label with its own values, numbers and slots."""
+        slots = [n for page in used for n in page]
+        found, done = [], 0
+        for step, held in labels:
+            values = {**held.values, **job.counter_values(step.position)}
+            scene = build_scene(job.document, values, self.fonts, dpi, assets)
+            one = planner.plan_snapshot(
+                job.document,
+                _fixed(job, held.values),
+                Choices([step.record], first=job.numbers_at(step.position)),
+                self.fonts,
+                self.fits,
+                state,
+            )
+            mine = slots[done : done + step.copies]
+            done += step.copies
+            checked = sorted(set(mine)) if imposed(job.document.media) else None
+            problems = one.problems(one.snapshot.values, scene, profile, dpi, checked)
+            found.append(_Checked(step, held, scene, problems, bool(one.failures)))
+        return found
+
+    def _show_review(self, job, checked, used, dpi) -> None:
+        media = job.document.media
+        failed = [c.step.index + 1 for c in checked if c.failed]
+        if failed:
+            self.blocked = self.blocked or (
+                f"Label {failed[0]} has a barcode that cannot be encoded."
+            )
+        where: dict[str, tuple[Problem, list[int]]] = {}
+        for c in checked:
+            for problem in c.problems:
+                where.setdefault(problem.message, (problem, []))[1].append(c.step.index + 1)
+        for message, (problem, numbers) in where.items():
+            if len(set(numbers)) < len(checked):
+                message = f"{_label_numbers(sorted(set(numbers)))}: {message}"
+            self.problems.append(Problem(message, problem.element_id))
+        if job.skipped:
+            self.problems.append(Problem("Skipped " + record_list(job.skipped) + "."))
+        if self.state_problem is not None:
+            kind, message = self.state_problem
+            if kind == "missing":
+                self.problems.insert(0, Problem(message))
+            else:
+                self.blocked = self.blocked or message
+        # A problem of the printer is not a problem of each label: the list shows it once.
+        general = {
+            message
+            for message, (problem, numbers) in where.items()
+            if problem.element_id is None and len(set(numbers)) == len(checked) > 1
+        }
+        self._review_rows(checked, general)
+
+        scenes = [c.scene for c in checked for _ in range(c.step.copies)]
+        views = len(used) if imposed(media) else len(checked)
+        self.position = max(0, min(self.position, views - 1))
+        what = "Sheet" if media.kind == "sheet" else "Row" if imposed(media) else "Label"
+        self.nav.set_visibility(views > 1)
+        self.back.set_enabled(self.position > 0)
+        self.forward.set_enabled(self.position + 1 < views)
+        self.which.text = f"{what} {self.position + 1} of {views}"
+        if not imposed(media):
+            self._preview_label(checked[self.position].scene, dpi)
+        elif used[0]:
+            before = sum(len(page) for page in used[: self.position])
+            page = used[self.position]
+            self._preview_page(job, page, dpi, scenes[before : before + len(page)])
+        self._caption(dpi)
+        self.summary.text = count_text(len(scenes), len(used), media)
+        if self.large:
+            self.summary.text += " · Confirmation required"
+        self._show_problems()
+
+    def _review_rows(self, checked, general) -> None:
+        def row(c):
+            fields = [
+                f"{f.caption}: {c.held.state.value(f.id) or '(empty)'}"
+                + (" (remembered)" if c.held.state.remembered_note(f.id) else "")
+                for f in self.state.form.label_fields
+            ]
+            warned = any(p.message not in general for p in c.problems)
+            result = "Problem" if c.failed else "Warning" if warned else "OK"
+            index = c.step.index
+            button = (
+                ui.button(on_click=lambda: self._go(index))
+                .props("flat dense no-caps align=left")
+                .classes("ol-form-row")
+                .mark(f"held-{index + 1}")
+            )
+            button.props["aria-label"] = f"Change label {index + 1}"
+            with button, ui.column().classes("w-full gap-0 text-left"):
+                ui.label(f"{index + 1} · {_step_place(c.step)} · {result}").classes(
+                    "font-medium"
+                ).mark(f"held-{index + 1}-title")
+                ui.label(" · ".join(fields)).classes("ol-note break-all").mark(
+                    f"held-{index + 1}-values"
+                )
+
+        def show(page):
+            rows.clear()
+            with rows:
+                for c in checked[(page - 1) * REVIEW_ROWS : page * REVIEW_ROWS]:
+                    row(c)
+
+        self.review_box.clear()
+        with self.review_box:
+            if len(checked) > REVIEW_ROWS:
+                count = (len(checked) + REVIEW_ROWS - 1) // REVIEW_ROWS
+                ui.pagination(1, count, on_change=lambda e: show(e.value)).props(
+                    "dense max-pages=5"
+                )
+            rows = ui.column().classes("w-full gap-0")
+            show(1)
+
+    def _held_scenes(self, job, labels, dpi, assets) -> list[Scene]:
+        """The scenes of the held labels, with the reserved numbers and one print time."""
+        job.moment = job.moment or datetime.now()
+        scenes = []
+        for step, held in labels:
+            values = {**held.values, **job.counter_values(step.position, job.moment)}
+            scene = build_scene(job.document, values, self.fonts, dpi, assets)
+            scenes += [scene] * step.copies
+        return scenes
 
     def _preview_page(self, job: Job, first: list[int], dpi: int, shown=None) -> None:
         """The first page of an imposed job: its labels, the empty slots and the margins.
@@ -1140,7 +1432,12 @@ class PrintDialog:
             not self.started and self.queue is not None and not self.backend.unavailable
         )
         self.send.text = "Print anyway" if self.problems else "Print"
-        if self.steps and not self.problems:
+        self.send.set_icon("print")
+        if self.steps and self.steps.together:
+            if self.steps.current():  # warnings are approved in the review
+                self.send.text = "Review" if self.steps.last else "Next label"
+                self.send.set_icon("arrow_forward")
+        elif self.steps and not self.problems:
             self.send.text = "Print label"
         if self.level == "job" and self.state.form.label_fields:
             self.send.text = "Next · Label 1"
@@ -1201,9 +1498,13 @@ class PrintDialog:
         if self.level == "job" and self.state.form.label_fields:
             self._begin()
             return
+        reviewing = self._reviewing()
+        if self.steps and self.steps.together and not reviewing:
+            self._next()
+            return
         if self.blocked or self.queue is None or self.profile is None or not self.job:
             return
-        if self.large and not self.started:
+        if self.large and (reviewing or not self.started):
             generation = self.generation
             with ui.dialog() as confirm, ui.card():
                 ui.label(f"Send {self.total_labels:,} labels to {self.queue}?")
@@ -1219,7 +1520,8 @@ class PrintDialog:
         skipped = f" Skipped {record_list(job.skipped)}." if job.skipped else ""
         state = self.label_state()  # the dialog can change while the printer works (#189)
         counters = used_counters(job.document)
-        if self.steps:
+        held = self.steps.labels() if reviewing else None
+        if self.steps and not reviewing:
             proof = self.proof
             if (
                 not proof
@@ -1268,7 +1570,7 @@ class PrintDialog:
             job_id, made = reserved
             job = job.with_first({r.variable: r.first for r in made})
             scenes = None
-        await self._send(scenes, job, self.title(), skipped, state, job_id)
+        await self._send(scenes, job, self.title(), skipped, state, job_id, held=held)
 
     def _history(self):
         state = self.label_state()
@@ -1489,10 +1791,10 @@ class PrintDialog:
         self.counters_changed(state)
         self.refresh()
 
-    def _accepted(self, saved_state):
+    def _accepted(self, saved_state, held=()):
         try:
             if self.key:
-                self.memory.save(self.key, self.state.form, saved_state)
+                self.memory.save(self.key, self.state.form, *(held or [saved_state]))
         except OSError as error:
             ui.notify(f"Could not remember inputs: {error}", type="warning")
         if self.steps and self.steps.current():
@@ -1538,7 +1840,8 @@ class PrintDialog:
         try:
             yield
         finally:
-            self.dialog.props(remove="persistent")
+            if not self._holding():
+                self.dialog.props(remove="persistent")
             self.frame.card.props(remove="inert")
             self.busy = False
 
@@ -1552,15 +1855,17 @@ class PrintDialog:
         job_id: str | None = None,
         test: bool = False,
         again: Reprint | None = None,
+        held: list[tuple[LabelStep, HeldLabel]] | None = None,
     ) -> None:
         """Submit the job, then write the print system's answer to the state file. The
         reserved numbers stay used also when the job fails (ADR-0036). A test print
-        uses no numbers. `again` is a reprint: its labels are stored as they were."""
+        uses no numbers. `again` is a reprint: its labels are stored as they were. `held`
+        are labels with their own inputs that print together (ADR-0049)."""
         assert self.queue is not None and self.profile is not None
         queue, profile, media = self.queue, self.profile, job.document.media
         document = self.document()  # another label can be open when the job ends (#189)
         saved_state = deepcopy(self.state)
-        stepping = bool(self.steps) and not test and again is None
+        stepping = bool(self.steps) and held is None and not test and again is None
         step = self.proof.step if stepping and self.proof else None
         self.send.set_enabled(False)
         self.test.set_enabled(False)
@@ -1570,6 +1875,9 @@ class PrintDialog:
                     dpi = self.backend.resolution(queue)
                     if again is not None:
                         scenes = await run.io_bound(again.scenes, self.scene_for, dpi)
+                    elif held is not None:
+                        assets = dict(self.assets())
+                        scenes = await run.io_bound(self._held_scenes, job, held, dpi, assets)
                     else:
                         assets = dict(self.assets())
                         fonts = self.fonts
@@ -1597,6 +1905,8 @@ class PrintDialog:
         if failed is not None:  # after the dialog works again: the write can be slow
             if not test:
                 await self._record(state, job_id, False, failed)
+            if held is not None:  # the labels are still held; their next numbers changed
+                self.refresh()
             return
         if test:
             await self._record(state, None, True, test_printer=queue)
@@ -1607,6 +1917,13 @@ class PrintDialog:
                 labels = label_entries(
                     job, saved_state.values(), [(step.record, step.position)] * step.copies
                 )
+            elif held is not None:
+                labels = []
+                for each, label in held:
+                    fixed = replace(job, snapshot=_fixed(job, label.values))
+                    labels += label_entries(
+                        fixed, plan=[(each.record, each.position)] * each.copies
+                    )
             else:
                 labels = label_entries(job)
             details = job_details(document, job, queue, profile, result.job_id, labels)
@@ -1633,13 +1950,51 @@ class PrintDialog:
             self.refresh()
             return
         if not test:
-            self._accepted(saved_state)
+            self._accepted(saved_state, [label.state for _, label in held or ()])
         elif not self.operator and not self.steps:
             self.dialog.close()
 
 
+@dataclass(frozen=True)
+class _Checked:
+    """A held label as the review shows it."""
+
+    step: LabelStep
+    held: HeldLabel
+    scene: Scene
+    problems: list[Problem]
+    failed: bool  # a barcode cannot be encoded
+
+
+def _fixed(job: Job, values: Mapping[str, Value]) -> Snapshot:
+    """A snapshot that gives a held label its stored values."""
+    count, driving = job.snapshot.count, job.snapshot.driving
+    return Snapshot(job.document, count, lambda _record: values, driving=driving)
+
+
+def _step_slots(used, steps, step) -> list[list[int]]:
+    """The slots of one step's labels, for each sheet that they are on."""
+    before = sum(s.copies for s in steps[: step.index])
+    found = []
+    for page in used:
+        mine = page[max(before, 0) : max(before + step.copies, 0)]
+        if mine:
+            found.append(mine)
+        before -= len(page)
+    return found
+
+
+def _label_numbers(numbers):
+    shown = ", ".join(map(str, numbers[:5])) + (", …" if len(numbers) > 5 else "")
+    return f"Label {shown}" if len(numbers) == 1 else f"Labels {shown}"
+
+
 def _step_title(step):
-    parts = [f"Label {step.index + 1} of {step.total}", f"Record {step.record + 1}"]
+    return f"Label {step.index + 1} of {step.total} · {_step_place(step)}"
+
+
+def _step_place(step):
+    parts = [f"Record {step.record + 1}"]
     if step.quantity > 1:
         parts.append(f"{step.copy} of {step.quantity} for this record")
     if step.copies > 1:

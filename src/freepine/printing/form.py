@@ -203,6 +203,9 @@ class FormState:
     # `remembered` has the value for that key.
     keyed: dict[str, dict[str, str]] = field(default_factory=dict)
     keys: dict[str, str] = field(default_factory=dict)
+    # Remembered values that the operator accepted for a held label, when it is open again:
+    # (value, key, note). A newer remembered value does not replace them.
+    confirmed: dict[str, tuple[str, str, str]] = field(default_factory=dict)
     revision: int = 0  # goes up at each set(); lookup answers carry the one they ran for
     typed: dict[str, str] = field(default_factory=dict)
     _pending: dict[str, int] = field(default_factory=dict)
@@ -227,6 +230,8 @@ class FormState:
     def value(self, field_id: str) -> str:
         if field_id in self.typed:
             return self.typed[field_id]
+        if field_id in self.confirmed:
+            return self.confirmed[field_id][0]
         if field_id in self.remembered:
             return self.remembered[field_id]
         return self.defaults.get(field_id, "")
@@ -248,7 +253,7 @@ class FormState:
 
     def from_default(self, field_id: str) -> bool:
         """Nobody typed a value, and none is remembered: the default shows."""
-        return field_id not in self.typed and field_id not in self.remembered
+        return not any(field_id in v for v in (self.typed, self.confirmed, self.remembered))
 
     def update_defaults(self, values: Mapping[str, Value], level: Level | None = None) -> list[str]:
         """Take the defaults that the data calculated (#346): `values` are the record's
@@ -275,6 +280,8 @@ class FormState:
                 continue
             before = self.value(item.id)
             key = self.keys[item.id] = _key_text(values.get(item.prompt.remember_by))
+            if item.id in self.confirmed and self.confirmed[item.id][1] != key:
+                del self.confirmed[item.id]
             kept = self.keyed.get(item.id, {}).get(key) if key else None
             if kept is None:
                 self.remembered.pop(item.id, None)
@@ -295,7 +302,11 @@ class FormState:
 
     def remembered_note(self, field_id: str) -> str:
         """Tells the operator that the input shows a remembered value (ADR-0049)."""
-        if field_id in self.typed or not self.remembered.get(field_id):
+        if field_id in self.typed:
+            return ""
+        if field_id in self.confirmed:
+            return self.confirmed[field_id][2]
+        if not self.remembered.get(field_id):
             return ""
         key = self.keys.get(field_id)
         what = f"Remembered for {self.form.field(field_id).key_name} {key}" if key else ""
@@ -367,9 +378,38 @@ class FormState:
         cleared. A remembered value is filled in again, for the operator to confirm."""
         for item in self.form.label_fields:
             self.typed.pop(item.id, None)
+            self.confirmed.pop(item.id, None)
             self._pending.pop(item.id, None)
             self._no_match.discard(item.id)
         self.revision += 1
+
+    def label_copy(self) -> FormState:
+        """The inputs now, to keep for one label. Without the values of other keys."""
+        return FormState(
+            self.form,
+            dict(self.defaults),
+            dict(self.remembered),
+            keys=dict(self.keys),
+            confirmed=dict(self.confirmed),
+            typed=dict(self.typed),
+            _no_match=set(self._no_match),
+        )
+
+    def open_label(self, kept: FormState | None, accepted: bool) -> None:
+        """Show the per-label inputs of `kept` again, or of a new label. `accepted`: the
+        operator had completed them, so their remembered values stay as they were."""
+        self.next_label()
+        for item in self.form.label_fields if kept is not None else ():
+            if item.id in kept.typed:
+                self.typed[item.id] = kept.typed[item.id]
+            elif item.id in kept.confirmed:
+                self.confirmed[item.id] = kept.confirmed[item.id]
+            elif accepted and item.id in kept.remembered:
+                note = kept.remembered_note(item.id)
+                value = kept.remembered[item.id]
+                self.confirmed[item.id] = (value, kept.keys.get(item.id, ""), note)
+            if item.id in kept._no_match:
+                self._no_match.add(item.id)
 
 
 def _key_text(value: Value | None) -> str:
@@ -415,17 +455,24 @@ class Remembered:
                 found[item.id] = {k: v for k, v in values.items() if isinstance(v, str)}
         return found
 
-    def save(self, document_id: str, form: Form, state: FormState) -> None:
-        """Keep the values of the `remember` fields after a job was sent."""
+    def save(self, document_id: str, form: Form, *states: FormState) -> None:
+        """Keep the values of the `remember` fields after a job was sent. One state for
+        each label with its own inputs, in the order of the job."""
         kept: dict[str, Any] = {}
+        # From the file: another window may have kept other keys meanwhile.
+        keyed = self.load_keyed(document_id, form)
         for item in form.fields:
-            if item.prompt.remember and not item.prompt.remember_by:
-                kept[item.id] = state.value(item.id)
-            elif key := state.keys.get(item.id):
-                # From the file: another window may have kept other keys meanwhile.
-                values = self.load_keyed(document_id, form).get(item.id, {})
+            if not item.prompt.remember:
+                continue
+            if not item.prompt.remember_by:
+                kept[item.id] = states[-1].value(item.id)
+                continue
+            values = keyed.get(item.id, {})
+            sent = [(state.keys[item.id], state) for state in states if state.keys.get(item.id)]
+            for key, state in sent:
                 values.pop(key, None)  # the key used last goes to the end
                 values[key] = state.value(item.id)
+            if sent:
                 values = dict(list(values.items())[-MAX_KEYS:])
                 kept[item.id] = {"by": item.prompt.remember_by, "values": values}
         if not kept:
@@ -472,13 +519,29 @@ class StaleProof(ValueError):
     """The proof no longer matches the step or the inputs: prepare it again."""
 
 
+@dataclass(frozen=True)
+class HeldLabel:
+    """What the operator entered for one step of a job that prints together (ADR-0049).
+    `values` are all its resolved values, without counters and print times: they print even
+    if the data changes. None: the entry is not complete."""
+
+    state: FormState
+    values: Mapping[str, Value] | None
+
+
 class LabelSteps:
     """A job that prints one label at a time, with per-label inputs (ADR-0041). Labels
     that are not sent make no reservation. Each label of a quantity field has its own
-    inputs. Copies are identical: one step prints them all (ADR-0048)."""
+    inputs. Copies are identical: one step prints them all (ADR-0048).
 
-    def __init__(self, job: Job, state: FormState) -> None:
+    With `together`, `hold` keeps each label and nothing is sent. After the last one there
+    is no current step: the job is ready for the review (ADR-0049)."""
+
+    def __init__(self, job: Job, state: FormState, together: bool = False) -> None:
         self.job = job
+        self.together = together
+        self.kept: dict[int, HeldLabel] = {}  # by step index
+        self._opened = state.revision  # the inputs of the current step were not changed since
         self.series_id = str(uuid.uuid4())
         self.state = state
         plans = {p.record: p for p in job.record_plans()}
@@ -524,15 +587,73 @@ class LabelSteps:
         proof whose step or values changed since it was prepared, and a label whose
         inputs block Print. The reservation of the record's numbers on its first label
         comes with the state file (#236)."""
+        self._sendable(proof)
+        result = sender(proof)
+        self.index += 1
+        self.state.next_label()
+        return result
+
+    def _sendable(self, proof: LabelProof) -> LabelStep:
         step = self.current()
         if step is None or proof.step != step or proof.revision != self.state.revision:
             raise StaleProof("The label or its values changed. Check it again.")
         if proof.check is Check.PROBLEM:
             raise StaleProof("The label has inputs that are not valid.")
-        result = sender(proof)
-        self.index += 1
-        self.state.next_label()
-        return result
+        return step
+
+    def is_held(self, index: int) -> bool:
+        return index in self.kept and self.kept[index].values is not None
+
+    @property
+    def held(self) -> int:
+        """The number of complete labels."""
+        return sum(self.is_held(i) for i in range(len(self.steps)))
+
+    @property
+    def reviewing(self) -> bool:
+        """Every label is held, and none is open."""
+        return (
+            self.together
+            and bool(self.steps)
+            and not self.stopped
+            and self.index >= len(self.steps)
+        )
+
+    @property
+    def last(self) -> bool:
+        """The review follows the current step."""
+        return all(self.is_held(s.index) for s in self.steps if s.index != self.index)
+
+    def labels(self) -> list[tuple[LabelStep, HeldLabel]]:
+        """The labels of the job, in order. Only for the review: then all are held."""
+        return [(step, self.kept[step.index]) for step in self.steps]
+
+    def hold(self, proof: LabelProof, values: Mapping[str, Value]) -> None:
+        """Keep the label of `proof` with its resolved `values`, then open the next label
+        that is not complete, or the review. Refuses what `send` refuses."""
+        step = self._sendable(proof)
+        self.kept[step.index] = HeldLabel(self.state.label_copy(), dict(values))
+        self.state.keep_sent(self.state)
+        following = step.index + 1
+        if self.last:
+            following = len(self.steps)
+        elif following == len(self.steps):
+            following = next(s.index for s in self.steps if not self.is_held(s.index))
+        self._open(following)
+
+    def go(self, index: int) -> None:
+        """Open another label. What was typed in the current one stays, but if it changed
+        it must be completed again."""
+        step = self.current()
+        if step is not None and self.state.revision != self._opened:
+            self.kept[step.index] = HeldLabel(self.state.label_copy(), None)
+        self._open(index)
+
+    def _open(self, index: int) -> None:
+        self.index = index
+        kept = self.kept.get(index)
+        self.state.open_label(kept.state if kept else None, self.is_held(index))
+        self._opened = self.state.revision
 
     def stop(self) -> None:
         self.stopped = True
