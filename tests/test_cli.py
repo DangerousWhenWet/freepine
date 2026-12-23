@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 
@@ -29,6 +30,17 @@ def test_dump_prints_document_and_assets(saved, capsys):
     text, _, assets = out.partition("}\nasset ")
     assert json.loads(text + "}")["elements"][0]["id"] == "img"
     assert assets == f"{asset.sha256} image/svg+xml 6 logo.svg\n"
+
+
+def test_a_console_that_cannot_show_a_character(tmp_path):
+    result = subprocess.run(
+        [sys.executable, "-m", "freepine", "validate", str(tmp_path / "\u4e2d.fpine")],
+        capture_output=True,
+        env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"},
+        check=False,
+    )
+    assert result.returncode == 1, result.stderr
+    assert b"\\u4e2d.fpine cannot be opened" in result.stdout
 
 
 def test_dump_reports_a_bad_file(tmp_path, capsys):

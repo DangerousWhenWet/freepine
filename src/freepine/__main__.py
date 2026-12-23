@@ -28,6 +28,10 @@ def _dump(argv: list[str]) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):  # None in a Windows program without a console
+            # A Windows console or pipe cannot show every character: never stop for one.
+            stream.reconfigure(errors="backslashreplace")
     if argv[:1] == ["dump"]:
         return _dump(argv[1:])
     if argv[:1] in (["render"], ["validate"]):

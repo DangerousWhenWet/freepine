@@ -2,6 +2,11 @@
 
 These commands work without a window. You can use them in scripts and scheduled tasks.
 
+On Windows, use `freepine-cli` in place of `freepine`. The program is in the folder where
+Freepine is installed. For an install for one user, that is
+`%LOCALAPPDATA%\Programs\Freepine\freepine-cli.exe`. `Freepine.exe` opens the window, and
+cannot show the results of a command.
+
 ## Write a label to a file
 
 ```sh
@@ -74,6 +79,3 @@ or when a record cannot print, for example because a barcode cannot be encoded.
 - **SQL queries** run only if you chose to always run the query on this computer. Open the
   label in Freepine once to do that, and to save the password.
 - **Labels that ask for a value before each label** cannot be used.
-- **The installed Windows program shows no messages**, because it has no console. The files and
-  the exit status are correct. In PowerShell, use `Start-Process -Wait -PassThru` to get the
-  exit status.

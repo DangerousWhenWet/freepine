@@ -97,7 +97,23 @@ exe = EXE(
     icon=icon,
     upx=False,
 )
-COLLECT(exe, analysis.binaries, analysis.datas, name=NAME, upx=False)
+programs = [exe]
+if WINDOWS:
+    # The same program with a console, for the commands (render, validate, dump): a program
+    # without a console cannot show their results.
+    programs.append(
+        EXE(
+            pyz,
+            analysis.scripts,
+            [],
+            exclude_binaries=True,
+            name="freepine-cli",
+            console=True,
+            icon=icon,
+            upx=False,
+        )
+    )
+COLLECT(*programs, analysis.binaries, analysis.datas, name=NAME, upx=False)
 
 # Licences: Freepine's own, and the notices of every bundled component (#182).
 sys.path.insert(0, SPECPATH)

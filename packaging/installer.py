@@ -8,10 +8,11 @@ Usage, on Windows, after packaging/build.py:
                                           user, self-test the installed program, uninstall
 
 Needs Inno Setup 6 or later (ISCC.exe on PATH or in Program Files). With
-WINDOWS_SIGNING_SHA1 set, Freepine.exe, the installer and its uninstaller are signed
+WINDOWS_SIGNING_SHA1 set, the programs, the installer and its uninstaller are signed
 (packaging/signing.py).
 """
 
+import json
 import os
 import re
 import shutil
@@ -31,6 +32,7 @@ from icon import make_ico  # noqa: E402
 
 DIST = ROOT / "dist"
 APP_DIR = DIST / "Freepine"
+PROGRAMS = ("Freepine.exe", "freepine-cli.exe")  # the window, and the commands
 TOOLS = ROOT / "build" / "tools"
 # Microsoft's Evergreen bootstrapper for the WebView2 runtime. Microsoft allows it to be
 # redistributed. The file changes, so it is checked by its signature, not by a hash.
@@ -95,14 +97,15 @@ def webview2_setup() -> Path:
 
 def build(fast: bool = False) -> None:
     version = package_version()
-    if not (APP_DIR / "Freepine.exe").exists():
+    if not all((APP_DIR / name).exists() for name in PROGRAMS):
         raise SystemExit(f"{APP_DIR} is missing: run packaging/build.py first.")
     sign_options = []
     if thumb := signing.thumbprint():
         signtool = signing.find_signtool()
         subject = signing.check_certificate(thumb, os.environ.get("GITHUB_REF_NAME"))
         print(f"Signing with {subject}", flush=True)
-        signing.sign(signtool, thumb, APP_DIR / "Freepine.exe")
+        for name in PROGRAMS:
+            signing.sign(signtool, thumb, APP_DIR / name)
         sign_options = ["/DSign", signing.iscc_sign_tool(signtool, thumb)]
     zip_base = DIST / f"Freepine-{version}-windows-x64"
     print(shutil.make_archive(str(zip_base), "zip", DIST, "Freepine"), flush=True)
@@ -136,6 +139,26 @@ def _registry_value(path: str) -> str | None:
         return None
 
 
+def command_works(program: Path) -> bool:
+    """The console program checks an example label, and its output can be read."""
+    label = ROOT / "examples" / "part-label.fpine"
+    try:
+        result = subprocess.run(
+            [str(program), "validate", str(label), "--format", "json"],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        report = json.loads(result.stdout)
+        ok = report["printing"] == report["records"] > 0 and result.returncode in (0, 3)
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+        print(f"{program.name}: {error}")
+        return False
+    if not ok:
+        print(ascii(result.stdout + result.stderr))
+    return ok
+
+
 def test() -> int:
     """Install for the current user into build/installed, check it, then uninstall."""
     setup = DIST / f"Freepine-{package_version()}-setup.exe"
@@ -155,6 +178,7 @@ def test() -> int:
         command = _registry_value(r"Software\Classes\Freepine.Document\shell\open\command")
         for name, ok in (
             ("Freepine.exe", (target / "Freepine.exe").exists()),
+            ("freepine-cli.exe", command_works(target / "freepine-cli.exe")),
             ("LICENSE.txt", (target / "LICENSE.txt").exists()),
             ("THIRD-PARTY-NOTICES.txt", (target / "THIRD-PARTY-NOTICES.txt").exists()),
             ("Start menu shortcut", shortcut.exists()),
@@ -166,7 +190,7 @@ def test() -> int:
                 failures.append(name)
         if signing.thumbprint():
             signtool = signing.find_signtool()
-            for name in ("Freepine.exe", "unins000.exe"):
+            for name in (*PROGRAMS, "unins000.exe"):
                 signing.verify(signtool, target / name)
         if self_test(target / "Freepine.exe", ROOT / "build" / "installed-self-test") != 0:
             failures.append("self-test")
@@ -178,7 +202,7 @@ def test() -> int:
                 break
             time.sleep(1)
     for name, ok in (
-        ("program files", not (target / "Freepine.exe").exists()),
+        ("program files", not any((target / name).exists() for name in PROGRAMS)),
         ("Start menu shortcut", not shortcut.exists()),
         (".fpine association", _registry_value(r"Software\Classes\Freepine.Document") is None),
     ):

@@ -451,8 +451,8 @@ suffix such as `rc1`, accepts it (ADR-0051).
 4. In Gitea, open the repository, then **Settings → Actions → Variables**. Add the
    variable `WINDOWS_SIGNING_SHA1` with the thumbprint. A thumbprint is not secret.
 5. Push a pre-release tag ([`release.md`](release.md)). The `windows` job signs
-   `Freepine.exe`, the installer and its uninstaller, and checks each signature and its
-   timestamp. Remove the variable to build unsigned files again.
+   `Freepine.exe`, `freepine-cli.exe`, the installer and its uninstaller, and checks each
+   signature and its timestamp. Remove the variable to build unsigned files again.
 6. When the card arrives, change the variable to the thumbprint of the Certum
    certificate. The PIN is the one part that this rehearsal cannot test.
 
