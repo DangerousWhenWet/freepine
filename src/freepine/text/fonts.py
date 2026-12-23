@@ -6,6 +6,8 @@ always use the same font data.
 
 from __future__ import annotations
 
+import re
+import sys
 import threading
 import unicodedata
 from dataclasses import dataclass, field
@@ -24,6 +26,15 @@ GENERIC_FAMILIES = frozenset(
 )
 
 
+NORMAL_WIDTH = skia.FontStyle().width()
+# The words for weight and slant in a style name. The rest names the width: "Narrow Bold".
+_WEIGHT_OR_SLANT = re.compile(
+    r"\b(?:(?:semi|demi|extra|ultra)[ -]?)?(?:thin|light|bold|black|heavy)\b"
+    r"|\b(?:regular|normal|roman|book|medium|demi|italic|oblique|upright)\b",
+    re.IGNORECASE,
+)
+
+
 @dataclass(eq=False)
 class Face:
     """One loaded font face. `key` is unique within the process."""
@@ -37,10 +48,13 @@ class Face:
     line_gap: float  # in em
     _outlines: dict[int, str] = field(default_factory=dict, repr=False)
     _tables: dict[str, bytes] = field(default_factory=dict, repr=False)
+    # The family with its width, for example "Arial Narrow", when the font manager calls
+    # it a style of "Arial" (#390).
+    width_family: str | None = None
 
     @property
     def family(self) -> str:
-        return self.typeface.getFamilyName()
+        return self.width_family or self.typeface.getFamilyName()
 
     @property
     def weight(self) -> int:
@@ -107,18 +121,24 @@ def _tag(tag: str | bytes | int) -> int:
 
 def _style(weight: int, italic: bool) -> skia.FontStyle:
     slant = skia.FontStyle.kItalic_Slant if italic else skia.FontStyle.kUpright_Slant
-    return skia.FontStyle(weight, skia.FontStyle.kNormal_Width, slant)
+    return skia.FontStyle(weight, NORMAL_WIDTH, slant)
+
+
+def _width_name(style_name: str) -> str:
+    """ "Narrow" for the style name "Narrow Bold". Empty when it names no width."""
+    return " ".join(_WEIGHT_OR_SLANT.sub(" ", style_name).split())
 
 
 def _closest(faces: list[skia.Typeface] | None, weight: int, italic: bool) -> skia.Typeface | None:
-    """The face closest to the style: same slant first, then nearest weight."""
+    """The face closest to the style: nearest to the normal width first, then the same
+    slant, then the nearest weight."""
     if not faces:
         return None
 
-    def distance(typeface: skia.Typeface) -> tuple[bool, int]:
+    def distance(typeface: skia.Typeface) -> tuple[int, bool, int]:
         style = typeface.fontStyle()
         slanted = style.slant() != skia.FontStyle.kUpright_Slant
-        return (slanted != italic, abs(style.weight() - weight))
+        return (abs(style.width() - NORMAL_WIDTH), slanted != italic, abs(style.weight() - weight))
 
     return min(faces, key=distance)
 
@@ -137,6 +157,10 @@ class FontLibrary:
         # Faces included in label files (ADR-0024), by family; their file and media type
         self._included: dict[str, list[skia.Typeface]] = {}
         self._included_data: dict[int, tuple[bytes, str]] = {}
+        # Fontconfig lists the width variants as families of their own. To look for them
+        # there again takes seconds with many fonts (#390).
+        self._list_widths = manager is not None or sys.platform != "linux"
+        self._width_families: set[str] | None = None
 
     def _shipped_faces(self) -> dict[str, list[skia.Typeface]]:
         """The shipped typefaces by family name, case folded (ADR-0024)."""
@@ -156,9 +180,15 @@ class FontLibrary:
         ids = {t.uniqueID() for faces in self._shipped_faces().values() for t in faces}
         return face.typeface.uniqueID() in ids
 
-    def add_included(self, data: bytes, axes: list[tuple[str, float]] | None = None) -> None:
+    def add_included(
+        self,
+        data: bytes,
+        axes: list[tuple[str, float]] | None = None,
+        family: str | None = None,
+    ) -> None:
         """Make a face from a label file available. It is used for its family only when
-        no installed face of that family is found."""
+        no installed face of that family is found. `family` is the name in the label file:
+        systems do not agree on the family of a narrow font (#390)."""
         from freepine.text.embedding import font_media_type, instance
 
         typeface = skia.Typeface.MakeFromData(skia.Data.MakeWithCopy(data))
@@ -166,18 +196,46 @@ class FontLibrary:
             return
         typeface = instance(typeface, axes or [])
         with self._lock:
-            family = typeface.getFamilyName().casefold()
-            known = self._included.setdefault(family, [])
-            style = (typeface.fontStyle().weight(), typeface.isItalic())
-            if any((t.fontStyle().weight(), t.isItalic()) == style for t in known):
+            family = family or typeface.getFamilyName()
+            known = self._included.setdefault(family.casefold(), [])
+            if any(t.fontStyle() == typeface.fontStyle() for t in known):
                 return  # the same face from another file
             known.append(typeface)
+            self._load(typeface, family)
             self._included_data[typeface.uniqueID()] = (data, font_media_type(data))
             self._matches.clear()  # a family that was missing may now be found
 
     def included_data(self, typeface: skia.Typeface) -> tuple[bytes, str] | None:
         """The file of an included face, as it was stored."""
         return self._included_data.get(typeface.uniqueID())
+
+    def _width_styles(self, family: str) -> list[tuple[str, skia.Typeface]]:
+        """The installed faces of a family that are not of normal width, each with the
+        name of its width."""
+        styles = self._manager.matchFamily(family)
+        found = []
+        for index in range(styles.count() if styles is not None else 0):
+            style, style_name = styles.getStyle(index)
+            name = _width_name(style_name) if style.width() != NORMAL_WIDTH else ""
+            typeface = styles.createTypeface(index) if name else None
+            # Fontconfig can answer with a similar family.
+            if typeface and typeface.getFamilyName().casefold() == family.casefold():
+                found.append((name, typeface))
+        return found
+
+    def _width_match(self, family: str, weight: int, italic: bool) -> Face | None:
+        """The face for a family plus a width, for example "Arial Narrow", when the font
+        manager has it as a style of "Arial" (#390)."""
+        words = family.split()
+        for count in range(len(words) - 1, 0, -1):
+            wanted = " ".join(words[count:]).casefold()
+            styles = self._width_styles(" ".join(words[:count]))
+            matches = {t.uniqueID(): (n, t) for n, t in styles if n.casefold() == wanted}
+            typeface = _closest([t for _, t in matches.values()], weight, italic)
+            if typeface is not None:
+                name = matches[typeface.uniqueID()][0]
+                return self._load(typeface, f"{typeface.getFamilyName()} {name}")
+        return None
 
     def face(self, family: str, weight: int = 400, italic: bool = False) -> Face:
         """The best face for a family and style. A shipped family has priority over an
@@ -190,6 +248,11 @@ class FontLibrary:
                 typeface = self._shipped_match(family, weight, italic)
                 if typeface is None:
                     typeface = self._manager.matchFamilyStyle(family, style)
+                    if typeface is None or typeface.getFamilyName().casefold() != family.casefold():
+                        found = self._width_match(family, weight, italic)
+                        if found is not None:
+                            self._matches[cache_key] = found
+                            return found
                 if typeface is None:  # included in an open label file
                     typeface = _closest(self._included.get(family.casefold()), weight, italic)
                 if typeface is None:  # not installed: the shipped default (ADR-0024)
@@ -204,13 +267,22 @@ class FontLibrary:
         similar font that the system offers, or the default family (ADR-0024)."""
         if family.casefold() in GENERIC_FAMILIES:
             return None
-        used = self.face(family).family
-        return None if used.casefold() == family.casefold() else used
+        face = self.face(family)
+        names = {face.family.casefold(), face.typeface.getFamilyName().casefold()}
+        return None if family.casefold() in names else face.family
 
     def families(self) -> list[str]:
-        """The installed font family names, sorted, without duplicates."""
+        """The installed font family names, sorted, without duplicates. A width that is
+        a style of its family has its own name, for example "Arial Narrow"."""
         with self._lock:
             names = {self._manager.getFamilyName(i) for i in range(self._manager.countFamilies())}
+            if self._width_families is None:
+                self._width_families = {
+                    f"{typeface.getFamilyName()} {width}"
+                    for name in (names if self._list_widths else ())
+                    for width, typeface in self._width_styles(name)
+                }
+            names |= self._width_families
             names |= {faces[0].getFamilyName() for faces in self._shipped_faces().values()}
         return sorted((n for n in names if n and not n.startswith(".")), key=str.casefold)
 
@@ -220,7 +292,7 @@ class FontLibrary:
         with self._lock:
             if cache_key not in self._fallbacks:
                 typeface = self._manager.matchFamilyStyleCharacter(
-                    face.family, face.typeface.fontStyle(), [], ord(char)
+                    face.typeface.getFamilyName(), face.typeface.fontStyle(), [], ord(char)
                 )
                 self._fallbacks[cache_key] = self._load(typeface) if typeface else None
             return self._fallbacks[cache_key]
@@ -228,9 +300,11 @@ class FontLibrary:
     def by_key(self, key: str) -> Face:
         return self._by_key[key]
 
-    def _load(self, typeface: skia.Typeface) -> Face:
+    def _load(self, typeface: skia.Typeface, family: str | None = None) -> Face:
+        """The face of a typeface. `family` is its name when it includes the width."""
         existing = self._faces.get(typeface.uniqueID())
         if existing is not None:
+            existing.width_family = existing.width_family or family
             return existing
 
         # HarfBuzz keeps pointers into the returned bytes without holding a reference
@@ -257,6 +331,7 @@ class FontLibrary:
             descender=-extents.descender / upem,
             line_gap=extents.line_gap / upem,
             _tables=tables,
+            width_family=family,
         )
         self._faces[typeface.uniqueID()] = face
         self._by_key[face.key] = face

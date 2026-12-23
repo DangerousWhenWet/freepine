@@ -32,6 +32,7 @@ from freepine.printing.compose import (
     page_size,
     pages,
     slot_origins,
+    used_slots,
 )
 from freepine.printing.cups import PrintError
 from freepine.printing.form import FormState, LabelSteps, Remembered, StaleProof, form
@@ -805,12 +806,20 @@ class PrintDialog:
         if not any(f.prompt.default is not None for f in self.state.form.fields):
             return False
         step = self.steps.current() if self.started and self.steps else None
-        record = step.record if step is not None else self._current()
+        if step is not None:
+            return self._show_defaults(snapshot, step.record)
+        # The first label's record is not known before the job is planned: `_present`
+        # calculates the per-label defaults then (#393).
+        return self._show_defaults(
+            snapshot, self._current(), "job" if self.level == "label" else None
+        )
+
+    def _show_defaults(self, snapshot, record, level=None) -> bool:
         try:
             values = snapshot.values(record)
         except (IndexError, KeyError, ValueError):
             return False
-        changed = self.state.update_defaults(values)
+        changed = self.state.update_defaults(values, level)
         if changed and getattr(self, "form_view", None) is not None:
             self.form_view.show(changed)
         return bool(changed)
@@ -863,11 +872,9 @@ class PrintDialog:
         if self.level == "label" and self.state.form.label_fields and not self.steps:
             self.steps = LabelSteps(job, self.state)
         step = self.steps.current() if self.steps else None
-        self.step_text.text = (
-            f"Label {step.index + 1} of {step.total} · Record {step.record + 1} · Copy {step.copy}"
-            if step
-            else ""
-        )
+        if step and not self.started:
+            self._show_defaults(job.snapshot, step.record, "label")
+        self.step_text.text = _step_title(step) if step else ""
         self.stop.set_visibility(bool(step))
         self.cancel.set_visibility(not step)
         self.job_controls.props(
@@ -889,6 +896,8 @@ class PrintDialog:
             if fields
             else ""
         )
+        if step and step.copy > 1 and fields:  # it looks almost the same as the last one
+            self.cue.text = f"Another label of record {step.record + 1} · {self.cue.text}"
         record_ids = list(job.choices.records)
         self.position = max(0, min(self.position, len(record_ids) - 1))
         record = (
@@ -987,8 +996,9 @@ class PrintDialog:
             self.pending_lookup = snapshot.pending or (not self.started and self.pending_lookup)
             if actual.failures:
                 self.blocked = "This label has a barcode that cannot be encoded."
-            labels = 1
-            used = [used[0][:1]] if used else [[]]
+            labels = step.copies
+            if used[0]:
+                used = used_slots(media, labels, job.slots())
         else:
             scene = self._scene(record, dpi, job.counter_values(position))
         checked = sorted({n for page in used for n in page}) if imposed(media) else None
@@ -1010,7 +1020,8 @@ class PrintDialog:
             else:
                 self.blocked = self.blocked or message
         if imposed(media) and used:
-            self._preview_page(job, used[0], dpi, scene if step or self.position else None)
+            shown = [scene] * len(used[0]) if step else [scene] if self.position else None
+            self._preview_page(job, used[0], dpi, shown)
         else:
             dots = None
             if self.profile is not None and self.profile.black_only:
@@ -1030,7 +1041,9 @@ class PrintDialog:
         pages_count = len(used) if imposed(media) else labels
         self.summary.text = count_text(labels, pages_count, media)
         if step:
-            self.summary.text = f"Label {step.index + 1} of {step.total}"
+            self.summary.text = f"Label {step.index + 1} of {step.total}" + (
+                f" · {step.copies} copies" if step.copies > 1 else ""
+            )
         elif len(record_ids) > 1:
             self.summary.text += f" · {len(record_ids)} selected"
         if self.large and not self.started:
@@ -1049,15 +1062,14 @@ class PrintDialog:
             self.cue.text = "Waiting for lookup results…"
         self._show_problems()
 
-    def _preview_page(self, job: Job, first: list[int], dpi: int, single=None) -> None:
-        """The first page of an imposed job: its labels, the empty slots and the margins."""
+    def _preview_page(self, job: Job, first: list[int], dpi: int, shown=None) -> None:
+        """The first page of an imposed job: its labels, the empty slots and the margins.
+        `shown`: these scenes instead of the job's first labels."""
         media = job.document.media
         width, height = page_size(media)
         profile = self.profile or Profile(PrinterIdentity("", "", "", ""), "")
-        plan = [] if single else job.plan(limit=len(first))
-        scenes = (
-            [single] if single else [self._scene(r, dpi, job.counter_values(p)) for r, p in plan]
-        )
+        plan = [] if shown else job.plan(limit=len(first))
+        scenes = shown or [self._scene(r, dpi, job.counter_values(p)) for r, p in plan]
         slots = JobSlots(start=first[0]) if first and media.kind == "sheet" else JobSlots()
         placed, dots = [], None
         if scenes:
@@ -1205,7 +1217,7 @@ class PrintDialog:
             ):
                 self.refresh()
                 return
-            # The first copy of a record uses the next numbers; they are those the proof
+            # The first label of a record uses the next numbers; they are those the proof
             # shows unless another computer printed meanwhile.
             shown = {
                 v.id: job.choices.first[v.id] + proof.step.position * v.counter.step
@@ -1235,7 +1247,7 @@ class PrintDialog:
                     multi_line=True,
                 )
                 return
-            scenes = [proof.scene]
+            scenes = [proof.scene] * step.copies
         else:
             counts = {k: n for k, n in job.counter_counts().items() if n > 0}
             first = {k: n for k, n in job.choices.first.items() if k in self.chosen}
@@ -1312,7 +1324,8 @@ class PrintDialog:
                         filter(
                             None,
                             (
-                                f"Label {entry.series.number} · Copy {entry.series.copy}"
+                                f"Label {entry.series.number}"
+                                + _copy_text(entry.series, entry.label_count)
                                 if entry.series
                                 else "",
                                 entry.time.replace("T", " "),
@@ -1364,7 +1377,7 @@ class PrintDialog:
                 if step := SeriesStep.read(source.reserve):
                     ui.label(
                         f"Label {step.number} of {step.total} · Record {step.record}"
-                        f" · Copy {step.copy}"
+                        + _copy_text(step, len(again.labels))
                     )
                 if again.warning:
                     ui.label(again.warning).classes("text-negative font-medium")
@@ -1582,10 +1595,14 @@ class PrintDialog:
             if again is not None:
                 labels = (again.source.details or {}).get("labels", [])
             elif step:
-                labels = label_entries(job, saved_state.values(), [(step.record, step.position)])
+                labels = label_entries(
+                    job, saved_state.values(), [(step.record, step.position)] * step.copies
+                )
             else:
                 labels = label_entries(job)
             details = job_details(document, job, queue, profile, result.job_id, labels)
+            if step:
+                details["copies"] = step.copies
             await self._record(state, job_id, True, details=details if job_id else None)
             if not self.steps and again is None:
                 self.first, self.chosen = {}, set()
@@ -1610,6 +1627,20 @@ class PrintDialog:
             self._accepted(saved_state)
         elif not self.operator and not self.steps:
             self.dialog.close()
+
+
+def _step_title(step):
+    parts = [f"Label {step.index + 1} of {step.total}", f"Record {step.record + 1}"]
+    if step.quantity > 1:
+        parts.append(f"{step.copy} of {step.quantity} for this record")
+    if step.copies > 1:
+        parts.append(f"{step.copies} copies")
+    return " · ".join(parts)
+
+
+def _copy_text(series, labels):
+    """Which label of its record a job of a series printed. Not for identical copies."""
+    return "" if labels > 1 else f" · Copy {series.copy}"
 
 
 def _label_count(count):

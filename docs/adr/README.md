@@ -58,3 +58,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0045](0045-print-forms.md) | Print forms and record review | Accepted |
 | [0046](0046-project-name-freepine.md) | Project name Freepine | Accepted |
 | [0047](0047-shrink-text-to-fit.md) | Shrink text to fit | Accepted |
+| [0048](0048-copies-with-per-label-prompts.md) | Copies with per-label prompts | Accepted |

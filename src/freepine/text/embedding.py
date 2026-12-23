@@ -232,4 +232,4 @@ def register(package: DocumentPackage, fonts: FontLibrary) -> None:
     for font in package.document.fonts:
         data = package.assets.get(font.asset)
         if data is not None:
-            fonts.add_included(data, [(a.tag, a.value) for a in font.variation])
+            fonts.add_included(data, [(a.tag, a.value) for a in font.variation], font.family)

@@ -206,9 +206,9 @@ def test_remembered_values_by_document(tmp_path):
     assert store.load("doc-1") == {}
 
 
-def stepped_job(rows):
+def stepped_job(rows, quantity="qty", copies=1):
     document = label(
-        [prompted("w", "Weight", input="number", per_label=True, min="0")], quantity="qty"
+        [prompted("w", "Weight", input="number", per_label=True, min="0")], quantity=quantity
     )
 
     def values(record):
@@ -216,8 +216,18 @@ def stepped_job(rows):
         return {"pn": Value(pn), "qty": Value(qty)}
 
     snapshot = Snapshot(document, len(rows), values)
-    job = planner.plan_snapshot(document, snapshot, Choices(records=list(range(len(rows)))))
-    return job, form(document)
+    choices = Choices(records=list(range(len(rows))), copies=copies)
+    return planner.plan_snapshot(document, snapshot, choices), form(document)
+
+
+def test_copies_of_a_record_are_one_step():
+    job, shape = stepped_job([("A", "5"), ("B", "5")], quantity=None, copies=2)
+    steps = LabelSteps(job, FormState.start(shape)).steps
+    assert [(s.index, s.total, s.record, s.copy, s.position) for s in steps] == [
+        (0, 2, 0, 1, 0),
+        (1, 2, 1, 1, 1),
+    ]
+    assert {(s.quantity, s.copies) for s in steps} == {(1, 2)}
 
 
 def test_per_label_steps_number_the_labels_and_copies():
@@ -229,6 +239,7 @@ def test_per_label_steps_number_the_labels_and_copies():
         (1, 3, 0, 2, 0),
         (2, 3, 2, 1, 1),
     ]
+    assert [(s.quantity, s.copies) for s in steps.steps] == [(2, 1), (2, 1), (1, 1)]
 
 
 def test_prepare_checks_without_advancing_and_send_takes_the_same_values():

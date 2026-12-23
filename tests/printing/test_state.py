@@ -204,6 +204,50 @@ def test_a_stale_lock_is_removed_with_a_note(label):
     assert not states.lock.exists()
 
 
+def refuse(monkeypatch, name, times):
+    """Refuse the first `times` calls of os.<name> on a lock, as Windows does while another
+    process still has the file open."""
+    real, calls = getattr(os, name), []
+
+    def call(path, *args, **options):
+        if str(path).endswith(".lock"):
+            calls.append(path)
+            if len(calls) <= times:
+                raise PermissionError(13, "Permission denied", str(path))
+        return real(path, *args, **options)
+
+    monkeypatch.setattr(os, name, call)
+    return calls
+
+
+@pytest.mark.parametrize("name", ["open", "unlink"])
+def test_a_refused_lock_is_tried_again_on_windows(label, monkeypatch, name):
+    monkeypatch.setattr(state_module, "RETRY_REFUSED", True)
+    calls = refuse(monkeypatch, name, times=2)
+    states = StateFile(label, DOC, sleep=lambda seconds: None)
+    _, (made,) = states.reserve(COUNTERS, {"serial": 1})
+    assert made.first == 1001
+    assert len(calls) == 3
+    assert not states.lock.exists()
+
+
+def test_a_folder_that_stays_refused_is_not_a_busy_lock(label, monkeypatch):
+    monkeypatch.setattr(state_module, "RETRY_REFUSED", True)
+    monkeypatch.setattr(state_module, "LOCK_WAIT", 0.05)
+    refuse(monkeypatch, "open", times=10**9)
+    with pytest.raises(StateError, match="Permission denied") as caught:
+        StateFile(label, DOC, sleep=lambda seconds: None).test("p")
+    assert not isinstance(caught.value, LockBusy)
+
+
+def test_other_systems_report_a_refused_lock_at_once(label, monkeypatch):
+    monkeypatch.setattr(state_module, "RETRY_REFUSED", False)
+    calls = refuse(monkeypatch, "open", times=1)
+    with pytest.raises(StateError, match="Permission denied"):
+        StateFile(label, DOC).test("p")
+    assert len(calls) == 1
+
+
 def test_two_processes_never_reserve_the_same_number(label):
     code = f"""
 import sys

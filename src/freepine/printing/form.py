@@ -237,12 +237,12 @@ class FormState:
         """Nobody typed a value, and none is remembered: the default shows."""
         return field_id not in self.typed and field_id not in self.remembered
 
-    def update_defaults(self, values: Mapping[str, Value]) -> list[str]:
+    def update_defaults(self, values: Mapping[str, Value], level: Level | None = None) -> list[str]:
         """Take the defaults that the data calculated (#346): `values` are the record's
-        values with `values()` laid over them, after lookups. Returns the fields whose
-        shown value changed."""
+        values with `values()` laid over them, after lookups. `level` limits it to the
+        inputs of one level. Returns the fields whose shown value changed."""
         changed = []
-        for item in self.form.fields:
+        for item in self.form.fields if level is None else self.fields(level):
             value = values.get(item.id)
             if value is None or not value.defaulted or value.text == self.defaults.get(item.id):
                 continue
@@ -360,13 +360,15 @@ class Remembered:
 
 @dataclass(frozen=True)
 class LabelStep:
-    """One label of a job with per-label inputs."""
+    """One entry of the per-label inputs: a label with its identical copies (ADR-0048)."""
 
-    index: int  # from 0 among the job's labels: "Label 3 of 10" is index 2
+    index: int  # from 0 among the job's steps: "Label 3 of 10" is index 2
     total: int
     record: RecordId
-    copy: int  # 1 to the record's quantity
+    copy: int  # 1 to `quantity`
     position: int  # the record's place among the printed records: its counter numbers
+    quantity: int = 1  # the steps of this record, from a quantity field
+    copies: int = 1  # identical labels that this step prints, from Copies
 
 
 @dataclass(frozen=True)
@@ -388,21 +390,23 @@ class StaleProof(ValueError):
 
 class LabelSteps:
     """A job that prints one label at a time, with per-label inputs (ADR-0041). Labels
-    that are not sent make no reservation."""
+    that are not sent make no reservation. Each label of a quantity field has its own
+    inputs. Copies are identical: one step prints them all (ADR-0048)."""
 
     def __init__(self, job: Job, state: FormState) -> None:
         self.job = job
         self.series_id = str(uuid.uuid4())
         self.state = state
         plans = {p.record: p for p in job.record_plans()}
-        labels = job.plan()
         self.plans: Mapping[RecordId, RecordPlan] = plans
-        copies: dict[RecordId, int] = {}
-        steps = []
-        for index, (record, position) in enumerate(labels):
-            copies[record] = copies.get(record, 0) + 1
-            steps.append(LabelStep(index, len(labels), record, copies[record], position))
-        self.steps: Sequence[LabelStep] = steps
+        separate = job.quantity_field() is not None and not job.counted
+        entries = []
+        for record, position, count in job.runs():
+            quantity, copies = (count, 1) if separate else (1, count)
+            entries += [(record, n + 1, position, quantity, copies) for n in range(quantity)]
+        self.steps: Sequence[LabelStep] = [
+            LabelStep(index, len(entries), *entry) for index, entry in enumerate(entries)
+        ]
         self.index = 0
         self.stopped = False
 
