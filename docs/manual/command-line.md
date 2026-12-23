@@ -1,0 +1,48 @@
+# Use Freepine from the command line
+
+These commands work without a window. You can use them in scripts and scheduled tasks.
+
+## Write a label to a file
+
+```sh
+freepine render part-label.fpine --out labels.pdf
+```
+
+This writes a PDF with one page for each record. Each page has the size of the label. If the
+file name ends with `.png`, Freepine writes PNG images instead. For more than one record, it
+adds the record number to each name: `labels-1.png`, `labels-2.png`.
+
+| Option | What it does |
+| --- | --- |
+| `--records "1-5,8"` | Use only these records |
+| `--data FILE` | Read the records from this CSV or Excel file. It must have the columns that the label uses |
+| `--set "Lot=A-17"` | Give the value of a field that the label asks for. Use it once for each field |
+| `--dpi 203` | Set the resolution of the printer. The default is 300. Barcodes are aligned to its dots |
+| `--skip-invalid` | Leave out records that cannot print |
+
+The filter of the label applies, as in the Print dialog. Each record is written once, without
+its copies. A record with the quantity 0 is left out.
+
+`render` shows the next number of a counter, but does not use it up.
+
+## Errors
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | The files were written. There can be warnings, for example about an empty field |
+| 1 | Nothing was written, or not everything. The message gives the reason |
+| 2 | The options are not correct |
+
+Messages go to standard error. The names of the written files go to standard output.
+
+Freepine does not write a label with wrong data. It stops when it cannot read a data source,
+or when a record cannot print, for example because a barcode cannot be encoded.
+
+## Limits
+
+- **SQL queries** run only if you chose to always run the query on this computer. Open the
+  label in Freepine once to do that, and to save the password.
+- **Labels that ask for a value before each label** cannot be used.
+- **The installed Windows program shows no messages**, because it has no console. The files and
+  the exit status are correct. In PowerShell, use `Start-Process -Wait -PassThru` to get the
+  exit status.

@@ -30,6 +30,10 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["dump"]:
         return _dump(argv[1:])
+    if argv[:1] == ["render"]:
+        from freepine.commands import render
+
+        return render(argv[1:])
 
     operator = argv[:1] == ["run"]
     if operator:
@@ -39,7 +43,8 @@ def main(argv: list[str] | None = None) -> int:
         description="Print in Operator mode."
         if operator
         else "Label designer. Use freepine run FILE for Operator mode.",
-        epilog="Other command: freepine dump FILE prints a document as text (for git diff).",
+        epilog="Other commands: freepine render FILE --out LABEL.pdf writes a label to PDF or "
+        "PNG. freepine dump FILE prints a document as text (for git diff).",
     )
     parser.add_argument("file", nargs="?", help="a .fpine document to open")
     parser.add_argument(
