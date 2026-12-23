@@ -1,12 +1,13 @@
-"""Commands without a window: `freepine render` (#242).
+"""Commands without a window: `freepine render` (#242) and `freepine validate` (#243).
 
-Exit status: 0 when the output was written, 1 when it was not, 2 for wrong arguments.
-Messages go to standard error, and the names of the written files to standard output.
+Exit status: 0 for success, 1 for an error, 2 for wrong arguments, and 3 when `validate`
+found only warnings. Results go to standard output, and other messages to standard error.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -141,3 +142,67 @@ def _write(file: Path, content: bytes) -> None:
         os.replace(temporary, file)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+# ------------------------------------------------------------------------------ validate
+
+STATUS = {"clean": 0, "errors": 1, "warnings": 3}
+
+
+def validate(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="freepine validate",
+        description="Check a label with every record, as before printing.",
+        epilog="Exit status: 0 no problems, 1 errors, 2 wrong arguments, 3 only warnings.",
+    )
+    add_label_arguments(parser)
+    parser.add_argument(
+        "--profile",
+        metavar="PRINTER",
+        help="also check the printable area of this printer: the name of a print queue that "
+        "you calibrated on this computer, or a model with a built-in profile, such as PT-D600",
+    )
+    parser.add_argument(
+        "--dpi",
+        type=_dpi,
+        default=DEFAULT_DPI,
+        help=f"the printer resolution (default: {DEFAULT_DPI})",
+    )
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    args = parser.parse_args(argv)
+
+    from freepine.headless import CommandError
+    from freepine.validation import failed
+
+    try:
+        report = _validate(args)
+    except (CommandError, OSError) as error:
+        report = failed(args.file, str(error))
+    if args.format == "json":
+        print(json.dumps(report.to_json(), indent=2))  # ASCII: safe in every console
+    else:
+        for finding in report.findings:
+            print(finding.text())
+        print(f"{args.file}: {report.status}, {report.printing} of {report.records} records print")
+    return STATUS[report.status]
+
+
+def _validate(args: argparse.Namespace):
+    from freepine.headless import CommandError, HeadlessLabel
+    from freepine.printing.profiles import ProfileError, ProfileStore, media_key, named
+    from freepine.validation import check
+
+    label = HeadlessLabel.open(args.file)
+    profile = None
+    if args.profile is not None:
+        media = label.document.media
+        try:
+            profile = named(args.profile, media, ProfileStore())
+        except ProfileError as error:
+            raise CommandError(str(error)) from error
+        if profile is None:
+            raise CommandError(f"There is no profile of {args.profile} for {media_key(media)}.")
+    if args.data is not None:
+        label.use_data(args.data)
+    label.set_inputs(dict(args.settings))
+    return check(label, args.file, args.records, profile, args.dpi)

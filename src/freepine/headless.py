@@ -120,10 +120,11 @@ class HeadlessLabel:
 
     # ---- the job
 
-    def job(self, records: str | None = None) -> Job:
+    def job(self, records: str | None = None, one_value: bool = False) -> Job:
         """The job for these records ("3-7,12"), or for all. The label's own filter
-        applies, as in the Print dialog. Reads the data."""
-        self._check_inputs()
+        applies, as in the Print dialog. Reads the data. `one_value`: a field that is asked
+        for before each label has the same value on all of them, for a check."""
+        self._check_inputs(one_value)
         data, driving = self._read()
         missing = self._missing_columns(data)
         if missing:
@@ -152,15 +153,15 @@ class HeadlessLabel:
             self.document, snapshot, Choices(records=chosen), self.fonts, state=self.state
         )
 
-    def _check_inputs(self) -> None:
+    def _check_inputs(self, one_value: bool) -> None:
         names = {f.id: f.name for f in self.inputs.form.fields}
         asked = [f.name for f in self.inputs.form.label_fields]
-        if asked:  # ADR-0041
+        if asked and not one_value:  # ADR-0041
             raise CommandError(
                 f"The label asks for {', '.join(asked)} before each label. "
                 "The command line cannot do that."
             )
-        for field_id in self.inputs.blocking("job"):
+        for field_id in self.inputs.blocking("job") + self.inputs.blocking("label"):
             check = self.inputs.check(field_id)
             what = "needs a value." if check.state == "empty" else f"is not valid. {check.message}"
             raise CommandError(f"The field {names[field_id]!r} {what} Use --set to give a value.")
@@ -219,10 +220,9 @@ class HeadlessLabel:
 
     def scenes(self, job: Job, dpi: float) -> list[tuple[int, Scene]]:
         """Each label that prints, once, without its copies: (record, scene)."""
-        if used_counters(self.document):
-            problem = self.state.problem()
-            if problem is not None and problem[0] in ("foreign", "newer", "error"):
-                raise CommandError(problem[1])  # the next numbers are not known
+        kind, message = self._state_problem()
+        if kind in ("foreign", "newer", "error"):
+            raise CommandError(message)  # the next numbers are not known
         moment = datetime.now()
         assert job.snapshot is not None
         found = []
@@ -232,20 +232,26 @@ class HeadlessLabel:
             found.append((record, scene))
         return found
 
-    def warnings(self, job: Job, scenes: Sequence[tuple[int, Scene]], dpi: float) -> list[str]:
-        """What the Print dialog would show before Print anyway, without the checks that
-        need a printer."""
-        assert job.snapshot is not None
+    def _state_problem(self) -> tuple[str, str]:
+        """What is wrong with the file of the counters, or two empty texts."""
+        return (used_counters(self.document) and self.state.problem()) or ("", "")
+
+    def general_warnings(self) -> list[str]:
+        """Warnings that are not about a record: of the data sources and the counters."""
         found = [
             f"{source.name}: {warning}"
             for source in self.document.sources
             if source.id in self.data.sources
             for warning in self.data.sources[source.id].warnings
         ]
-        if used_counters(self.document):
-            problem = self.state.problem()
-            if problem is not None:
-                found.append(problem[1])
+        message = self._state_problem()[1]
+        return [*found, message] if message else found
+
+    def warnings(self, job: Job, scenes: Sequence[tuple[int, Scene]], dpi: float) -> list[str]:
+        """What the Print dialog would show before Print anyway, without the checks that
+        need a printer."""
+        assert job.snapshot is not None
+        found = self.general_warnings()
         for _record, scene in scenes[:1]:
             found += [p.message for p in missing_font_problems(self.document, scene)]
         # Also when nothing prints: they say why. Without a profile, no scene is checked.

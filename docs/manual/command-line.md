@@ -2,6 +2,11 @@
 
 These commands work without a window. You can use them in scripts and scheduled tasks.
 
+On Windows, use `freepine-cli` in place of `freepine`. The program is in the folder where
+Freepine is installed. For an install for one user, that is
+`%LOCALAPPDATA%\Programs\Freepine\freepine-cli.exe`. `Freepine.exe` opens the window, and
+cannot show the results of a command.
+
 ## Write a label to a file
 
 ```sh
@@ -25,7 +30,38 @@ its copies. A record with the quantity 0 is left out.
 
 `render` shows the next number of a counter, but does not use it up.
 
-## Errors
+## Check a label
+
+```sh
+freepine validate part-label.fpine
+```
+
+This checks the label with every record, and changes nothing. It finds records that cannot
+print, empty fields, text that does not fit, missing fonts, and barcodes without enough white
+space. The Print dialog checks how the label is drawn only for the record that it shows. This
+command checks it for all of them.
+
+`--records`, `--data`, `--set` and `--dpi` work as above. For a field that is asked for before
+each label, `--set` gives one value for all labels.
+
+| Option | What it does |
+| --- | --- |
+| `--profile PT-D600` | Also check the printable area of a printer: a print queue that you calibrated on this computer, or a model with a built-in profile |
+| `--format json` | Write the result as JSON |
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | No problems |
+| 1 | Errors: a record cannot print, or the label cannot be checked |
+| 2 | The options are not correct |
+| 3 | Only warnings: the Print dialog would ask for **Print anyway** |
+
+The JSON has `status` (`clean`, `warnings` or `errors`), `records` (how many were checked),
+`printing` (how many can print) and `problems`. Each problem has a `severity`, a `code` that
+stays the same between versions, a `message`, the `records` it is about, and the IDs of its
+`element` and `field`.
+
+## Errors of render
 
 | Exit status | Meaning |
 | --- | --- |
@@ -43,6 +79,3 @@ or when a record cannot print, for example because a barcode cannot be encoded.
 - **SQL queries** run only if you chose to always run the query on this computer. Open the
   label in Freepine once to do that, and to save the password.
 - **Labels that ask for a value before each label** cannot be used.
-- **The installed Windows program shows no messages**, because it has no console. The files and
-  the exit status are correct. In PowerShell, use `Start-Process -Wait -PassThru` to get the
-  exit status.

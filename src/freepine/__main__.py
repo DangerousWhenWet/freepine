@@ -28,12 +28,16 @@ def _dump(argv: list[str]) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):  # None in a Windows program without a console
+            # A Windows console or pipe cannot show every character: never stop for one.
+            stream.reconfigure(errors="backslashreplace")
     if argv[:1] == ["dump"]:
         return _dump(argv[1:])
-    if argv[:1] == ["render"]:
-        from freepine.commands import render
+    if argv[:1] in (["render"], ["validate"]):
+        from freepine import commands
 
-        return render(argv[1:])
+        return (commands.render if argv[0] == "render" else commands.validate)(argv[1:])
 
     operator = argv[:1] == ["run"]
     if operator:
@@ -44,7 +48,8 @@ def main(argv: list[str] | None = None) -> int:
         if operator
         else "Label designer. Use freepine run FILE for Operator mode.",
         epilog="Other commands: freepine render FILE --out LABEL.pdf writes a label to PDF or "
-        "PNG. freepine dump FILE prints a document as text (for git diff).",
+        "PNG. freepine validate FILE checks it with every record. "
+        "freepine dump FILE prints a document as text (for git diff).",
     )
     parser.add_argument("file", nargs="?", help="a .fpine document to open")
     parser.add_argument(
