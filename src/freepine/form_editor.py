@@ -20,6 +20,7 @@ from freepine.printing.form import FormState, form
 from freepine.properties import BoundFields
 
 FREQUENCY = {False: "Once per job", True: "Each label"}
+OUTPUT = {"each": "Each label when complete", "together": "All labels together"}
 SPECIFIC = {
     "text": {"max_length": "Max length", "pattern": "Pattern"},
     "date": {"min": "Earliest", "max": "Latest"},
@@ -259,6 +260,12 @@ class FormEditor(BoundFields):
         ui.label("Applies when all inputs are valid. Warnings still need approval.").classes(
             "ol-note"
         )
+        if any(v.prompt.per_label for v in fields):
+            self._field(
+                ui.select(OUTPUT).props('prefix="Print" aria-label="Print"').mark("form-output"),
+                lambda: self._settings().per_label_output or "each",
+                lambda value: self._print(per_label_output=None if value == "each" else value),
+            ).tooltip("Together: one print job, after a review of all labels.")
 
     def _variable(self, field: str) -> Variable:
         return next(v for v in self.document().variables if v.id == field)

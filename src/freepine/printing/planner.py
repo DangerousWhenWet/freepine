@@ -362,6 +362,11 @@ class Job:
             for v in used_counters(self.document)
         }
 
+    def numbers_at(self, position: int) -> dict[str, int]:
+        """The number of each counter at this position among the numbers of the job."""
+        first = self.first_numbers()
+        return {v.id: first[v.id] + position * v.counter.step for v in used_counters(self.document)}
+
     def counter_counts(self) -> dict[str, int]:
         """How many numbers of each counter the job uses: one per printed record."""
         count = len(self.printed_records())
