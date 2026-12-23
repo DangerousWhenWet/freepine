@@ -251,6 +251,10 @@ def _draw_node(
     canvas.save()
     canvas.translate(node.x, node.y)
     canvas.rotate(node.rotation)
+    if node.kind == "cell":  # a table cell: its fill is below the text, and both are clipped
+        canvas.clipRect(skia.Rect.MakeWH(node.width, node.height), doAntiAlias=antialias)
+        for op in node.ops:
+            _draw_op(canvas, op, antialias, snap)
     if node.text is not None:
         glyphs = node.text.glyphs
         for (face_key, size, color), group in groupby(
@@ -268,7 +272,7 @@ def _draw_node(
             canvas.drawTextBlob(builder.make(), 0, 0, paint)
     if node.symbol is not None:
         _draw_barcode(canvas, node, antialias)
-    for op in node.ops:
+    for op in node.ops if node.kind != "cell" else ():
         _draw_op(canvas, op, antialias, snap)
     if node.image is not None:
         source = node.image

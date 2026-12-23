@@ -35,6 +35,7 @@ from freepine.document.model import (
     LabelDocument,
     LineElement,
     ShapeElement,
+    TableElement,
     TextElement,
     VariablePart,
     VariableRun,
@@ -55,6 +56,7 @@ from freepine.media.library import LibraryError, MediaLibrary, describe, use_ent
 from freepine.media_dialog import ask_media_name, entry_options
 from freepine.render import images
 from freepine.render.scene import Scene
+from freepine.table_fields import TableFields
 from freepine.text.embedding import candidates
 from freepine.text.fonts import default_library
 from freepine.units import DECIMALS, MM, Unit
@@ -175,6 +177,7 @@ class PropertiesPanel(BoundFields):
     ) -> None:
         super().__init__(history)
         self.files = files
+        self.table = TableFields(self)
         self.document_dir = document_dir
         self.unit = unit  # for all lengths in the fields; the document stays in mm (#241)
         self.dpi = dpi  # of the printer the editor shows (ADR-0029)
@@ -236,6 +239,8 @@ class PropertiesPanel(BoundFields):
             parts = (element.shape, element.fill.kind, element.fill.hatch.pattern)
         elif isinstance(element, ImageElement):
             parts = image_shape(element)
+        elif isinstance(element, TableElement):
+            parts = self.table.shape()
         return (element.id, element.type, parts, variables)
 
     def refresh(self) -> None:
@@ -462,6 +467,7 @@ class PropertiesPanel(BoundFields):
             "barcode": SYMBOLOGY_NAMES.get(getattr(element, "symbology", ""), "Barcode"),
             "group": "Group",
             "image": "Image",
+            "table": "Table",
             "shape": getattr(element, "shape", "").capitalize(),
             "line": "Line",
         }.get(element.type, element.type)
@@ -471,6 +477,9 @@ class PropertiesPanel(BoundFields):
         elif isinstance(element, ImageElement):
             ui.separator()
             ImageFields(self, self._image_fields).build(element)
+        elif isinstance(element, TableElement):
+            self.container.classes("text-inspector")
+            self.table.build()
         elif isinstance(element, ShapeElement):
             self._shape_fields(element)
         elif isinstance(element, LineElement):
@@ -852,6 +861,16 @@ class PropertiesPanel(BoundFields):
                 }})"""
             )
 
+    def _text_box(self) -> Any:
+        """The element whose runs are edited: for a table, the text of the chosen cell."""
+        element = self.element()
+        return self.table.text_box() if isinstance(element, TableElement) else element
+
+    def _set_runs(self, label: str, runs: list[dict[str, Any]]) -> Command:
+        if isinstance(self.element(), TableElement):
+            return self.table.set_runs(label, runs)
+        return self._set(label, runs=runs)
+
     def _runs(self, element: TextElement) -> None:
         """One row per run: literal text or a data field, with bold and italic."""
         variables = {v.id: v.name for v in self.document().variables}
@@ -859,11 +878,11 @@ class PropertiesPanel(BoundFields):
             with ui.row().classes("w-full no-wrap gap-1 items-center").mark(f"run-{index}"):
                 if isinstance(run, VariableRun):
                     widget = theme.binding(variables)
-                    get = lambda i=index: self.element().runs[i].variable  # noqa: E731
+                    get = lambda i=index: self._text_box().runs[i].variable  # noqa: E731
                     make = lambda v, i=index: self._set_run(i, variable=v)  # noqa: E731
                 else:
                     widget = ui.textarea().props("autogrow rows=1 aria-label=Text placeholder=Text")
-                    get = lambda i=index: self.element().runs[i].text  # noqa: E731
+                    get = lambda i=index: self._text_box().runs[i].text  # noqa: E731
                     make = lambda v, i=index: self._set_run(i, text=v)  # noqa: E731
                 widget.classes("flex-1 min-w-0").mark(f"run-{index}-value")
                 self._field(widget, get, make)
@@ -893,7 +912,7 @@ class PropertiesPanel(BoundFields):
 
     def _run_toggle(self, index: int, name: str, icon: str) -> None:
         def active() -> bool:
-            element = self.element()
+            element = self._text_box()
             run, base = element.runs[index], element.style
             override = run.style
             if name == "bold":
@@ -902,7 +921,7 @@ class PropertiesPanel(BoundFields):
             return override.italic if override and override.italic is not None else base.italic
 
         def flip() -> None:
-            element = self.element()
+            element = self._text_box()
             base = element.style
             on = not active()
             if name == "bold":
@@ -923,16 +942,16 @@ class PropertiesPanel(BoundFields):
         self._fields.append((_ToggleProxy(button), active))
 
     def _set_run(self, index: int, **changes: Any) -> Command:
-        runs = [r.model_dump() for r in self.element().runs]
+        runs = [r.model_dump() for r in self._text_box().runs]
         if "style" in changes:
             style = {**(runs[index]["style"] or {}), **changes.pop("style")}
             style = {k: v for k, v in style.items() if v is not None}
             runs[index]["style"] = style or None
         runs[index].update(changes)
-        return self._set("Edit text", runs=runs)
+        return self._set_runs("Edit text", runs)
 
     def _edit_runs(self, label: str, remove: int | None, add: str | None = None) -> None:
-        element = self.element()
+        element = self._text_box()
         if isinstance(element, TextElement):
             items, field = [r.model_dump() for r in element.runs], "runs"
         else:
@@ -946,7 +965,10 @@ class PropertiesPanel(BoundFields):
         elif add == "variable":
             items.append({"type": "variable", "variable": self.document().variables[0].id})
         try:
-            self.history().execute(self._set(label, **{field: items}))
+            if field == "runs":
+                self.history().execute(self._set_runs(label, items))
+            else:
+                self.history().execute(self._set(label, data=items))
         except EditError as error:
             ui.notify(str(error), type="negative")
 

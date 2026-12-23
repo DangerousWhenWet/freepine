@@ -27,13 +27,22 @@ from freepine.document.model import (
     LiteralRun,
     ShapeElement,
     StyleOverride,
+    TableElement,
     TextElement,
     TextStyle,
     VariablePart,
     VariableRun,
+    cell_name,
 )
 from freepine.render.chosen import ImageSource, choose
-from freepine.render.geometry import GeometryError, Op, line_ops, shape_ops
+from freepine.render.geometry import (
+    GeometryError,
+    Op,
+    line_ops,
+    rectangle_path,
+    shape_ops,
+    table_lines,
+)
 from freepine.text.fonts import OUTLINE_EM, FontLibrary
 from freepine.text.layout import PT_TO_MM, Span, Style, TextLayout, layout
 from freepine.text.missing import missing_in
@@ -45,7 +54,7 @@ class Node:
     (quiet_zone * module, quiet_zone * module)."""
 
     id: str
-    kind: str  # "group", "text", "barcode", "shape", "line" or "image"
+    kind: str  # "group", "text", "barcode", "shape", "line", "image" or "table"
     x: float = 0.0
     y: float = 0.0
     rotation: float = 0.0
@@ -63,6 +72,9 @@ class Node:
     ops: list[Op] = field(default_factory=list)  # shapes and lines (geometry.py)
     end: tuple[float, float] | None = None  # a line's end point, local
     image: ImageSource | None = None
+    # A table (ADR-0038) has a "cell" node for each cell, which is clipped to its box and
+    # draws `ops` below its text, and then a "lines" node.
+    overflows: bool = False  # the text of a cell does not fit
     fit: str = "stretch"  # how the image fills its box (ADR-0043)
     hidden: bool = False  # its condition is false: the editor shows it faded (ADR-0040)
     no_print: bool = False  # "do not print": the editor marks it (ADR-0042)
@@ -71,6 +83,8 @@ class Node:
     @property
     def text_overflows(self) -> bool:
         """Compare the current record's laid-out lines with the local box in mm."""
+        if self.kind == "table":
+            return any(c.overflows for c in self.children)
         if self.kind != "text" or self.text is None:
             return False
         return self.text.height > self.height + 1e-6 or any(
@@ -246,6 +260,39 @@ def _image(element: ImageElement, document: LabelDocument, assets: Mapping[str, 
     return node
 
 
+def _table(element: TableElement, values: Mapping[str, Value], fonts: FontLibrary) -> Node:
+    node = Node(
+        id=element.id,
+        kind="table",
+        x=element.x,
+        y=element.y,
+        rotation=element.rotation,
+        width=element.width,
+        height=element.height,
+    )
+    missing: dict[tuple[str, str], None] = {}
+    for cell in element.cells:
+        x, y, width, height = element.cell_box(cell)
+        place = f"{element.id}/{cell_name(*cell.key)}"  # not an element ID
+        child = Node(id=place, kind="cell", x=x, y=y, width=width, height=height)
+        if cell.fill is not None:
+            child.ops = [Op(path=rectangle_path(0, 0, width, height), fill=cell.fill)]
+        if cell.runs:
+            box = element.cell_text(cell)
+            text = text_layout(box, text_spans(box, values), fonts)
+            child.overflows = not _fits(text, box)
+            dx, dy = box.x - x, box.y - y
+            for line in text.lines:
+                line.x, line.baseline = line.x + dx, line.baseline + dy
+                line.glyphs = [replace(g, x=g.x + dx, y=g.y + dy) for g in line.glyphs]
+            child.text = text
+            missing |= dict.fromkeys(missing_in(box, fonts))
+        node.children.append(child)
+    node.children.append(Node(id=f"{element.id}/lines", kind="lines", ops=table_lines(element)))
+    node.missing = list(missing)
+    return node
+
+
 SHRINK_STEP = 0.1  # pt: the sizes that shrink to fit tries (ADR-0047)
 
 
@@ -401,6 +448,8 @@ def _visible_node(
             element.arrow_size,
         )
         return Node(kind="line", ops=ops, end=(element.dx, element.dy), **common)
+    if isinstance(element, TableElement):
+        return _table(element, values, fonts)
     if isinstance(element, ImageElement) and document is not None:
         return _image(element, document, assets or {})
     return None
@@ -495,6 +544,23 @@ def canvas_data(scene: Scene, fonts: FontLibrary) -> tuple[dict, dict[str, str]]
             data.update(w=node.width, h=node.height, ops=[op_data(op) for op in node.ops])
             if node.error:
                 data["error"] = node.error
+        elif node.kind == "table":
+            data.update(w=node.width, h=node.height)
+            data["cells"] = [
+                {
+                    "x": c.x,
+                    "y": c.y,
+                    "w": c.width,
+                    "h": c.height,
+                    "ops": [op_data(op) for op in c.ops],
+                    "glyphs": glyph_data(c),
+                }
+                for c in node.children
+                if c.kind == "cell"
+            ]
+            data["ops"] = [op_data(op) for op in node.children[-1].ops]
+            if node.missing:
+                data["missing"] = [family for family, _ in node.missing]
         elif node.kind == "image":
             data.update(w=node.width, h=node.height)
             if node.image is None:

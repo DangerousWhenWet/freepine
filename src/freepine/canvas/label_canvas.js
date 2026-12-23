@@ -310,6 +310,36 @@ export default {
           },
           hitFunc: this.boxHit(n.w, n.h),
         });
+      } else if (n.type === "table") {
+        const cells = n.cells.map((cell) => ({ ...cell,
+          glyphs: cell.glyphs.map(([key, x, y, scale, color]) => [this.path(key), x, y, scale, color]) }));
+        node = new Konva.Shape({
+          ...common,
+          width: n.w,
+          height: n.h,
+          sceneFunc(ctx) {
+            const c = ctx._context;
+            for (const cell of cells) {
+              c.save();
+              c.translate(cell.x, cell.y);
+              c.beginPath();
+              c.rect(0, 0, cell.w, cell.h);
+              c.clip();
+              for (const op of cell.ops) drawOp(c, op);
+              for (const [p, x, y, scale, color] of cell.glyphs) {
+                c.save();
+                c.translate(x, y);
+                c.scale(scale, scale);
+                c.fillStyle = color;
+                c.fill(p);
+                c.restore();
+              }
+              c.restore();
+            }
+            for (const op of n.ops) drawOp(c, op);
+          },
+          hitFunc: this.boxHit(n.w, n.h),
+        });
       } else if (n.type === "line") {
         node = new Konva.Shape({
           ...common,
@@ -1066,7 +1096,7 @@ export default {
         this.pending = false;
         const changes = this.selected.map((id) => this.nodes[id]).filter(Boolean).map((node) => {
           const change = { id: node.id(), x: node.x(), y: node.y(), rotation: node.rotation() };
-          if (["text", "shape", "image"].includes(node.getAttr("kind"))) {
+          if (["text", "shape", "image", "table"].includes(node.getAttr("kind"))) {
             change.width = node.width() * node.scaleX();
             change.height = node.height() * node.scaleY();
           } else if (node.getAttr("kind") === "group") {
