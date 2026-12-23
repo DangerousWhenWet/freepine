@@ -27,8 +27,17 @@ A label shows what Excel shows. If a cell contains 42 and Excel shows `0042`, th
 - **Hidden and filtered rows** are records too. Choose the rows to print in the Print dialog.
 - **Cells with an error**, such as `#N/A`, are missing data. Freepine warns you before it
   prints them.
-- **Dates in Excel's default short format** look different on each computer. Freepine shows
-  them as `2026-12-23`. To change this, set **Format** of the field to **Date**.
+
+## Choose a date format
+
+Excel's default short date looks different on each computer, for example `12/23/2026` or
+`23.12.2026`. When you add a field from such a column, Freepine sets it to `2026-12-23` and
+opens the **Date format** setting. Choose another format there, or **Custom** for your own
+pattern: `%d %b %Y` gives `23 Dec 2026`. The [expressions page](expressions.md#dates) lists the
+codes. The label then prints the same on every computer.
+
+If a column has a fixed date format in Excel, the field uses it. To change it, set **Format**
+to **Date**.
 
 ## If the file does not open
 

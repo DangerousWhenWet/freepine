@@ -13,6 +13,7 @@ from freepine.data import excel_source, paths, sql_source
 from freepine.data.csv_source import SourceUnavailable
 from freepine.dialogs import Frame
 from freepine.document.model import (
+    DATE_PATTERNS,
     Counter,
     DateFormat,
     ElementBase,
@@ -64,13 +65,24 @@ FORMAT_CHOICES = {
 }
 CLOCK_NAMES = {"date": "Print date", "time": "Print time"}
 THOUSANDS_CHOICES = {"": "None", ",": "1,234", ".": "1.234", " ": "1 234"}
-DATE_CHOICES = {"yyyy-mm-dd": "2026-12-18", "dd.mm.yyyy": "18.12.2026", "mm/dd/yyyy": "12/18/2026"}
+DATE_CHOICES = {
+    "yyyy-mm-dd": "2026-12-18",
+    "dd.mm.yyyy": "18.12.2026",
+    "mm/dd/yyyy": "12/18/2026",
+    "dd/mm/yyyy": "18/12/2026",
+    "dd mmm yyyy": "18 Dec 2026",
+    "custom": "Custom",
+}
 
 
 def source_place(source: Source) -> str:
     if isinstance(source, SqlSource):
         return sql_source.place(source)
     return f"{source.path} · {source.sheet}" if isinstance(source, XlsxSource) else source.path
+
+
+def _is_custom(value_format: Any) -> bool:
+    return isinstance(value_format, DateFormat) and value_format.pattern not in DATE_PATTERNS
 
 
 def is_excel(file: Path) -> bool:
@@ -165,6 +177,8 @@ class DataPanel(BoundFields):
                 v.column,
                 v.counter is not None,
                 v.format.kind if v.format else None,
+                _is_custom(v.format),
+                self._automatic_date(v),
                 v.clock,
                 v.expression is not None,
                 tuple(e.id for e in variable_uses(document, {v.id})),
@@ -451,6 +465,30 @@ class DataPanel(BoundFields):
                     self._counter_number(index, variable.id, "digits", "Digits")
                     self._next_number(index, variable.id)
 
+    def _automatic_date(self, variable: Variable) -> bool:
+        """The field's Excel column has dates without a fixed format (ADR-0052)."""
+        state = self.session().data.sources.get(variable.source or "")
+        return state is not None and variable.column in state.automatic_dates
+
+    def _date_pattern(
+        self, index: int, variable: Variable, get: Callable[[], str], make: Callable[[str], Command]
+    ) -> None:
+        """A preset, or a pattern of one's own with the codes of format_date."""
+
+        def get_choice() -> str:
+            return get() if get() in DATE_PATTERNS else "custom"
+
+        def choose(choice: str) -> Command:
+            # a custom pattern starts from the preset that it replaces
+            return make(DATE_PATTERNS.get(get(), get()) if choice == "custom" else choice)
+
+        choice = ui.select(DATE_CHOICES, label="Date format").props("dense")
+        self._field(choice.classes("w-full").mark(f"field-{index}-pattern"), get_choice, choose)
+        if _is_custom(variable.format):
+            custom = ui.input("Pattern").props("dense").classes("w-full")
+            self._field(custom.mark(f"field-{index}-custom"), get, make)
+            custom.tooltip("%d day, %m month, %b Dec, %y or %Y year, %H:%M time")
+
     def _clock_date_field(self, index: int, variable_id: str) -> None:
         def get() -> str:
             found = self._variable(variable_id).format
@@ -460,8 +498,7 @@ class DataPanel(BoundFields):
             value = {"kind": "date", "pattern": pattern}
             return SetVariable.build(self.document(), variable_id, "Change format", format=value)
 
-        pattern = ui.select(DATE_CHOICES, label="Date").props("dense")
-        self._field(pattern.classes("w-full").mark(f"field-{index}-pattern"), get, make)
+        self._date_pattern(index, self._variable(variable_id), get, make)
 
     def _format_fields(self, index: int, variable: Variable) -> None:
         """The value format of a field (ADR-0027)."""
@@ -507,7 +544,9 @@ class DataPanel(BoundFields):
 
             return get, make
 
-        choice = ui.select(FORMAT_CHOICES).props("prefix=Format aria-label=Format")
+        excel = self._excel(variable.source or "")
+        names = FORMAT_CHOICES | ({"none": "As in Excel"} if excel else {})
+        choice = ui.select(names).props("prefix=Format aria-label=Format")
         self._field(choice.classes("w-full").mark(f"field-{index}-format"), get_choice, set_choice)
         if isinstance(variable.format, NumberFormat):
             with ui.row().classes("w-full no-wrap gap-2"):
@@ -526,13 +565,15 @@ class DataPanel(BoundFields):
                     *setting("thousands"),
                 )
         elif isinstance(variable.format, DateFormat):
-            pattern = ui.select(DATE_CHOICES, label="Date").props("dense")
-            self._field(
-                pattern.classes("w-full").mark(f"field-{index}-pattern"), *setting("pattern")
-            )
-            ui.label("The data must hold ISO dates, such as 2026-12-18.").classes(
-                "text-xs text-grey-7"
-            )
+            self._date_pattern(index, variable, *setting("pattern"))
+            if self._automatic_date(variable):
+                note = "Excel shows these dates differently on each computer. Choose one format."
+            elif self._excel(variable.source or ""):
+                note = ""
+            else:
+                note = "The data must hold ISO dates, such as 2026-12-18."
+            if note:
+                ui.label(note).classes("text-xs text-grey-7").mark(f"field-{index}-date-note")
 
     def document(self) -> LabelDocument:
         return self.session().document
@@ -593,6 +634,8 @@ class DataPanel(BoundFields):
     def add_field(self, source_id: str, column: str) -> None:
         name = free_name(self.document(), column)
         variable = Variable(name=name, source=source_id, column=column)
+        if self._automatic_date(variable):
+            variable.format = DateFormat()  # shows the setting, to choose the format
         self._run(AddVariable(variable, f'Add field "{name}"'))
 
     def add_clock(self, clock: str) -> None:

@@ -11,6 +11,8 @@ from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from functools import lru_cache
 
+from freepine.expressions import DAYS, MONTHS
+
 CellValue = str | int | float | bool | Decimal | date | datetime | time | timedelta
 
 # Formats that follow the region settings of the computer: the short date and the date with
@@ -22,22 +24,6 @@ _COLOUR = re.compile(r"(black|blue|cyan|green|magenta|red|white|yellow|color ?\d
 _ELAPSED = re.compile(r"(h+|m+|s+)$", re.IGNORECASE)
 _ENGLISH = {0x09}  # the language part of a locale number
 _LITERALS = set("$-+/():!^&'~{}<>= .,")  # characters that need no quotes
-
-MONTHS = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-]
-DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 
 def is_automatic(number_format: str | None) -> bool:

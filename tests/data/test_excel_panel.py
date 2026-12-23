@@ -9,6 +9,7 @@ from openpyxl import Workbook
 
 from freepine import app, files
 from freepine.data.dataset import DataSet
+from freepine.data.formats import apply
 from freepine.document.model import (
     DateFormat,
     Expression,
@@ -195,3 +196,67 @@ async def test_a_file_that_cannot_be_read(tmp_path, pick):
         user.find(marker="link-file").click()
         await user.should_see("old.xls is an old Excel file or has a password.")
         assert app._current_session().document.sources == []
+
+
+# ------------------------------------------------------------------------- date formats
+
+
+@pytest.mark.parametrize(
+    ("pattern", "text"),
+    [
+        ("dd/mm/yyyy", "05/03/2026"),
+        ("dd mmm yyyy", "05 Mar 2026"),
+        ("exp %-d.%-m.%y", "exp 5.3.26"),
+    ],
+)
+def test_date_patterns(tmp_path, pattern, text):
+    workbook(tmp_path / "p.xlsx")
+    document = label(column("Made", format=DateFormat(pattern=pattern)))
+    assert from_json(to_json(document)) == document
+    assert dataset(tmp_path, document).values(0)["made"].text == text
+    assert apply(DateFormat(pattern=pattern), "2026-03-05") == text  # also from CSV and SQL
+
+
+def test_a_custom_pattern_can_show_the_time():
+    assert apply(DateFormat(pattern="%d.%m. %H:%M"), "2026-03-05T14:05") == "05.03. 14:05"
+
+
+@pytest.mark.parametrize("pattern", ["", "yyyy", "%Q", "%d %", "%d" * 60])
+def test_wrong_patterns_are_refused(pattern):
+    with pytest.raises(ValueError, match="pattern"):
+        DateFormat(pattern=pattern)
+
+
+async def test_a_field_of_automatic_dates_asks_for_a_format(tmp_path, pick):
+    pick.append(workbook(tmp_path / "p.xlsx"))
+    async with user_simulation(root=app.root) as user:
+        await user.open("/")
+        user.find(marker="tab-data").click()
+        user.find(marker="link-file").click()
+        await user.should_see("2 records")
+        panel = app._current_session()
+        source = panel.document.sources[0]
+        user.find(marker="add-field").click()
+        user.find(marker="add-field-Made").click()
+        await user.should_see(marker="field-0-pattern")
+        await user.should_see("Excel shows these dates differently on each computer.")
+        (choice,) = user.find(marker="field-0-pattern").elements
+        assert choice.value == "yyyy-mm-dd"
+        choice.value = "dd/mm/yyyy"
+        await user.should_not_see(marker="field-0-custom")
+        choice.value = "custom"
+        await user.should_see(marker="field-0-custom")
+        (custom,) = user.find(marker="field-0-custom").elements
+        assert custom.value == "%d/%m/%Y"  # it starts from the preset
+        user.find(marker="field-0-custom").clear().type("%b %Y").trigger("blur")
+        await user.should_see(marker="field-0-custom")
+        made = panel.document.variables[0]
+        assert (made.format.pattern, panel.data.values(0)[made.id].text) == ("%b %Y", "Mar 2026")
+        user.find(marker="field-0-custom").clear().type("%Q").trigger("blur")
+        await user.should_see(marker="field-0-custom")
+        assert panel.document.variables[0].format.pattern == "%b %Y"  # refused
+        user.find(marker="add-field").click()
+        user.find(marker="add-field-Price").click()
+        await user.should_see(marker="field-1-format")
+        assert panel.document.variables[1].format is None  # As in Excel
+        assert source.id == panel.document.variables[1].source

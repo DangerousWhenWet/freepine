@@ -14,13 +14,13 @@ import re
 import secrets
 import uuid
 from collections.abc import Iterable, Iterator
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from freepine.expressions import unique_names
+from freepine.expressions import EvaluationError, format_date, unique_names
 
 FORMAT = "freepine"
 FORMAT_VERSION = 1  # until 1.0.0 (ADR-0051)
@@ -228,14 +228,39 @@ class NumberFormat(Model):
     thousands: Literal["", ",", ".", " "] = ""
 
 
-DATE_PATTERNS = {"yyyy-mm-dd": "%Y-%m-%d", "dd.mm.yyyy": "%d.%m.%Y", "mm/dd/yyyy": "%m/%d/%Y"}
+DATE_PATTERNS = {
+    "yyyy-mm-dd": "%Y-%m-%d",
+    "dd.mm.yyyy": "%d.%m.%Y",
+    "mm/dd/yyyy": "%m/%d/%Y",
+    "dd/mm/yyyy": "%d/%m/%Y",
+    "dd mmm yyyy": "%d %b %Y",
+}
+MAX_DATE_PATTERN = 100
 
 
 class DateFormat(Model):
-    """A date preset for ISO dates in the data (ADR-0027)."""
+    """A date format for ISO dates in the data (ADR-0027) and Excel dates (ADR-0052).
+    `pattern`: a preset, or a pattern with the codes of format_date, such as "%d %b %Y"."""
 
     kind: Literal["date"] = "date"
-    pattern: Literal["yyyy-mm-dd", "dd.mm.yyyy", "mm/dd/yyyy"] = "yyyy-mm-dd"
+    pattern: Annotated[str, Field(max_length=MAX_DATE_PATTERN)] = "yyyy-mm-dd"
+
+    @field_validator("pattern")
+    @classmethod
+    def _known(cls, pattern: str) -> str:
+        if pattern not in DATE_PATTERNS:
+            if "%" not in pattern:
+                raise ValueError("A date pattern needs a code such as %Y, %m or %d.")
+            try:
+                format_date(datetime(2026, 12, 18), pattern)
+            except EvaluationError as error:
+                raise ValueError(str(error).removeprefix("format_date: ")) from error
+        return pattern
+
+    @property
+    def codes(self) -> str:
+        """The pattern with the codes of format_date."""
+        return DATE_PATTERNS.get(self.pattern, self.pattern)
 
 
 ValueFormat = Annotated[TextFormat | NumberFormat | DateFormat, Field(discriminator="kind")]
