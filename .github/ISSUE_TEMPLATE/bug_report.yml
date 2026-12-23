@@ -1,0 +1,61 @@
+name: Bug report
+description: Something in Freepine does not work.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Do not post passwords, confidential labels or production data.
+        A `.fpine-state` file holds the values of the labels that you printed.
+        For a security problem, use the [private report form](https://github.com/DangerousWhenWet/freepine/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: Freepine version
+      description: The version in the name of the file that you downloaded, or the output of `freepine --version`.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system
+      placeholder: Windows 11, Debian 13
+    validations:
+      required: true
+  - type: dropdown
+    id: package
+    attributes:
+      label: Package
+      options:
+        - Windows installer
+        - Windows portable ZIP
+        - Linux AppImage
+        - From source
+    validations:
+      required: true
+  - type: input
+    id: printer
+    attributes:
+      label: Printer, driver and label size
+      description: Only for a printing problem.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Choose ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+      description: Include the text of any error message. A screenshot or a small example label helps.
+    validations:
+      required: true
