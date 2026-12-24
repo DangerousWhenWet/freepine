@@ -105,6 +105,9 @@ def job_details(
 # ---------------------------------------------------------------- the History view
 
 
+NO_RESULT = "Freepine stopped before the print system answered. Check the printer."
+
+
 @dataclass(frozen=True)
 class HistoryEntry:
     """One job as the History view lists it."""
@@ -116,7 +119,7 @@ class HistoryEntry:
     printer: str
     records: list[int]  # record numbers, from 1
     numbers: list[Reservation]
-    outcome: str  # submitted, voided or unknown
+    outcome: str  # submitted, voided or unknown: the answer of the print system
     error: str
     label_count: int
     reprint_of: str | None
@@ -126,7 +129,7 @@ class HistoryEntry:
 
     @property
     def outcome_text(self) -> str:
-        return {"submitted": "Printed", "voided": "Failed"}.get(self.outcome, "Unknown")
+        return {"submitted": "Sent", "voided": "Failed"}.get(self.outcome, "Unknown")
 
 
 def history(jobs: Sequence[JobRecord]) -> list[HistoryEntry]:
@@ -146,7 +149,8 @@ def history(jobs: Sequence[JobRecord]) -> list[HistoryEntry]:
                 records=list(details.get("records", [step.record] if step else [])),
                 numbers=job.reservations,
                 outcome=job.outcome,
-                error=str((job.result or {}).get("error", "")),
+                error=str((job.result or {}).get("error", ""))
+                or (NO_RESULT if job.outcome == "unknown" else ""),
                 label_count=int(details.get("label_count", 0)),
                 reprint_of=job.reprint_of,
                 can_reprint=job.outcome == "submitted" and bool(details.get("labels")),
@@ -170,10 +174,10 @@ def history_groups(jobs: Sequence[JobRecord]) -> list[list[HistoryEntry]]:
 def series_title(group: Sequence[HistoryEntry]) -> str:
     latest = group[-1]
     total = latest.series.total
-    printed = len({e.series.number for e in group if e.outcome == "submitted"})
+    sent = len({e.series.number for e in group if e.outcome == "submitted"})
     failed = sum(e.outcome == "voided" for e in group)
     unknown = sum(e.outcome == "unknown" for e in group)
-    parts = ["Series", f"{printed} of {total} printed"]
+    parts = ["Series", f"{sent} of {total} sent"]
     if failed:
         parts.append(f"{failed} failed")
     if unknown:
@@ -229,7 +233,7 @@ def reprint(document: LabelDocument, job: JobRecord, files: ImageFiles | None = 
     no stored labels."""
     details = job.details or {}
     if job.outcome != "submitted":
-        raise ReprintError("Only a job that printed can be printed again.")
+        raise ReprintError("Only a job that was sent can be printed again.")
     if not details.get("labels"):
         raise ReprintError("This job has no stored labels to print again.")
     labels = []

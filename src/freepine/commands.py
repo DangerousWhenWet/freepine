@@ -234,8 +234,8 @@ def print_(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="freepine print",
         description="Print a label, once for each record.",
-        epilog="Exit status: 0 printed, 1 error, 2 wrong arguments, 3 not printed because of "
-        "warnings (see --anyway).",
+        epilog="Exit status: 0 sent, 1 error, 2 wrong arguments, 3 not printed because of "
+        "warnings (see --anyway), 4 no answer from the print system: the job can still print.",
     )
     add_label_arguments(parser)
     parser.add_argument("--printer", required=True, metavar="QUEUE", help="the print queue")
@@ -277,14 +277,14 @@ def print_(argv: list[str]) -> int:
         print(_summary(result))
     for note in result.notes:
         _say(f"warning: {note}")
-    return {"printed": 0, "dry-run": 0, "stopped": 3, "failed": 1}[result.outcome]
+    return {"sent": 0, "dry-run": 0, "stopped": 3, "failed": 1, "unknown": 4}[result.outcome]
 
 
 def _summary(result) -> str:
     count = "1 label" if result.labels == 1 else f"{result.labels:,} labels"
     numbers = "".join(f" {k}: {n['first']} to {n['last']}." for k, n in result.numbers.items())
     match result.outcome:
-        case "printed":
+        case "sent":
             return f"Sent {count} to {result.printer} (job {result.print_job}).{numbers}"
         case "dry-run":
             return f"Dry run: {count} for {result.printer}. Nothing was printed.{numbers}"

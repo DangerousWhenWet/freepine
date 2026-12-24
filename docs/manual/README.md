@@ -21,6 +21,9 @@ a value for each record, and print a set of labels together.
 [Images that change with the data](images.md) shows how to print a different mark or photo on
 each label.
 
+[Keep serial numbers safe](shared-folders.md) tells you how to print one label from more than
+one computer, and what to do when the print history is missing or damaged.
+
 ## Reference
 
 [Calculate values with expressions](expressions.md) lists the operators, functions and date

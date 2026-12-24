@@ -457,7 +457,7 @@ async def test_standalone_operator_has_no_editor(printing):
         user.find(marker="print-send").click()
         await user.should_see("Sent 1 label to Office")
         widget(user, "print-view").value = "history"
-        await user.should_see("Printed")
+        await user.should_see("Sent")
         await user.should_see("record 1")
         await user.should_see(marker="history-reprint")
 

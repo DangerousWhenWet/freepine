@@ -9,6 +9,7 @@ and appends one event. Nothing here imports NiceGUI.
 
 from __future__ import annotations
 
+import contextlib
 import getpass
 import json
 import os
@@ -27,6 +28,10 @@ FORMAT = "freepine-state"
 FORMAT_VERSION = 1  # follows the label format rules (ADR-0015, ADR-0016)
 LOCK_WAIT = 10.0  # seconds a writer retries a held lock
 LOCK_STALE = 60.0  # seconds after which a lock is removed
+LOCK_WATCH = 2.0  # seconds that a lock must stay the same before it is removed
+LOCK_TRIES = 3  # times that a writer starts again after it lost its lock
+# Problems of `LabelState.problem` that need Print anyway. The others stop printing.
+SOFT_PROBLEMS = ("missing", "damaged")
 SUFFIX = "-state"
 # Windows refuses to create or delete a file for a moment while another process still has
 # it open, for example a lock that was just released (#394).
@@ -130,7 +135,8 @@ class JobRecord:
 
     @property
     def outcome(self) -> str:
-        """`submitted`, `voided`, or `unknown` when the app stopped before the answer."""
+        """`submitted`, `voided`, or `unknown` when there was no answer, or when the app
+        stopped before the answer."""
         return self.result["outcome"] if self.result else "unknown"
 
     @property
@@ -153,6 +159,12 @@ class State:
     document_id: str | None = None  # None: there is no state file yet
     events: list[dict[str, Any]] = field(default_factory=list)
     skipped: int = 0  # complete lines that could not be read
+    noted: int = 0  # of these, the lines that a later note explains
+
+    @property
+    def damaged(self) -> int:
+        """Lines that cannot be read and that the user has not been warned about."""
+        return max(0, self.skipped - self.noted)
 
     def jobs(self) -> list[JobRecord]:
         """The jobs in the order they were reserved."""
@@ -199,6 +211,36 @@ class State:
         ]
 
 
+def _whole(value: Any) -> bool:
+    return type(value) is int
+
+
+def _readable(event: Any) -> bool:
+    """Whether an event has the fields that Freepine reads. Unknown types are fine."""
+    if not isinstance(event, dict) or not isinstance(event.get("type"), str):
+        return False
+    match event["type"]:
+        case "reserve":
+            items = event.get("counters", [])
+            return (
+                isinstance(event.get("job"), str)
+                and isinstance(items, list)
+                and all(
+                    isinstance(i, dict)
+                    and isinstance(i.get("variable"), str)
+                    and all(_whole(i.get(k)) for k in ("first", "last", "step"))
+                    for i in items
+                )
+            )
+        case "next":
+            return isinstance(event.get("variable"), str) and _whole(event.get("value"))
+        case "result":
+            return isinstance(event.get("job"), str) and isinstance(event.get("outcome"), str)
+        case "job":
+            return isinstance(event.get("job"), str)
+    return True
+
+
 def _seeds(
     state: State, counters: Mapping[str, Counter], seed: Mapping[str, int] | None
 ) -> list[dict[str, Any]]:
@@ -241,6 +283,7 @@ class StateFile:
         self._offset = 0
         self._identity: tuple[int, int] | None = None
         self._stale_note: str | None = None  # the holder of a stale lock that was removed
+        self._token = ""  # of the lock that this writer made
 
     def exists(self) -> bool:
         return self.path.exists()
@@ -278,12 +321,12 @@ class StateFile:
             event = json.loads(line.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
             event = None
-        if not isinstance(event, dict):
-            if line.strip():
-                state.skipped += 1
-            return
         if state.document_id is None:
-            if event.get("type") != "header" or event.get("format") != FORMAT:
+            if (
+                not isinstance(event, dict)
+                or event.get("type") != "header"
+                or event.get("format") != FORMAT
+            ):
                 raise StateError(f"{self.path.name} is not a Freepine state file.")
             version = event.get("format_version")
             if not isinstance(version, int) or version < 1:
@@ -294,12 +337,19 @@ class StateFile:
                 raise ForeignState(self.path, str(event.get("document_id")), self.document_id)
             state.document_id = event["document_id"]
             return
+        if not _readable(event):
+            state.skipped += 1 if line.strip() else 0
+            return
+        if event["type"] == "note" and _whole(event.get("skipped")):
+            state.noted += event["skipped"]
         state.events.append(event)
 
     # ------------------------------------------------------------ writing
 
     def _take_lock(self) -> None:
         deadline = time.monotonic() + LOCK_WAIT
+        seen: tuple[int, ...] | None = None  # the lock that this writer waits for
+        since = 0.0
         while True:
             try:
                 handle = os.open(self.lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
@@ -310,7 +360,7 @@ class StateFile:
                 continue
             except FileExistsError:
                 try:
-                    age = time.time() - self.lock.stat().st_mtime
+                    stat = self.lock.stat()
                 except FileNotFoundError:
                     continue  # released meanwhile
                 except PermissionError:
@@ -318,22 +368,93 @@ class StateFile:
                         raise
                     self.sleep(0.1)
                     continue
-                if age > LOCK_STALE:
-                    holder = self._holder()
-                    self.lock.unlink(missing_ok=True)
-                    self._stale_note = holder
-                    continue
+                found = (stat.st_mtime_ns, stat.st_ino, stat.st_size)
+                if found != seen:
+                    seen, since = found, time.monotonic()
+                elif time.monotonic() - since >= LOCK_WATCH and self._is_stale(stat):
+                    if self._remove_stale():
+                        continue
+                    seen = None  # another writer was faster
                 if time.monotonic() >= deadline:
                     raise LockBusy(self.lock, self._holder()) from None
                 self.sleep(0.1)
                 continue
-            with os.fdopen(handle, "w", encoding="utf-8") as file:
-                json.dump({**_who(), "pid": os.getpid(), "time": self.clock().isoformat()}, file)
+            self._token = uuid.uuid4().hex
+            holder = {
+                **_who(),
+                "pid": os.getpid(),
+                "time": self.clock().isoformat(),
+                "token": self._token,
+            }
+            try:
+                with os.fdopen(handle, "w", encoding="utf-8") as file:
+                    json.dump(holder, file)
+            except BaseException:  # for example a full disk: do not leave the lock
+                with contextlib.suppress(OSError):
+                    self.lock.unlink(missing_ok=True)
+                raise
             return
+
+    def _is_stale(self, lock: os.stat_result) -> bool:
+        """Whether a lock is so old that its writer has stopped. The age is the difference to
+        a new file in the same folder: a file server sets both times, so the clock of this
+        computer does not matter (#405)."""
+        probe = self.lock.with_name(f"{self.lock.name}.{uuid.uuid4().hex}")
+        try:
+            probe.write_bytes(b"0")
+            now = probe.stat().st_mtime
+        except OSError:
+            return False  # keep waiting
+        finally:
+            self._delete(probe)
+        return abs(now - lock.st_mtime) > LOCK_STALE
+
+    def _remove_stale(self) -> bool:
+        """Remove the lock of a writer that stopped. Only one of the writers that wait can
+        rename it, so nobody deletes a lock that is new by then without noticing: its owner
+        checks its token before it writes."""
+        aside = self.lock.with_name(f"{self.lock.name}.{uuid.uuid4().hex}")
+        holder = self._holder()
+        try:
+            before = self.lock.read_bytes()
+            os.rename(self.lock, aside)
+        except OSError:
+            return False
+        try:
+            stale = aside.read_bytes() == before
+        except OSError:
+            stale = False
+        self._delete(aside)
+        if stale:
+            self._stale_note = holder
+        return stale
+
+    def _delete(self, file: Path) -> None:
+        """Delete a file that only this writer uses. On Windows, another program, such as a
+        virus scanner, can have it open for a moment."""
+        for _ in range(20):
+            try:
+                file.unlink(missing_ok=True)
+                return
+            except OSError:
+                self.sleep(0.05)
+
+    def _owns_lock(self) -> bool:
+        """Whether the lock is still the one that this writer made."""
+        deadline = time.monotonic() + LOCK_WAIT
+        while True:
+            try:
+                return json.loads(self.lock.read_text(encoding="utf-8"))["token"] == self._token
+            except PermissionError:
+                if not RETRY_REFUSED or time.monotonic() >= deadline:
+                    return False
+                self.sleep(0.1)
+            except (OSError, ValueError, KeyError, TypeError):
+                return False
 
     def _release_lock(self) -> None:
         deadline = time.monotonic() + LOCK_WAIT
-        while True:
+        while self._owns_lock():
             try:
                 self.lock.unlink(missing_ok=True)
                 return
@@ -360,52 +481,59 @@ class StateFile:
         reservation computes its numbers from what other writers have reserved."""
         self._stale_note = None
         try:
-            self._take_lock()
+            for _ in range(LOCK_TRIES):
+                self._take_lock()
+                try:
+                    state = self.read()
+                    lines = self._preface(state)
+                    lines += events_for(state)
+                    if self._owns_lock():  # not after this computer slept (#405)
+                        self._write(lines)
+                        return self.read()
+                finally:
+                    self._release_lock()
+            raise LockBusy(self.lock, self._holder())
         except OSError as error:
             raise StateError(
                 f"Cannot write {self.path.name}: {error.strerror or error}."
             ) from error
-        try:
-            state = self.read()
-            lines = []
-            if state.document_id is None:
-                header = {
+
+    def _preface(self, state: State) -> list[Mapping[str, Any]]:
+        """The header of a new file, and a note about a lock that was removed."""
+        lines: list[Mapping[str, Any]] = []
+        if state.document_id is None:
+            lines.append(
+                {
                     "type": "header",
                     "format": FORMAT,
                     "format_version": FORMAT_VERSION,
                     "document_id": self.document_id,
                 }
-                lines.append(header)
-            if self._stale_note is not None:
-                lines.append(
-                    {
-                        "type": "note",
-                        "time": self.clock().isoformat(),
-                        "text": "Removed a stale lock"
-                        + (f" of {self._stale_note}" if self._stale_note else "")
-                        + ".",
-                    }
-                )
-            lines += events_for(state)
-            self._write(lines)
-            return self.read()
-        except OSError as error:
-            raise StateError(
-                f"Cannot write {self.path.name}: {error.strerror or error}."
-            ) from error
-        finally:
-            self._release_lock()
+            )
+        if self._stale_note is not None:
+            of = f" of {self._stale_note}" if self._stale_note else ""
+            lines.append(self._note(f"Removed a stale lock{of}."))
+        return lines
+
+    def _note(self, text: str, **more: Any) -> dict[str, Any]:
+        return {"type": "note", "time": self.clock().isoformat(), "text": text, **more}
 
     def _write(self, events: Sequence[Mapping[str, Any]]) -> None:
-        text = "".join(
-            json.dumps(e, ensure_ascii=False, separators=(",", ":")) + "\n" for e in events
-        )
+        def lines(events: Sequence[Mapping[str, Any]]) -> str:
+            return "".join(
+                json.dumps(e, ensure_ascii=False, separators=(",", ":")) + "\n" for e in events
+            )
+
+        text = lines(events)
         with self.path.open("ab") as file:
             if file.tell() > 0:
                 with self.path.open("rb") as check:
                     check.seek(-1, os.SEEK_END)
-                    if check.read(1) != b"\n":  # an earlier write stopped: end its line
-                        text = "\n" + text
+                    if check.read(1) != b"\n":
+                        # An earlier write stopped, so its job was not sent. End its line: it
+                        # is harmless, and the note says so (#406).
+                        note = self._note("Ended a line that was not complete.", skipped=1)
+                        text = "\n" + lines([note]) + text
             file.write(text.encode("utf-8"))
             file.flush()
             if DURABLE:
@@ -427,12 +555,19 @@ class StateFile:
         first number is the next value read under the lock, unless the user set one in
         `first`. `seed` holds next values from before the file existed (an old label's
         stored next value, or the counters of an unsaved label): when this write makes the
-        file, they become `next` events first. Returns the job ID and the reservations."""
+        file, they become `next` events first. Returns the job ID and the reservations.
+
+        The reservation is read back: when another writer reserved the same numbers just
+        before it, in spite of the lock, this one reserves again (#405)."""
         job_id = job_id or str(uuid.uuid4())
         made: list[Reservation] = []
+        known = 0  # events that the numbers were computed from
 
         def events(state: State) -> list[dict[str, Any]]:
+            nonlocal known
+            known = len(state.events)
             made.clear()
+            damaged = state.damaged
             seeds = _seeds(state, counters, seed)
             if seeds:
                 state = State(state.document_id, [*state.events, *seeds])
@@ -443,8 +578,10 @@ class StateFile:
                 step = counters[variable].step
                 start = (first or {}).get(variable, next_values[variable])
                 made.append(Reservation(variable, start, start + (count - 1) * step, step))
+            warned = f"Printed after a warning about damaged lines: {damaged}."
             return [
                 *seeds,
+                *([self._note(warned, skipped=damaged)] if made and damaged else []),
                 {
                     "type": "reserve",
                     "job": job_id,
@@ -456,18 +593,37 @@ class StateFile:
                 },
             ]
 
-        self.transact(events)
-        return job_id, list(made)
+        for _ in range(LOCK_TRIES):
+            added = self.transact(events).events[known:]
+            ours = next(
+                (n for n, e in enumerate(added) if e["type"] == "reserve" and e["job"] == job_id),
+                None,
+            )
+            if ours is None:
+                raise StateError(f"The numbers could not be saved in {self.path.name}. Try again.")
+            others = [e for e in added[:ours] if e["type"] == "reserve"]
+            taken = any(
+                i["variable"] == r.variable and i["first"] <= r.last and r.first <= i["last"]
+                for e in others
+                for i in e.get("counters", [])
+                for r in made
+            )
+            if not taken:
+                return job_id, list(made)
+            if first:  # chosen by the user: do not print other numbers without a question
+                break
+        raise StateError("Another program just used the same numbers. Check the first number.")
 
-    def result(self, job_id: str, submitted: bool, error: str = "") -> None:
+    def result(self, job_id: str, submitted: bool | None, error: str = "") -> None:
         self.append(self.result_event(job_id, submitted, error))
 
-    def result_event(self, job_id: str, submitted: bool, error: str = "") -> dict[str, Any]:
+    def result_event(self, job_id: str, submitted: bool | None, error: str = "") -> dict[str, Any]:
+        """`submitted`: None when the print system gave no answer, so the job may print."""
         event: dict[str, Any] = {
             "type": "result",
             "job": job_id,
             "time": self.clock().isoformat(),
-            "outcome": "submitted" if submitted else "voided",
+            "outcome": {True: "submitted", False: "voided", None: "unknown"}[submitted],
         }
         if not submitted:
             event["error"] = error
@@ -559,6 +715,7 @@ class LabelState:
 
         - `save`: the file on disk has no document ID yet: save first.
         - `missing`: no state file, and the label has counters: Print anyway.
+        - `damaged`: lines cannot be read, and the label has counters: Print anyway.
         - `foreign`, `newer`, `error`: the state file cannot be used; no numbers print.
         """
         if self.file is None:
@@ -584,6 +741,14 @@ class LabelState:
                 "missing",
                 f"No print history found for this label ({self.file.path.name}). "
                 f"Numbers start at {numbers}.",
+            )
+        if state.damaged and counters:
+            lines = "a damaged line" if state.damaged == 1 else f"{state.damaged} damaged lines"
+            numbers = ", ".join(str(n) for n in state.next_values(counters).values())
+            return (
+                "damaged",
+                f"The print history ({self.file.path.name}) has {lines}, so some used numbers "
+                f"can be missing. The next number is {numbers}: check that it is not used.",
             )
         return None
 
@@ -668,11 +833,12 @@ class LabelState:
     def finish(
         self,
         job_id: str | None,
-        submitted: bool,
+        submitted: bool | None,
         error: str = "",
         details: Mapping[str, Any] | None = None,
     ) -> None:
-        """The print system answered. Raises StateError: the numbers stay used anyway."""
+        """The print system answered, or not (`submitted` is None). Raises StateError: the
+        numbers stay used anyway."""
         if self.file is None or job_id is None:
             return
         events = [self.file.result_event(job_id, submitted, error)]

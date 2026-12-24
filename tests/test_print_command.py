@@ -22,6 +22,7 @@ from freepine.document.model import (
     Variable,
     VariableRun,
 )
+from freepine.printing.cups import NoAnswer
 from freepine.printing.history import document_hash, reprint
 from freepine.printing.state import LabelState, StateError, StateFile, state_path
 
@@ -67,7 +68,10 @@ def run(capsys, path, *arguments, printer="PT-D600"):
         ["print", str(path), "--printer", printer, "--format", "json", *map(str, arguments)]
     )
     result = json.loads(capsys.readouterr().out)
-    assert status == {"printed": 0, "dry-run": 0, "stopped": 3, "failed": 1}[result["status"]]
+    assert (
+        status
+        == {"sent": 0, "dry-run": 0, "stopped": 3, "failed": 1, "unknown": 4}[result["status"]]
+    )
     return result
 
 
@@ -83,7 +87,7 @@ def printed(printer):
 def test_print_sends_every_record_and_keeps_a_history(tmp_path, capsys, printer):
     path = label(tmp_path, [column("Part")], ["P-1,1", "P-2,1"])
     result = run(capsys, path, "--copies", 2)
-    assert (result["status"], result["labels"], result["pages"]) == ("printed", 4, None)
+    assert (result["status"], result["labels"], result["pages"]) == ("sent", 4, None)
     assert (result["printer"], result["print_job"]) == ("PT-D600", "PT-D600-1")
     assert result["problems"] == [] and result["error"] is None
     assert printed(printer) == [["P-1", "P-1", "P-2", "P-2"]]
@@ -92,6 +96,16 @@ def test_print_sends_every_record_and_keeps_a_history(tmp_path, capsys, printer)
     assert (job.job_id, job.outcome) == (result["history_job"], "submitted")
     assert (job.details["printer"], job.details["label_count"]) == ("PT-D600", 4)
     assert [r for r, _ in reprint(container.load(path).document, job).labels] == [0, 0, 1, 1]
+
+
+def test_no_answer_is_not_a_failure(tmp_path, capsys, printer):
+    path = label(tmp_path, [column("Part")], ["P-1,1"])
+    printer.fail = NoAnswer()
+    result = run(capsys, path)
+    assert result["status"] == "unknown" and "can still print" in result["error"]
+    assert history(path).jobs()[0].outcome == "unknown"
+    assert main(["print", str(path), "--printer", "Office"]) == 4
+    assert "can still print" in capsys.readouterr().out
 
 
 def test_the_text_output(tmp_path, capsys):
@@ -130,7 +144,7 @@ def test_warnings_stop_the_job_until_anyway(tmp_path, capsys, printer):
     assert main(["print", str(path), "--printer", "Office"]) == 3
     shown = capsys.readouterr()
     assert "Use --anyway" in shown.out and '"Qty" is empty.' in shown.err
-    assert run(capsys, path, "--anyway")["status"] == "printed"
+    assert run(capsys, path, "--anyway")["status"] == "sent"
 
 
 def test_a_dry_run_reports_warnings_too(tmp_path, capsys):
@@ -213,7 +227,7 @@ def test_slots_on_a_sheet(tmp_path, capsys, printer):
     )
     path = label(tmp_path, [column("Part")], ["P-1,1", "P-2,1", "P-3,1"], media=sheet)
     result = run(capsys, path, "--start", 5, "--anyway")
-    assert (result["status"], result["pages"]) == ("printed", 2)
+    assert (result["status"], result["pages"]) == ("sent", 2)
     assert printer.jobs[0]["slots"].start == 5
     assert run(capsys, path, "--start", 7)["status"] == "failed"
     assert len(printer.jobs) == 1

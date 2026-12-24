@@ -106,8 +106,9 @@ no print history yet.
 | 1 | An error: nothing was printed |
 | 2 | The options are not correct |
 | 3 | Nothing was printed, because of warnings. See `--anyway` |
+| 4 | The print system did not answer. The job can still print: check the printer before you try again |
 
-The JSON has `status` (`printed`, `dry-run`, `stopped` or `failed`), `labels`, `pages`,
+The JSON has `status` (`sent`, `dry-run`, `stopped`, `failed` or `unknown`), `labels`, `pages`,
 `print_job` (the job ID of the print system), `history_job` (the ID in the print history),
 `numbers` (the first and last number of each counter), `error`, and `records`, `printing` and
 `problems` as in `validate`.

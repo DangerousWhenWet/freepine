@@ -191,8 +191,21 @@ def identity(queue: str, ppd: PpdInfo | None = None) -> PrinterIdentity:
 # ---------------------------------------------------------------- printers and jobs
 
 
+SUBMIT_LIMIT = 60  # seconds that the print system has to take a job
+
+
 class PrintError(RuntimeError):
     """CUPS did not take the job. The message is for the user."""
+
+
+class NoAnswer(PrintError):
+    """The print system did not answer in time. It can have the job, and print it (#407)."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            f"The print system did not answer in {SUBMIT_LIMIT} seconds. The job can still "
+            "print: check the printer before you print again."
+        )
 
 
 @dataclass
@@ -263,8 +276,10 @@ def submit(
     environment = {**os.environ, "LC_ALL": "C"}
     command = lp_command(queue, page_width, page_height, title, page_name)
     try:
-        result = run(command, input=pdf, capture_output=True, env=environment, timeout=60)
-    except (OSError, subprocess.TimeoutExpired) as error:
+        result = run(command, input=pdf, capture_output=True, env=environment, timeout=SUBMIT_LIMIT)
+    except subprocess.TimeoutExpired as error:
+        raise NoAnswer from error
+    except OSError as error:
         raise PrintError(f"The print system did not respond: {error}") from error
     output = result.stdout.decode("utf-8", "replace")
     match = _REQUEST.search(output)

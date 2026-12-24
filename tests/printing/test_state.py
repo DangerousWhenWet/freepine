@@ -161,7 +161,7 @@ def test_an_incomplete_last_line_is_ignored_and_then_ended(label):
     _, (made,) = StateFile(label, DOC).reserve(COUNTERS, {"serial": 1})
     assert made.first == 1003
     reread = StateFile(label, DOC).read()
-    assert reread.skipped == 1  # the broken line, now complete but not JSON
+    assert (reread.skipped, reread.damaged) == (1, 0)  # the note says that it is harmless
     assert reread.next_values(COUNTERS)["serial"] == 1004
 
 
@@ -192,7 +192,13 @@ def test_a_held_lock_is_waited_for_then_refused(label, monkeypatch):
     assert not state_path(label).exists()
 
 
-def test_a_stale_lock_is_removed_with_a_note(label):
+@pytest.fixture
+def quick(monkeypatch):
+    """A stale lock is removed after a short look."""
+    monkeypatch.setattr(state_module, "LOCK_WATCH", 0.05)
+
+
+def test_a_stale_lock_is_removed_with_a_note(label, quick):
     states = StateFile(label, DOC)
     states.lock.write_text(json.dumps({"user": "ana", "computer": "line-2"}))
     old = time.time() - 120
@@ -202,6 +208,163 @@ def test_a_stale_lock_is_removed_with_a_note(label):
     assert kinds == ["header", "note", "test"]
     assert "ana on line-2" in lines(state_path(label))[1]["text"]
     assert not states.lock.exists()
+
+
+def make_old(lock, seconds=120):
+    old = time.time() - seconds
+    os.utime(lock, (old, old))
+
+
+def test_the_clock_of_this_computer_does_not_make_a_lock_stale(label, quick, monkeypatch):
+    monkeypatch.setattr(state_module, "LOCK_WAIT", 0.5)
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 90)
+    states = StateFile(label, DOC)
+    states.lock.write_text(json.dumps({"user": "ana", "computer": "line-2"}))
+    with pytest.raises(LockBusy):
+        states.reserve(COUNTERS, {"serial": 1})
+    assert states.lock.exists()
+
+
+def test_two_writers_that_wait_for_one_stale_lock(label, quick, monkeypatch):
+    """The second writer judged the old lock, but the first has made a new one since."""
+    first, second = StateFile(label, DOC), StateFile(label, DOC)
+    first.lock.write_text("{}")
+    make_old(first.lock)
+    is_stale, made = StateFile._is_stale, []
+
+    def judge(self, stat):
+        found = is_stale(self, stat)
+        if self is second and found and not made:
+            made.append(first.reserve(COUNTERS, {"serial": 1})[1][0].first)
+        return found
+
+    monkeypatch.setattr(StateFile, "_is_stale", judge)
+    made.append(second.reserve(COUNTERS, {"serial": 1})[1][0].first)
+    assert made == [1001, 1002]
+    assert not list(label.parent.glob("*.lock*"))
+
+
+def test_a_writer_that_lost_its_lock_starts_again(label, quick):
+    """The computer slept while it had the lock, and another writer took over."""
+    slow, other = StateFile(label, DOC), StateFile(label, DOC)
+    made, real = [], slow._preface
+
+    def sleeps(state):
+        if not made:
+            make_old(slow.lock)
+            made.append(other.reserve(COUNTERS, {"serial": 1})[1][0].first)
+        return real(state)
+
+    slow._preface = sleeps
+    made.append(slow.reserve(COUNTERS, {"serial": 1})[1][0].first)
+    assert made == [1001, 1002]
+
+
+def test_a_writer_never_deletes_the_lock_of_another(label):
+    states = StateFile(label, DOC)
+    states._take_lock()
+    states.lock.write_text(json.dumps({"token": "another"}))
+    states._release_lock()
+    assert states.lock.exists()
+
+
+@pytest.mark.parametrize("chosen", [None, {"serial": 1001}])
+def test_a_writer_that_sleeps_in_the_last_moment(label, chosen):
+    """It checked its lock, and slept before it wrote. The lock cannot help here: the
+    writer finds the other reservation when it reads its own."""
+    slow, other = StateFile(label, DOC), StateFile(label, DOC)
+    made, real = [], slow._write
+
+    def sleeps(events):
+        if not made:
+            slow.lock.unlink()
+            made.append(other.reserve(COUNTERS, {"serial": 2})[1][0])
+        real(events)
+
+    slow._write = sleeps
+    if chosen:
+        with pytest.raises(StateError, match="just used the same numbers"):
+            slow.reserve(COUNTERS, {"serial": 1}, chosen)
+        return
+    job, (again,) = slow.reserve(COUNTERS, {"serial": 1})
+    assert (made[0].first, made[0].last) == (1001, 1002)
+    assert again.first == 1003
+    assert [j.job_id for j in slow.read().jobs()].count(job) == 1
+
+
+def test_a_lock_is_not_left_when_it_cannot_be_written(label, monkeypatch):
+    def full(*args, **options):
+        raise OSError(28, "No space left on device")
+
+    states = StateFile(label, DOC)
+    monkeypatch.setattr(state_module.json, "dump", full)
+    with pytest.raises(StateError, match="No space left"):
+        states.test("p")
+    assert not states.lock.exists()
+
+
+# ---------------------------------------------------------------- damaged lines (#406)
+
+
+def damage(label, number, text):
+    path = state_path(label)
+    found = path.read_text().splitlines()
+    found[number] = text
+    path.write_text("\n".join(found) + "\n")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"type":"reserve","job":"x","coun#',
+        '{"type":"reserve","job":"x","counters":[{"variable":"serial","first":1001}]}',
+        '{"type":"next","variable":"serial"}',
+        '{"type":"next","variable":"serial","value":"many"}',
+        '{"job":"x"}',
+        "[]",
+    ],
+)
+def test_a_damaged_line_needs_print_anyway_once(label, text):
+    document = counter_label()
+    StateFile(label, document.document_id).reserve({"serial": Counter()}, {"serial": 10})
+    damage(label, 1, text)
+    state = LabelState(document, label)
+    kind, message = state.problem()
+    assert kind == "damaged" and kind in state_module.SOFT_PROBLEMS
+    assert "a damaged line" in message and "The next number is 1001:" in message
+    state.reserve({"serial": 1}, {"serial": 1011})
+    assert state.problem() is None
+    assert LabelState(document, label).problem() is None
+    assert state.next_values() == {"serial": 1012}
+    damage(label, -1, "{")  # another one, later
+    assert LabelState(document, label).problem()[0] == "damaged"
+
+
+def test_a_damaged_line_does_not_matter_without_counters(label):
+    document = LabelDocument(document_id=DOC, media=Media(width=50, height=30))
+    states = LabelState(document, label)
+    states.reserve({})
+    damage(label, 1, "{")
+    assert states.file.read() and LabelState(document, label).problem() is None
+
+
+def test_an_incomplete_line_gives_no_warning(label):
+    document = counter_label()
+    states = LabelState(document, label)
+    states.reserve({"serial": 1})
+    with state_path(label).open("a") as file:
+        file.write('{"type": "reserve", "job"')
+    assert states.problem() is None
+    states.reserve({"serial": 1})
+    assert LabelState(document, label).problem() is None
+
+
+def test_a_job_without_an_answer_is_unknown(label):
+    states = StateFile(label, DOC)
+    job, _ = states.reserve(COUNTERS, {"serial": 1})
+    states.result(job, None, "no answer")
+    assert states.read().jobs()[0].outcome == "unknown"
 
 
 def refuse(monkeypatch, name, times):
