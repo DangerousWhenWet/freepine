@@ -63,3 +63,4 @@ Use the next free number. File name: `NNNN-short-title.md`.
 | [0050](0050-python-forms-in-expressions.md) | Python functions, text methods, subscripts and powers in expressions | Accepted |
 | [0051](0051-0x-releases-are-pre-releases.md) | 0.x releases are pre-releases, and 1.0.0 freezes the file format | Accepted |
 | [0052](0052-excel-sources.md) | Excel sources | Accepted |
+| [0053](0053-encrypted-database-connections.md) | Encrypted database connections | Accepted |

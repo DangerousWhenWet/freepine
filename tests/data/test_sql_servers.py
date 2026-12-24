@@ -391,6 +391,7 @@ async def test_the_editor_tests_with_the_password_and_saves_it(fake_postgresql, 
             widget(user, "sql-database").value = "stock"
             widget(user, "sql-user").value = "labels"
             widget(user, "sql-password").value = "secret"
+            widget(user, "sql-encryption").value = "verified"
             widget(user, "sql-query").value = "SELECT pn FROM parts"
             user.find(marker="sql-test").click()
             await user.should_see("2 rows returned")
@@ -400,6 +401,7 @@ async def test_the_editor_tests_with_the_password_and_saves_it(fake_postgresql, 
             user.find(marker="sql-save").click()
             await user.should_not_see(marker="sql-dialog")
             (source,) = app._current_session().document.sources
+            assert source.encryption == "verified"
             assert credentials.get(source) == "secret"
             assert "secret" not in source.model_dump_json()
             await user.should_see("2 records")

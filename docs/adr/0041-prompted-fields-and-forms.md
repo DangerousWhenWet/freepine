@@ -153,8 +153,9 @@ The dialog study (#225) designs the form. The starting point, from the review on
 - Scan-and-print stations need no keyboard or mouse after the label is open.
 - Per-label prompts make a job interactive. They print slower than one job, because each
   label is sent alone.
-- The regular expression of `pattern` runs on at most 1,000 characters. A badly written
-  pattern can still be slow; the Data panel tests a pattern when it is saved.
+- The regular expression of `pattern` runs on at most 1,000 characters and for at most half a
+  second (#422). Python's `re` cannot be stopped, so the check uses the `regex` package
+  (Apache-2.0 and CNRI-Python). A value that takes longer is refused.
 
 ## Alternatives considered
 
