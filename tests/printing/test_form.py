@@ -87,6 +87,7 @@ def test_a_label_without_prompts_has_an_empty_form():
         ({"input": "text", "required": False}, " ", "valid", ""),
         ({"input": "text", "pattern": r"WO-\d{3}"}, "WO-12", "malformed", "expected form"),
         ({"input": "text", "pattern": r"WO-\d{3}"}, "WO-123", "valid", ""),
+        ({"input": "text", "pattern": r"(a|aa)+$"}, "a" * 60 + "!", "malformed", "too long"),
         ({"input": "text", "max_length": 3}, "abcd", "malformed", "at most 3 characters"),
         ({"input": "text", "required": False, "max_length": 3}, "abcd", "malformed", "at most"),
         ({"input": "number"}, "1,5", "malformed", "Use a point for decimals."),

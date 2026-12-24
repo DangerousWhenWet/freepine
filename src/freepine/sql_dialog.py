@@ -9,7 +9,7 @@ from pathlib import Path
 from nicegui import run, ui
 from pydantic import ValidationError
 
-from freepine.data import credentials, paths, sql_source
+from freepine.data import credentials, paths, sql_source, tls
 from freepine.data.csv_source import SourceUnavailable
 from freepine.data.dataset import document_dir
 from freepine.dialogs import Frame
@@ -113,6 +113,16 @@ class SqlDialog:
                 ui.label("Kept in the keyring of this computer, not in the file.").classes(
                     "text-xs text-grey-7 self-end flex-1"
                 )
+            with ui.row().classes("w-full no-wrap gap-2") as self.encryption_row:
+                self.encryption = ui.select(
+                    {key or "": name for key, name in tls.NAMES.items()},
+                    label="Encryption",
+                    value=(source.encryption or "") if source else "",
+                )
+                self.encryption.props("outlined dense").classes("flex-1").mark("sql-encryption")
+                ui.label("A trusted certificate also proves that it is the right server.").classes(
+                    "text-xs text-grey-7 self-center flex-1"
+                )
             with ui.row().classes("w-full no-wrap gap-2") as self.odbc_row:
                 self.odbc_driver = ui.input(
                     "ODBC driver",
@@ -151,6 +161,7 @@ class SqlDialog:
             self.database,
             self.user,
             self.password,
+            self.encryption,
             self.odbc_driver,
             self.options,
             self.row_limit,
@@ -234,6 +245,7 @@ class SqlDialog:
         self.server_row.set_visibility(driver != "sqlite")
         self.secret_row.set_visibility(driver != "sqlite")
         self.odbc_row.set_visibility(driver == "odbc")
+        self.encryption_row.set_visibility(driver in ("postgresql", "mysql"))
         if driver in DEFAULT_PORTS and not self.port.value:
             self.port.value = DEFAULT_PORTS[driver]
         self.query.language = LANGUAGES[driver]
@@ -270,6 +282,8 @@ class SqlDialog:
             if driver == "odbc":
                 fields["odbc_driver"] = (self.odbc_driver.value or "").strip() or None
                 fields["options"] = (self.options.value or "").strip() or None
+            else:
+                fields["encryption"] = self.encryption.value or None
             fields["host"] = (self.host.value or "").strip() or None
             fields["port"] = int(self.port.value) if self.port.value else None
             fields["database"] = (self.database.value or "").strip() or None

@@ -7,14 +7,14 @@ import os
 import re
 import sqlite3
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import date, datetime
 from datetime import time as clock
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import quote
 
-from freepine.data import paths
+from freepine.data import paths, tls
 from freepine.data.csv_source import SourceUnavailable, Table, column_names
 from freepine.document.model import SqlSource
 
@@ -222,6 +222,41 @@ def _fetch(cursor, row_limit: int) -> Result:
     return table(names, cursor.fetchmany(row_limit + 1), row_limit)
 
 
+@contextlib.contextmanager
+def _certificates(source: SqlSource) -> Iterator[str | None]:
+    """The file of trusted certificates, when the connection checks the server (ADR-0053)."""
+    if source.encryption != "verified":
+        yield None
+        return
+    try:
+        files = contextlib.ExitStack()
+        file = files.enter_context(tls.trusted_certificates())
+    except OSError as error:
+        raise SourceUnavailable(f"The certificate cannot be checked: {error}.") from error
+    with files:
+        yield file
+
+
+def _postgresql_tls(source: SqlSource, certificates: str | None) -> dict[str, str]:
+    """libpq's settings. Kerberos encryption (GSS) is off when TLS is required, because
+    libpq would use it instead and not check the certificate."""
+    if source.encryption is None:
+        return {}  # libpq uses TLS when the server offers it
+    if source.encryption == "off":
+        return {"sslmode": "disable", "gssencmode": "disable"}
+    if source.encryption == "required":
+        return {"sslmode": "require", "gssencmode": "disable"}
+    return {"sslmode": "verify-full", "gssencmode": "disable", "sslrootcert": certificates or ""}
+
+
+def _mysql_tls(source: SqlSource, certificates: str | None) -> dict[str, object]:
+    if source.encryption is None:
+        return {}  # PyMySQL 1.2 uses TLS when the server offers it
+    if source.encryption == "off":
+        return {"ssl_disabled": True}
+    return {"ssl": tls.context(source.encryption == "verified", certificates)}
+
+
 def read_postgresql(source: SqlSource, password: str | None, connect=None) -> Result:
     """Run the query on PostgreSQL in a read-only transaction with a time limit."""
     import psycopg
@@ -230,15 +265,17 @@ def read_postgresql(source: SqlSource, password: str | None, connect=None) -> Re
     text, values = _bound(source, "pyformat")
     limit_ms = int(TIME_LIMIT * 1000)
     try:
-        connection = connect(
-            host=source.host,
-            port=source.port,
-            dbname=source.database,
-            user=source.user,
-            password=password,
-            connect_timeout=10,
-            options=f"-c statement_timeout={limit_ms} -c default_transaction_read_only=on",
-        )
+        with _certificates(source) as certificates:
+            connection = connect(
+                host=source.host,
+                port=source.port,
+                dbname=source.database,
+                user=source.user,
+                password=password,
+                connect_timeout=10,
+                options=f"-c statement_timeout={limit_ms} -c default_transaction_read_only=on",
+                **_postgresql_tls(source, certificates),
+            )
     except psycopg.Error as error:
         raise SourceUnavailable(f"The connection failed: {_first_line(error)}") from error
     try:
@@ -279,16 +316,18 @@ def read_mysql(source: SqlSource, password: str | None, connect=None) -> Result:
     check_mysql(source.query)
     text, values = _bound(source, "pyformat")
     try:
-        connection = connect(
-            host=source.host,
-            port=source.port or 3306,
-            user=source.user,
-            password=password or "",
-            database=source.database,
-            connect_timeout=10,
-            read_timeout=int(TIME_LIMIT) + 5,  # the server's limit comes first
-            charset="utf8mb4",
-        )
+        with _certificates(source) as certificates:
+            connection = connect(
+                host=source.host,
+                port=source.port or 3306,
+                user=source.user,
+                password=password or "",
+                database=source.database,
+                connect_timeout=10,
+                read_timeout=int(TIME_LIMIT) + 5,  # the server's limit comes first
+                charset="utf8mb4",
+                **_mysql_tls(source, certificates),
+            )
     except pymysql.Error as error:
         raise SourceUnavailable(f"The connection failed: {_first_line(error)}") from error
     try:
@@ -469,4 +508,6 @@ def details(source: SqlSource, document_dir: str | os.PathLike | None) -> list[s
             found.append(f"ODBC driver: {source.odbc_driver}")
         if source.options:
             found.append(f"ODBC options: {source.options}")
+    else:
+        found.append(f"Encryption: {tls.NAMES[source.encryption]}")
     return found

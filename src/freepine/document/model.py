@@ -139,6 +139,8 @@ class SqlSource(Model):
     user: str | None = None
     odbc_driver: str | None = None  # ODBC: the driver name; without a server, `database` is a DSN
     options: str | None = None  # ODBC: more `key=value;` pairs for the connection string
+    # PostgreSQL and MySQL (ADR-0053). None: encrypted when the server offers it
+    encryption: Literal["off", "required", "verified"] | None = None
     query: str
     parameters: list[SqlParameter] = Field(default_factory=list)
     row_limit: Literal[100, 1000, 10000, 100000] = 10000
@@ -148,6 +150,8 @@ class SqlSource(Model):
     def _sqlite_needs_a_path(self) -> SqlSource:
         if (self.driver == "sqlite") != (self.path is not None):
             raise ValueError("a SQLite source has a path, and only a SQLite source")
+        if self.encryption is not None and self.driver not in ("postgresql", "mysql"):
+            raise ValueError("only a PostgreSQL or MySQL source has an encryption setting")
         names = [p.name for p in self.parameters]
         if len(names) != len(set(names)):
             raise ValueError("parameter names must be unique")

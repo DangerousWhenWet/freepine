@@ -34,6 +34,8 @@ def key(source: SqlSource, document_dir: str | os.PathLike | None) -> str:
             "query",
         }
     )
+    if source.encryption is not None:  # left out: earlier answers stay valid (ADR-0053)
+        fields["encryption"] = source.encryption
     if source.driver == "sqlite":
         files = paths.candidates(source, document_dir)
         fields["path"] = [os.path.normcase(f) for f in files]

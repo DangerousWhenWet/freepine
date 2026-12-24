@@ -8,9 +8,9 @@ stale. The views own focus and Enter. Nothing here imports NiceGUI.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
-import re
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -18,6 +18,8 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Literal
+
+import regex
 
 from freepine.data.computed import Expressions
 from freepine.data.dataset import Value
@@ -124,6 +126,7 @@ class InputCheck:
 
 VALID = InputCheck("valid")
 MAX_INPUT = 1000  # a pattern never runs on more than this (ADR-0041)
+PATTERN_LIMIT = 0.5  # seconds: a pattern from a label could run for hours (#422)
 
 
 def _number(text: str) -> Decimal | None:
@@ -132,6 +135,16 @@ def _number(text: str) -> Decimal | None:
     except InvalidOperation:
         return None
     return number if number.is_finite() else None
+
+
+@functools.lru_cache(maxsize=256)  # the form checks each value more than once
+def _matches(pattern: str, text: str) -> bool | None:
+    """Whether the whole text matches the pattern, or None when that takes too long. The
+    model already checked the pattern with `re`, which cannot be stopped."""
+    try:
+        return regex.fullmatch(pattern, text, timeout=PATTERN_LIMIT) is not None
+    except TimeoutError:
+        return None
 
 
 def check_value(prompt: Prompt, text: str) -> InputCheck:
@@ -146,8 +159,12 @@ def check_value(prompt: Prompt, text: str) -> InputCheck:
     if kind == "text":
         if len(text) > min(prompt.length_limit, MAX_INPUT):
             return InputCheck("malformed", f"Use at most {prompt.length_limit} characters.")
-        if prompt.pattern is not None and re.fullmatch(prompt.pattern, text) is None:
-            return InputCheck("malformed", "The value does not have the expected form.")
+        if prompt.pattern is not None:
+            matches = _matches(prompt.pattern, text)
+            if matches is None:
+                return InputCheck("malformed", "The pattern of this field takes too long.")
+            if not matches:
+                return InputCheck("malformed", "The value does not have the expected form.")
         return VALID
     if kind == "number":
         number = _number(text.strip())
