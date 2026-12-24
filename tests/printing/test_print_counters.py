@@ -20,9 +20,10 @@ from freepine.document.model import (
     VariableRun,
 )
 from freepine.printing.check import reprinted_problems
+from freepine.printing.cups import NoAnswer
 from freepine.printing.history import document_hash
 from freepine.printing.history import history as history_view
-from freepine.printing.state import StateFile, state_path
+from freepine.printing.state import LabelState, StateFile, state_path
 
 EXAMPLES = Path(__file__).parent.parent.parent / "examples"
 
@@ -135,6 +136,42 @@ async def test_the_first_print_asks_then_makes_the_state_file(printing, saved):
     assert on_disk.variables[0].counter.next == 1043  # the label file is not written
     assert on_disk.media.width == 50  # the other change was not saved
     assert session.data.values(0)["serial"].text == "001046"  # the editor shows the next
+
+
+async def test_a_damaged_history_needs_print_anyway(printing, saved):
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    document = container.load(saved).document
+    StateFile(saved, document.document_id).reserve(
+        {"serial": document.variables[0].counter}, {"serial": 3}, first={"serial": 1050}
+    )
+    path = state_path(saved)
+    path.write_text(path.read_text().replace('"first"', '"fir#t"'))
+    async with user_simulation(root=app.root) as user:
+        await open_print(user)
+        assert any("has a damaged line" in p for p in texts(user, "print-problem"))
+        assert widget(user, "print-send").text == "Print anyway"
+        widget(user, "print-first-serial").value = 1053
+        user.find(marker="print-send").click()
+        await user.should_see("Sent 1 label")
+    assert printed(printing.jobs[0]) == ["SN 001053"]
+    assert LabelState(document, saved).problem() is None
+
+
+async def test_a_job_without_an_answer_is_unknown(printing, saved):
+    printing.states = type(printing)(printers=["PT-D600"]).states
+    printing.fail = NoAnswer()
+    async with user_simulation(root=app.root) as user:
+        await open_print(user)
+        user.find(marker="print-send").click()
+        await user.should_see("The job can still print")
+        for _ in range(100):
+            if history(saved)[-1]["type"] == "result":
+                break
+            await asyncio.sleep(0.01)
+    (entry,) = history_view(LabelState(container.load(saved).document, saved).jobs())
+    assert (entry.outcome_text, entry.can_reprint) == ("Unknown", False)
+    assert "check the printer" in entry.error
+    assert next_value(saved) == 1044  # the number stays used
 
 
 async def test_a_label_without_counters_starts_its_history_without_a_question(printing, tmp_path):
@@ -625,7 +662,7 @@ async def test_the_history_lists_jobs_and_a_reprint_uses_the_stored_numbers(
         await user.should_see("Sent 4 labels")
         (first,) = history_view(session.state.jobs())
         assert (first.outcome_text, first.printer, first.records, first.label_count) == (
-            "Printed", "PT-D600", [1], 4,
+            "Sent", "PT-D600", [1], 4,
         )  # fmt: skip
         assert [(r.first, r.last) for r in first.numbers] == [(1043, 1044)]
         assert first.can_reprint and first.reprint_of is None
@@ -659,7 +696,7 @@ def test_a_reprint_warns_when_the_design_changed_and_refuses_failed_jobs(saved):
     assert again.job(document).choices.start == 4
     document.media.width += 1
     assert reprint(document, done).warning == CHANGED
-    with pytest.raises(ReprintError, match="Only a job that printed"):
+    with pytest.raises(ReprintError, match="Only a job that was sent"):
         reprint(document, JobRecord("v", {}, {"outcome": "voided"}, details))
     with pytest.raises(ReprintError, match="no stored labels"):
         reprint(document, JobRecord("o", {}, {"outcome": "submitted"}, {"printer": "p"}))
@@ -680,7 +717,7 @@ async def test_history_groups_a_stopped_series_and_reprints_one_step(printing, s
         await user.should_see(marker="print-view")
         widget(user, "print-view").value = "history"
         series = widget(user, "history-series")
-        assert "2 of 4 printed" in series.props["label"]
+        assert "2 of 4 sent" in series.props["label"]
         series.value = True
         await user.should_see("Label 2 · Copy 1")
         buttons = list(user.find(marker="history-reprint").elements)
@@ -723,6 +760,6 @@ def test_interleaved_series_with_failed_unknown_and_legacy_jobs():
         ["legacy"],
         ["b-1"],
     ]
-    assert series_title(groups[0]) == "Series · 1 of 4 printed · 1 failed · 1 unknown · Office"
+    assert series_title(groups[0]) == "Series · 1 of 4 sent · 1 failed · 1 unknown · Office"
     assert groups[1][0].series is None
     assert not any(entry.can_reprint for entry in groups[0])

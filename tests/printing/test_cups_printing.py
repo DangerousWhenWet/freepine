@@ -157,6 +157,14 @@ def test_a_refused_job_reports_the_reason():
         cups.submit("Nope", b"%PDF", 24, 70, "label", run=run)
 
 
+def test_a_print_system_that_does_not_answer():
+    def run(command, **kwargs):
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    with pytest.raises(cups.NoAnswer, match=r"did not answer in 60 seconds. The job can still"):
+        cups.submit("PT-D600", b"%PDF", 24, 70, "label", run=run)
+
+
 def test_printer_states():
     text = (
         "printer PT-D600 is idle.  enabled since Fri Dec 18 10:27:53 2026\n"

@@ -36,7 +36,7 @@ from freepine.printing.compose import (
     slot_origins,
     used_slots,
 )
-from freepine.printing.cups import PrintError
+from freepine.printing.cups import NoAnswer, PrintError
 from freepine.printing.form import (
     FormState,
     HeldLabel,
@@ -65,7 +65,7 @@ from freepine.printing.profiles import (
 )
 from freepine.printing.selection import RangeError, Snapshot, selected
 from freepine.printing.settings import PrintSettings
-from freepine.printing.state import LabelState, Reservation, SeriesStep, StateError
+from freepine.printing.state import SOFT_PROBLEMS, LabelState, Reservation, SeriesStep, StateError
 from freepine.record_review import MODES, RecordReview
 from freepine.recovery import data_dir
 from freepine.render.chosen import ImageFiles
@@ -1156,7 +1156,7 @@ class PrintDialog:
         self.blocked = self.blocked or job.blocked()
         if self.state_problem is not None:
             kind, message = self.state_problem
-            if kind == "missing":
+            if kind in SOFT_PROBLEMS:
                 self.problems.insert(0, Problem(message))
             else:
                 self.blocked = self.blocked or message
@@ -1287,7 +1287,7 @@ class PrintDialog:
             self.problems.append(Problem("Skipped " + record_list(job.skipped) + "."))
         if self.state_problem is not None:
             kind, message = self.state_problem
-            if kind == "missing":
+            if kind in SOFT_PROBLEMS:
                 self.problems.insert(0, Problem(message))
             else:
                 self.blocked = self.blocked or message
@@ -1771,7 +1771,7 @@ class PrintDialog:
         self,
         state: LabelState,
         job_id: str | None,
-        submitted: bool,
+        submitted: bool | None,
         error: str = "",
         details: Mapping[str, Any] | None = None,
         test_printer: str | None = None,
@@ -1905,6 +1905,14 @@ class PrintDialog:
         except (PrintError, ComposeError, StaleProof) as error:
             ui.notify(str(error), type="negative", multi_line=True)
             failed = str(error)
+            answered = not isinstance(error, NoAnswer)
+        except Exception as error:  # the history keeps the job as unknown (#407)
+            ui.notify(
+                f"Something went wrong: {error}. Check the printer before you print again.",
+                type="negative",
+                multi_line=True,
+            )
+            raise
         else:
             failed = None
         finally:
@@ -1912,7 +1920,7 @@ class PrintDialog:
             self.test.set_enabled(self._can_test())
         if failed is not None:  # after the dialog works again: the write can be slow
             if not test:
-                await self._record(state, job_id, False, failed)
+                await self._record(state, job_id, False if answered else None, failed)
             if held is not None:  # the labels are still held; their next numbers changed
                 self.refresh()
             return

@@ -15,14 +15,14 @@ from freepine.headless import CommandError, HeadlessLabel
 from freepine.printing import jobs, planner
 from freepine.printing.check import used_counters
 from freepine.printing.compose import ComposeError, imposed
-from freepine.printing.cups import PrintError
+from freepine.printing.cups import NoAnswer, PrintError
 from freepine.printing.history import job_details, label_entries
 from freepine.printing.planner import LARGE_JOB, Job
 from freepine.printing.profiles import ProfileError, ProfileStore
-from freepine.printing.state import StateError
+from freepine.printing.state import SOFT_PROBLEMS, StateError
 from freepine.validation import Report, check_job
 
-Outcome = Literal["printed", "dry-run", "stopped", "failed"]
+Outcome = Literal["sent", "dry-run", "stopped", "failed", "unknown"]
 
 
 @dataclass
@@ -77,7 +77,7 @@ def print_label(
         raise CommandError(str(error)) from error
     dpi = backend.resolution(queue)
     problem = label.state.problem()
-    if problem is not None and problem[0] != "missing":
+    if problem is not None and problem[0] not in SOFT_PROBLEMS:
         raise CommandError(problem[1])  # the job could not be recorded
 
     pages: list[list[int]] | None = None
@@ -143,9 +143,13 @@ def _send(
         sent = planner.submit(backend, queue, scenes, job, label.fonts, label.path.stem, profile)
     except (PrintError, ComposeError, OSError) as error:
         result.error = str(error)
-        _record(result, partial(state.finish, history_job, False, result.error))
+        answered = not isinstance(error, NoAnswer)
+        result.outcome = "failed" if answered else "unknown"
+        _record(
+            result, partial(state.finish, history_job, False if answered else None, result.error)
+        )
         return
-    result.outcome, result.print_job = "printed", sent.job_id
+    result.outcome, result.print_job = "sent", sent.job_id
     details = job_details(label.saved, job, queue, profile, sent.job_id, label_entries(job))
     _record(result, partial(state.finish, history_job, True, details=details))
 

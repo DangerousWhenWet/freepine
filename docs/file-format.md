@@ -167,8 +167,10 @@ first print of a saved label.
   A file with another document ID belongs to another label and is not used.
 - Events: `reserve` (before a job is sent: `job`, `time`, `computer`, `user`, and
   `counters`, each with `variable`, `first`, `last` and `step`), `result` (`job`, `outcome`
-  `submitted` or `voided`, and `error` for `voided`), `job` (an accepted job: `time`, `printer`, `profile`, `print_job`, `media`, `document_hash`, `records`, `copies`, `start`, `label_count`, and `labels`: for each run of copies its `record`, `copies`, `values` and `serials`),
-  `test` (`time`, `printer`), `next` (`variable`, `value`: set in the Data panel) and `note`.
+  `submitted`, `voided` or `unknown`, and `error` for the last two; `unknown` means that the
+  print system did not answer, so the job can print), `job` (an accepted job: `time`, `printer`, `profile`, `print_job`, `media`, `document_hash`, `records`, `copies`, `start`, `label_count`, and `labels`: for each run of copies its `record`, `copies`, `values` and `serials`),
+  `test` (`time`, `printer`), `next` (`variable`, `value`: set in the Data panel) and
+  `note` (`text`, and `skipped`: how many damaged lines it explains).
 - A counter's next value is the largest of its start, its last `next` event and its highest
   reserved number plus the step. Reserved numbers count also when their job has no result.
 - Every job of a saved label is reserved before it is sent, also without counters. A
@@ -188,7 +190,20 @@ first print of a saved label.
 - In Git, commit `*.fpine-state` to keep the history with the label, or add it to
   `.gitignore` to keep only the design.
 - A writer holds `part-label.fpine-state.lock`, made with exclusive create, while it reads
-  the new lines and appends. A lock older than 60 seconds is removed, with a `note`.
+  the new lines and appends. The lock is JSON with `computer`, `user`, `pid`, `time` and
+  `token`, a random text of its writer.
+- A lock is stale when it is more than 60 seconds older than a new file in the same folder,
+  and did not change for 2 seconds. The clock of the computer does not matter. A writer
+  renames the stale lock, deletes it and writes a `note`.
+- A writer checks the `token` before it writes and before it deletes the lock. If the lock is
+  not its own, it starts again.
+- After a `reserve`, the writer reads the file again. If another `reserve` for the same
+  numbers came just before its own, it reserves again with the same `job`. The last `reserve`
+  of a job is the valid one. All reserved numbers stay used.
+- A line that is not JSON, or an event without its fields, is damaged. Freepine warns before it
+  prints numbers. The next job writes a `note` with `skipped`, so the warning comes once.
+- A writer that finds a last line without an end adds the end and a `note` with `skipped: 1`.
+  Such a line is harmless: its job was not sent.
 
 ## Versions
 

@@ -32,6 +32,9 @@ how one CSV column supplies both the text and a QR code.
 - [Troubleshoot labels](troubleshooting.md) with missing values, clipped text or alignment problems.
 - [Check printer support](../printer-support.md) for your platform.
 
+[Keep serial numbers safe](shared-folders.md) tells you how to print one label from more than
+one computer, and what to do when the print history is missing or damaged.
+
 ## Reference
 
 [Use Freepine from the command line](command-line.md) to check, export or print labels from a script.

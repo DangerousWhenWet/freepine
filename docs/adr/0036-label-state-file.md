@@ -64,7 +64,7 @@ The maintainer decided on 2026-12-20:
 | Event | Written | Contents |
 | --- | --- | --- |
 | `reserve` | before a job is sent | job ID, time, computer name, user name, and for each counter: variable ID, first and last number, step |
-| `result` | after the print system answered | job ID, `submitted` or `voided`, the error text for `voided` |
+| `result` | after the print system answered, or did not answer in time | job ID, `submitted`, `voided` or `unknown`, the error text for the last two |
 | `job` | with `result: submitted` | printer, printer profile, media, document hash, record numbers, copies, and for each label the resolved values and serial numbers |
 | `test` | after a test print | time, printer; no numbers (ADR-0025) |
 | `next` | when the user sets a counter in the Data panel | variable ID, new next value |
@@ -99,6 +99,13 @@ that a later version adds (for example counter resets) are new types.
   normally less than a second.
 - A writer that finds the lock retries for 10 seconds. A lock file older than 60 seconds
   is stale: it is removed, and the removal is written to the history as a note.
+- The age is the difference to a new file in the same folder, not to the clock of the computer.
+  The lock must also stay the same for 2 seconds (#405).
+- The lock has a random token. A writer checks it before it writes and before it deletes the
+  lock, and starts again when it lost the lock, for example after the computer slept.
+- A writer can also sleep between that check and its write. So it reads its reservation back.
+  When another writer reserved the same numbers just before it, it reserves again. When the
+  user chose the first number, the job stops with a message instead.
 - Readers do not lock. They read complete lines only.
 - Exclusive create works on local disks and on SMB 2 or later. NFS before version 4 does
   not guarantee it. The documentation says so.
@@ -113,13 +120,19 @@ that a later version adds (for example counter resets) are new types.
   renamed in the file manager). The app does not use it and does not print numbers. The
   message names both IDs and the two ways out: rename the file, or choose **Start new
   history**, which renames the old file to `….fpine-state.old` first.
+- **Damaged lines, and the label has counters:** used numbers can be missing. The dialog says how
+  many lines are damaged and which number is next, and printing needs **Print anyway**. The next
+  job writes a note, so that the same lines do not warn again. A last line that a stopped write
+  left incomplete gives no warning, because its job was not sent (#406).
 - **Newer `format_version`:** the app does not print numbers or write to it. It says which
   version is needed.
 
 ### Print history
 
 - The **History** view lists the jobs of the label: time, computer, printer, records,
-  number range and result.
+  number range and result: **Sent**, **Failed** or **Unknown**. "Sent" means that the print
+  system took the job, not that the printer finished it. "Unknown" means that the print system
+  did not answer in time, or that the app stopped before the answer: the job can print (#407).
 - **Reprint** sends a job again with its stored values and serial numbers. It uses no new
   numbers and gets its own `reserve`, `result` and `job` events, marked as a reprint of
   the first job.

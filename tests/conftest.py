@@ -71,7 +71,7 @@ class FakePrinting:
         self._profile = profile  # values for the resolved profile, or None for unknown
         self.dpi = dpi
         self.jobs: list[dict] = []
-        self.fail: str | None = None
+        self.fail: str | Exception | None = None
         self.black_only = False
 
     def refresh(self):
@@ -103,6 +103,8 @@ class FakePrinting:
         from freepine.printing.cups import PrintError
         from freepine.printing.jobs import JobResult
 
+        if isinstance(self.fail, Exception):
+            raise self.fail
         if self.fail:
             raise PrintError(self.fail)
         slots = slots or compose.FIRST_SLOT
