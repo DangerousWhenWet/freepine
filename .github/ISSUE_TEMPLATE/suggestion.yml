@@ -1,0 +1,24 @@
+name: Suggestion
+description: Propose a feature or a change.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Do not post passwords, confidential labels or production data.
+        A `.fpine-state` file can contain sensitive values from print jobs.
+        For a security problem, use the [private report form](https://github.com/DangerousWhenWet/freepine/security/advisories/new).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: Describe the task and what makes it difficult now.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What do you suggest?
+  - type: textarea
+    id: workaround
+    attributes:
+      label: What do you do now?

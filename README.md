@@ -115,6 +115,13 @@ Freepine's implementation was developed with extensive AI assistance under the m
 - [Architecture decision records](docs/adr/README.md)
 - [Design interview handoff](docs/handoff/README.md)
 
+## Community
+
+Bug reports and suggestions are welcome in
+[GitHub Issues](https://github.com/DangerousWhenWet/freepine/issues). Freepine does not
+accept pull requests at this time. See [CONTRIBUTING.md](CONTRIBUTING.md). To report a
+security problem in private, see [SECURITY.md](SECURITY.md).
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
