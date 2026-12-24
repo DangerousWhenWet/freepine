@@ -1,3 +1,5 @@
+[Freepine user manual](README.md)
+
 # Tables
 
 Use a table for a block of names and values, or for text in columns.

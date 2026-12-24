@@ -50,3 +50,16 @@ Keep this file. You can open it in Freepine to change the label later.
 
 Open the PDF in a PDF viewer. You should see one page the size of the label.
 If you print the PDF, choose **Actual size** or set the scale to **100%**.
+
+## Print one label
+
+If your printer takes 24 mm tape, load it and check the tape size in the
+printer driver. For other stock, [set the label size](label-size.md) first.
+
+1. In Freepine, press **Ctrl+P**.
+2. Choose the printer and set **Copies** to `1`.
+3. Check the preview. If part of the name falls outside the printable
+   area, click **Cancel** and [adjust the layout](troubleshooting.md).
+4. Click **Print** when you are ready to send the label.
+
+For several labels, see [Print a batch](print-batch.md).

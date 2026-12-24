@@ -2,41 +2,45 @@
 
 ## Getting started
 
-[Quickstart — Create your first label](first-label.md) walks you through making a drawer
-label and saving a PDF. You can follow along without a printer.
+[Create your first label](first-label.md) for a drawer of M6 nuts.
+You can save a PDF without a printer.
 
-If you already have a list of parts, try the
-[parts label example](../../README.md#try-the-parts-label).
-It shows how to use one CSV column for both text and a QR code.
+Try the [parts label example](../../README.md#try-the-parts-label) to see
+how one CSV column supplies both the text and a QR code.
 
-## Tasks
+## Design a label
 
-[Ask for values when a label prints](print-forms.md) shows how to make a print form, remember
-a value for each record, and print a set of labels together.
+- [Set the label size](label-size.md) for tape, rolls or sheets.
+- [Arrange the label](arrange.md) with guides, groups and layers.
+- [Add text and images](text-images.md) and fit long names in a box.
+- [Add barcodes](barcodes.md) with fixed text or a field.
+- [Use a table](tables.md) to line up captions and values.
 
-[Use an Excel file](excel.md) shows how to print labels from a workbook.
+## Change the content for each label
 
-[Tables](tables.md) shows how to put names and values in rows and columns.
+- [Use a CSV file or database](data-sources.md) and look up values in another source.
+- [Use an Excel file](excel.md) and choose a date format.
+- [Vary the content](serial-numbers.md) with serial numbers, dates and times.
+- [Calculate values with expressions](expressions.md) and print elements conditionally.
+- [Choose an image from the data](images.md).
+- [Ask for values when a label prints](print-forms.md).
 
-[Images that change with the data](images.md) shows how to print a different mark or photo on
-each label.
+## Print and reprint
+
+- [Print a batch](print-batch.md) with selected records and quantities.
+- [Use Operator mode](operator.md) to check history and reprint a job.
+- [Troubleshoot labels](troubleshooting.md) with missing values, clipped text or alignment problems.
+- [Check printer support](../printer-support.md) for your platform.
 
 ## Reference
 
-[Calculate values with expressions](expressions.md) lists the operators, functions and date
-codes that you can use in computed fields and conditions, with examples.
-
-[Use Freepine from the command line](command-line.md) tells you how to print and check labels, and
-how to write them to PDF or PNG files, from a script.
+[Use Freepine from the command line](command-line.md) to check, export or print labels from a script.
 
 ### Required fields
 
-A label can print with an empty field after a warning. If a label makes no sense without a
-value, for example a part number, turn on **Required** for the field in the **Data** panel.
-Freepine then skips each record where the field is empty.
-
-The Print dialog lists the skipped records, and prints the others after you click
-**Print anyway**. The field does not have to be on the label.
+If you need a part number on every label, turn on **Required** for that
+field in **Data**. Freepine skips records with an empty part number.
+Check [Preflight](print-batch.md#check-the-job) for the list of skipped records.
 
 ### Units
 
@@ -51,17 +55,3 @@ and the arrow keys, for every label on this computer.
   moves 10 times as far.
 - The width of a tape in a description, such as "12 mm tape", and the calibration of a
   printer are always in millimetres.
-
-## Planned chapters
-
-| Chapter | Tasks |
-| --- | --- |
-| Set the label size | Choose tape, rolls or sheets. Save a custom size for reuse. |
-| Arrange the label | Move, align, group and lock items. |
-| Add text and images | Format text, fit long names in a box and add a logo. |
-| Add barcodes | Choose a barcode type and set the value to encode. |
-| Use a CSV file or database | Connect a data source, insert fields and check individual records. |
-| Vary the content | Add serial numbers and calculate values. |
-| Print a batch | Choose a printer, check the preview and select records and copies. |
-| Use Operator mode | Print a saved design, check job history and reprint a label. |
-| Troubleshoot labels | Find missing data, fix clipped text and check print alignment. |
