@@ -95,6 +95,14 @@ def _svg_size(data: bytes) -> tuple[float, float]:
     raise ImageError("The SVG has no size: it needs width and height, or a viewBox.")
 
 
+def too_large(data: bytes) -> bool:
+    """Whether a PNG or JPEG has more pixels than Freepine decodes. Reads only the header."""
+    if sniff(data) not in ("image/png", "image/jpeg"):
+        return False
+    image = skia.Image.MakeFromEncoded(data)
+    return image is not None and image.width() * image.height() > MAX_PIXELS
+
+
 def inspect(data: bytes) -> ImageInfo:
     """Check that the data is an image that can be drawn, and return its size."""
     if len(data) > MAX_IMAGE_BYTES:
@@ -110,7 +118,7 @@ def inspect(data: bytes) -> ImageInfo:
     image = skia.Image.MakeFromEncoded(data)  # reads the header; pixels are decoded later
     if image is None:
         raise ImageError("The image cannot be read.")
-    if image.width() * image.height() > MAX_PIXELS:
+    if too_large(data):
         raise ImageError("The image has too many pixels.")
     return ImageInfo(media_type, image.width(), image.height())
 

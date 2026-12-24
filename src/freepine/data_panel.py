@@ -752,7 +752,7 @@ class DataPanel(BoundFields):
 
     def read_again(self, source_id: str) -> None:
         state = self.session().data.sources.get(source_id)
-        if state is not None and (state.untrusted or state.needs_password):
+        if state is not None and state.asks:
             self.review(source_id)
             return
         self.session().data.refresh_source(source_id)

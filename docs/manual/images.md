@@ -32,6 +32,9 @@ example `f"photos/{sku}.jpg"`.
 Freepine reads PNG, JPEG and SVG files of 32 MB or less. It does not read files outside the
 folder.
 
+On Windows, Freepine asks before it uses a network folder that a label from another person
+names. Click **Allow this folder** only if you know the server.
+
 The label stores where the folder is. When you move the label to another computer, move the
 folder with it.
 

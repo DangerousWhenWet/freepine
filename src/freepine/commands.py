@@ -61,6 +61,12 @@ def add_label_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="run the SQL queries of the label without the approval in Freepine: read them first",
     )
+    parser.add_argument(
+        "--trust-network",
+        action="store_true",
+        help="read files from the network folders that the label names, without the approval in "
+        "Freepine (Windows only)",
+    )
 
 
 def render(argv: list[str]) -> int:
@@ -105,7 +111,7 @@ def _render(args: argparse.Namespace) -> list[Path]:
 
     if not args.out.absolute().parent.is_dir():
         raise CommandError(f"The folder {args.out.absolute().parent} does not exist.")
-    label = HeadlessLabel.open(args.file, args.trust_query)
+    label = HeadlessLabel.open(args.file, args.trust_query, args.trust_network)
     if args.data is not None:
         label.use_data(args.data)
     label.set_inputs(dict(args.settings))
@@ -199,7 +205,7 @@ def _validate(args: argparse.Namespace):
     from freepine.printing.profiles import ProfileError, ProfileStore, media_key, named
     from freepine.validation import check
 
-    label = HeadlessLabel.open(args.file, args.trust_query)
+    label = HeadlessLabel.open(args.file, args.trust_query, args.trust_network)
     profile = None
     if args.profile is not None:
         media = label.document.media
@@ -293,7 +299,7 @@ def _print(args: argparse.Namespace):
     from freepine.printing.check import used_counters
     from freepine.send import print_label
 
-    label = HeadlessLabel.open(args.file, args.trust_query)
+    label = HeadlessLabel.open(args.file, args.trust_query, args.trust_network)
     if args.data is not None:
         label.use_data(args.data)
     label.set_inputs(dict(args.settings))

@@ -1,6 +1,8 @@
 import io
 import os
+import struct
 import zipfile
+import zlib
 
 import pytest
 
@@ -189,3 +191,35 @@ def test_compression_bomb_is_stopped_by_the_size_limit(package, monkeypatch):
     monkeypatch.setattr(container, "MAX_ASSET_BYTES", 1_000_000)
     with pytest.raises(DocumentError, match="too large"):
         from_bytes(big)
+
+
+def png(width: int, height: int) -> bytes:
+    """A small PNG file of one colour, 1 bit for each pixel."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    rows = zlib.compress(bytes(1 + (width + 7) // 8) * height, 9)
+    header = struct.pack(">IIBBBBB", width, height, 1, 0, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", rows) + chunk(b"IEND", b"")
+    )
+
+
+def test_an_image_with_too_many_pixels_is_refused(package):
+    package.add_asset(png(5000, 5000), "image/png", "normal.png")
+    assert from_bytes(to_bytes(package)).assets
+    package.add_asset(png(9000, 9000), "image/png", "huge.png")
+    with pytest.raises(DocumentError, match=r"'huge\.png' has too many pixels"):
+        from_bytes(to_bytes(package))
+
+
+@pytest.mark.parametrize("text", ["[" * 200_000, '{"a":' * 200_000])
+def test_deeply_nested_json_is_refused(package, text):
+    data = rezip(
+        to_bytes(package),
+        change=lambda name, content: text.encode() if name == "document.json" else content,
+    )
+    with pytest.raises(DocumentError, match="nested too deeply"):
+        from_bytes(data)

@@ -11,6 +11,7 @@ from typing import Any
 
 from nicegui import ui
 
+from freepine.data import network
 from freepine.data.paths import source_paths
 from freepine.document.model import (
     Asset,
@@ -219,6 +220,7 @@ class ImageFields:
         folder = await self.panel.files.pick_folder()
         if folder is None:
             return None
+        network.allow(folder)  # the user chose it
         stored, absolute = source_paths(folder, self.panel.document_dir())
         return {"folder": stored, "absolute_folder": absolute}
 

@@ -63,6 +63,17 @@ run before the user agrees.
 ### Running a query
 
 - One statement, in a read-only transaction. SQLite opens the file read-only.
+- The server must enforce the rule of one statement, because Freepine cannot read every SQL
+  dialect. PostgreSQL gets the query as a prepared statement, which refuses a second
+  statement (#416). PyMySQL does not switch on multiple statements.
+- MySQL and MariaDB: a query with `INTO … OUTFILE` or `INTO … DUMPFILE` is refused, also when
+  the words are in a string or a comment. These write files on the server, also in a read-only
+  transaction (#420).
+- ODBC has no protection that Freepine can rely on. The read-only setting is a hint that a
+  driver can ignore, and SQL Server needs no `;` between statements (#417). This is not yet
+  tested with SQL Server.
+- The question before a query runs promises nothing for a server. It says that the query can do
+  what the database user can do, and recommends a user that can only read data.
 - The statement must start with a word that reads data: SELECT, WITH, VALUES, TABLE or
   SHOW. Other statements do not reach the server.
 - MySQL and MariaDB also make the whole session read-only, because DDL such as

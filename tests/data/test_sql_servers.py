@@ -96,7 +96,9 @@ class FakeCursor:
     def __init__(self, log, rows, description=(("pn",), ("price",)), fail=None):
         self.log, self.rows, self.description, self.fail = log, rows, description, fail
 
-    def execute(self, query, values=None):
+    def execute(self, query, values=None, prepare=None):
+        if prepare is not None:
+            self.log.append(("prepare", prepare))
         self.log.append(("execute", query, values))
         if self.fail and self.fail[0] in query:
             raise self.fail[1]
@@ -156,6 +158,7 @@ def test_postgresql_runs_read_only_with_a_time_limit():
     assert "-c statement_timeout=30000" in kwargs["options"]
     assert "-c default_transaction_read_only=on" in kwargs["options"]
     assert ("set", "read_only", True) in log
+    assert ("prepare", True) in log  # the server refuses more than one statement
     assert (
         "execute",
         "SELECT pn, price FROM parts WHERE lot = %(lot)s AND pn LIKE 'PN%%'",
@@ -195,6 +198,40 @@ def test_mysql_runs_in_a_read_only_transaction():
         "SELECT pn, price FROM parts WHERE lot = %(lot)s AND pn LIKE 'PN%%'",
     ]
     assert log[-2:] == [("rollback",), ("close",)]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT 'x' INTO OUTFILE '/tmp/fp.txt'",
+        "SELECT 'x' into\n dumpfile '/tmp/fp.txt'",
+        "SELECT 'x' INTO/* c */OUTFILE '/tmp/fp.txt'",
+        "SELECT 'x' INTO # c\n OUTFILE '/tmp/fp.txt'",
+        "SELECT 'x' /*!50000INTO OUTFILE '/tmp/fp.txt' */",
+        "SELECT 'x' /*M! INTO */ /*! OUTFILE '/tmp/fp.txt' */",
+        r"SELECT '\'' INTO OUTFILE '/tmp/fp.txt' -- '",
+    ],
+)
+def test_mysql_queries_that_write_a_file_never_reach_the_server(query):
+    log = []
+    with pytest.raises(SourceUnavailable, match="writes a file on the server"):
+        sql_source.read_mysql(with_query(server("mysql"), query), "x", fake_connect(log, ROWS))
+    assert log == []
+
+
+@pytest.mark.parametrize(
+    "query", ["SELECT outfile, into_stock FROM t", "SELECT pn FROM t WHERE note = 'put into box'"]
+)
+def test_mysql_queries_with_similar_words_run(query):
+    source = with_query(server("mysql"), query)
+    assert sql_source.read_mysql(source, "x", fake_connect([], ROWS)).table.rows
+
+
+@pytest.mark.parametrize("driver", ["postgresql", "mysql", "odbc"])
+def test_the_question_does_not_promise_that_a_server_is_safe(driver):
+    text = sql_source.access(server(driver))
+    assert 'the database user "labels" is allowed to do' in text
+    assert "Use a database user that can only read data." in text
 
 
 def test_odbc_uses_a_read_only_connection_and_positional_parameters():
@@ -431,6 +468,32 @@ def test_real_postgresql_is_read_only(postgres, query, server_only):
     source, password = postgres
     with pytest.raises(SourceUnavailable, match="read-only transaction"):
         sql_source.read_postgresql(with_query(source, query), password)
+
+
+@needs_postgres
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT $$'$$ AS a; COMMIT; BEGIN READ WRITE; "
+        "INSERT INTO parts (pn, description) VALUES ('X', 'x'); COMMIT; SELECT $$'$$",
+        "SELECT $$'$$ AS a; COMMIT; BEGIN READ WRITE; "
+        "COPY parts (pn, description) FROM PROGRAM 'printf \"X\\tx\"'; COMMIT; SELECT $$'$$",
+    ],
+)
+def test_real_postgresql_refuses_more_statements(postgres, query):
+    source, password = postgres
+    with pytest.raises(SourceUnavailable, match="multiple commands"):
+        sql_source.read_postgresql(with_query(source, query), password)
+    count = with_query(source, "SELECT count(*) FROM parts")
+    assert sql_source.read_postgresql(count, password).table.rows == (("4",),)
+
+
+@needs_postgres
+def test_real_postgresql_reads_with_show_and_values(postgres):
+    source, password = postgres
+    for query in ("SHOW transaction_read_only", "VALUES ('on')", "SELECT 'on';"):
+        table = sql_source.read_postgresql(with_query(source, query), password).table
+        assert table.rows == (("on",),)
 
 
 @needs_postgres

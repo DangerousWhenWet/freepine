@@ -14,14 +14,22 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from freepine.data import credentials, csv_source, excel_source
+from freepine.data import credentials, csv_source, excel_source, network, paths
 from freepine.data.credentials import needs_password
 from freepine.data.csv_source import SourceUnavailable
 from freepine.data.dataset import DataSet, DrivingRead, SourceState, Value, document_dir
 from freepine.data.trust import TrustStore
 from freepine.document import container
 from freepine.document.container import DocumentPackage
-from freepine.document.model import CsvSource, LabelDocument, Source, SqlSource, XlsxSource
+from freepine.document.model import (
+    CsvSource,
+    FolderImages,
+    ImageElement,
+    LabelDocument,
+    Source,
+    SqlSource,
+    XlsxSource,
+)
 from freepine.document.serialize import DocumentError
 from freepine.printing import planner
 from freepine.printing.check import missing_font_problems, used_counters
@@ -78,6 +86,17 @@ def _password(document: LabelDocument, source: SqlSource) -> str | None:
     return given if given is not None else credentials.get(source)
 
 
+def _named_paths(document: LabelDocument, folder: Path | None) -> list[Path]:
+    """Every path where the label looks for data files and image folders."""
+    found: list[Path] = []
+    for source in document.sources:
+        found += paths.candidates(source, folder)
+    for element in document.walk():
+        if isinstance(element, ImageElement) and isinstance(element.source, FolderImages):
+            found += paths.folder_candidates(element.source, folder)
+    return found
+
+
 @dataclass
 class HeadlessLabel:
     """A label file, its data and its form values. The label file is never changed."""
@@ -95,8 +114,11 @@ class HeadlessLabel:
         self.inputs = FormState.start(form(self.document))
 
     @classmethod
-    def open(cls, path: str | os.PathLike, trust_queries: bool = False) -> HeadlessLabel:
+    def open(
+        cls, path: str | os.PathLike, trust_queries: bool = False, trust_network: bool = False
+    ) -> HeadlessLabel:
         """`trust_queries`: the caller read the queries of this label, and they may run now.
+        `trust_network`: the label can use the network folders that it names (#419).
         Nothing is stored (ADR-0028)."""
         path = Path(os.path.abspath(path))
         try:
@@ -105,6 +127,9 @@ class HeadlessLabel:
             raise CommandError(f"{path.name} cannot be opened: {error}") from error
         fonts = default_library()
         embedding.register(package, fonts)
+        if trust_network:
+            for named in _named_paths(package.document, document_dir(path)):
+                network.allow(named, remember=False)
         state = LabelState(package.document, path, package.id_saved)
         folder, trusted = document_dir(path), TrustStore()
         data = DataSet(
@@ -130,6 +155,7 @@ class HeadlessLabel:
         path = Path(os.path.abspath(file))
         if not path.is_file():
             raise CommandError(f"The data file {path} was not found.")
+        network.allow(path, remember=False)  # the caller chose it
         header = getattr(old, "has_header", True)
         common = {"id": old.id, "name": old.name, "path": str(path), "has_header": header}
         try:
@@ -246,6 +272,12 @@ class HeadlessLabel:
 
     @staticmethod
     def _check_source(source: Source, state: SourceState) -> None:
+        if state.network is not None:
+            raise CommandError(
+                f"{source.name}: the file is in the network folder {network.share(state.network)}, "
+                "which is not allowed on this computer. Open the label in Freepine and allow it, "
+                "or use --trust-network."
+            )
         if state.untrusted:
             raise CommandError(
                 f"{source.name}: the query is not approved on this computer. Open the label "

@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from freepine.document.model import FORMAT, FORMAT_VERSION, LabelDocument
 
+TOO_DEEP = "The document is not valid: it is nested too deeply."
 DECIMALS = 4  # 0.0001 mm
 
 # MIGRATIONS[n] converts a raw format-version-n document to version n + 1.
@@ -94,6 +95,8 @@ def from_data(data: Any) -> LabelDocument:
     data = migrate(data)
     try:
         return LabelDocument.model_validate(data, strict=True)
+    except RecursionError as error:
+        raise DocumentError(TOO_DEEP) from error
     except ValidationError as error:
         raise DocumentError(f"The document is not valid: {error}") from error
 
@@ -106,6 +109,8 @@ def from_json(text: str | bytes) -> LabelDocument:
     """Parse, migrate and validate `document.json` text."""
     try:
         data = json.loads(text, parse_constant=_reject_constant)
+    except RecursionError as error:
+        raise DocumentError(TOO_DEEP) from error
     except ValueError as error:  # includes JSONDecodeError and UnicodeDecodeError
         raise DocumentError(f"document.json is not valid JSON: {error}") from error
     return from_data(data)

@@ -19,8 +19,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from threading import RLock
 
+from freepine.data import network
 from freepine.data.computed import Expressions
-from freepine.data.paths import folder_of
+from freepine.data.paths import folder_of, waiting_folder
 from freepine.data.value import Value
 from freepine.document.model import EmbeddedImages, ImageElement, image_name_key
 from freepine.expressions import EvaluationError, ExpressionError, evaluate, to_text
@@ -198,8 +199,15 @@ def choose(
         return Chosen("", problem="The image name is empty.")
     if isinstance(source, EmbeddedImages):
         return _embedded(source, name, expressions, files)
-    folder = folder_of(source, getattr(files, "document_dir", None))
+    document_dir = getattr(files, "document_dir", None)
+    folder = folder_of(source, document_dir)
     if folder is None:
+        if waits := waiting_folder(source, document_dir):  # #419
+            return Chosen(
+                name,
+                problem=f"The image folder is in the network folder {network.share(waits)}. "
+                "To allow it, open the label again or use Change folder.",
+            )
         return Chosen(name, problem=f"The image folder {source.folder} is not found.")
     path = file_in(folder, name)
     found = _FILES.image(path) if isinstance(path, Path) else path

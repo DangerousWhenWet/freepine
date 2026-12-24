@@ -6,7 +6,7 @@ import contextlib
 import os
 from pathlib import Path
 
-from freepine.data import credentials, csv_source, paths, trust
+from freepine.data import credentials, csv_source, network, paths, trust
 from freepine.data.dataset import DataSet, document_dir
 from freepine.data.trust import TrustStore
 from freepine.document import container
@@ -94,6 +94,29 @@ class DocumentSession:
             if isinstance(s, SqlSource) and s.id in states and states[s.id].untrusted
         ]
 
+    def network_paths(self) -> list[tuple[str, Path]]:
+        """Network paths that wait for the user (#419): what uses each one, and the path."""
+        states = self.data.sources
+        found = [
+            (f'The source "{s.name}"', state.network)
+            for s in self.document.sources
+            if (state := states.get(s.id)) is not None and state.network is not None
+        ]
+        for element in self.document.walk():
+            if isinstance(element, ImageElement) and isinstance(element.source, FolderImages):
+                waits = paths.waiting_folder(element.source, document_dir(self.path))
+                if waits is not None:
+                    found.append(("An image", waits))
+        return found
+
+    def allow_network(self, path: Path) -> None:
+        """The user agreed to use the network folder of this path: read its sources."""
+        network.allow(path)
+        for source in self.document.sources:
+            state = self.data.sources.get(source.id)
+            if state is not None and state.network is not None:
+                self.data.refresh_source(source.id)
+
     @property
     def document(self) -> LabelDocument:
         return self.package.document
@@ -139,6 +162,8 @@ class DocumentSession:
             else:
                 self.state.forget_legacy()
             if target.parent != old_dir:
+                if old_dir is not None:  # its files needed no question: do not ask now
+                    network.allow(old_dir)
                 for source in document.sources:
                     paths.rebase(source, old_dir, target.parent)
                 for folder in folders:
@@ -193,6 +218,7 @@ class DocumentSession:
         """A source for a CSV file, with detected encoding and delimiter. The path is
         relative to the document when the document has a file."""
         settings = csv_source.detect(file)
+        network.allow(file)  # the user chose it
         path, absolute = paths.source_paths(file, document_dir(self.path))
         return CsvSource(
             name=name or Path(file).stem,
@@ -204,12 +230,14 @@ class DocumentSession:
 
     def excel_source(self, file: str | os.PathLike, sheet: str) -> XlsxSource:
         """A source for a sheet of an Excel file (ADR-0052)."""
+        network.allow(file)  # the user chose it
         path, absolute = paths.source_paths(file, document_dir(self.path))
         return XlsxSource(name=Path(file).stem, path=path, absolute_path=absolute, sheet=sheet)
 
     def link_csv(self, file: str | os.PathLike, name: str | None = None) -> CsvSource:
         """Add a CSV file as a source, with detected encoding and delimiter, and read it."""
         settings = csv_source.detect(file)
+        network.allow(file)  # the user chose it
         path, absolute = paths.source_paths(file, document_dir(self.path))
         source = CsvSource(
             name=name or Path(file).stem,

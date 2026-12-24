@@ -203,6 +203,8 @@ def read_entries(stream: BinaryIO) -> tuple[bytes, dict[str, bytes]]:
 
 def read(stream: BinaryIO) -> DocumentPackage:
     """Read and validate a package from a binary stream."""
+    from freepine.render.images import too_large  # Skia: only when a label opens
+
     text, data = read_entries(stream)
     document = from_json(text)
     id_saved = "document_id" in json.loads(text)  # valid JSON: from_json read it
@@ -210,6 +212,8 @@ def read(stream: BinaryIO) -> DocumentPackage:
     for asset in document.assets:
         if asset.entry_name not in data:
             raise DocumentError(f"The asset {asset.name!r} is missing from the file.")
+        if too_large(data[asset.entry_name]):  # an import refuses it too (#422)
+            raise DocumentError(f"The image {asset.name!r} has too many pixels.")
         assets[asset.sha256] = data[asset.entry_name]
     return DocumentPackage(document, assets, id_saved)
 
