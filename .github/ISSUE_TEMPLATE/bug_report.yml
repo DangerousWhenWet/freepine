@@ -5,7 +5,7 @@ body:
     attributes:
       value: |
         This issue is public. Do not post passwords, confidential labels or production data.
-        A `.fpine-state` file holds the values of the labels that you printed.
+        A `.fpine-state` file can contain sensitive values from print jobs.
         For a security problem, use the [private report form](https://github.com/DangerousWhenWet/freepine/security/advisories/new).
   - type: input
     id: version
@@ -56,6 +56,6 @@ body:
     id: actual
     attributes:
       label: Actual result
-      description: Include the text of any error message. A screenshot or a small example label helps.
+      description: Include the text of any error message. Use invented data for screenshots and example labels.
     validations:
       required: true

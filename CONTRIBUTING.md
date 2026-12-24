@@ -5,27 +5,26 @@ One person maintains Freepine in their spare time.
 ## Issues
 
 Bug reports and focused suggestions are welcome in
-[GitHub Issues](https://github.com/DangerousWhenWet/freepine/issues). Search the open and
-closed issues first. Use one issue for each bug or suggestion.
+[GitHub Issues](https://github.com/DangerousWhenWet/freepine/issues). Search both open
+and closed issues first. Use one issue for each bug or suggestion.
 
-Issues are public. Do not post passwords, confidential labels or production data. A
-`.fpine-state` file holds the values of the labels that you printed. A label file can hold
-the path of a data file, or the address of a database. Make a small example with invented
-data instead.
+Issues are public. Do not post passwords, confidential labels or production data. A label
+file can contain a file path or a database address. The `.fpine-state` file stores
+values from print jobs. If you need to share a label, make a small example with
+invented data.
 
 To report a security problem, follow [SECURITY.md](SECURITY.md). Do not open an issue.
 
-Support is best effort. An issue can stay without an answer or a fix.
+Support is best effort. The maintainer cannot promise a reply or a fix.
 
 ## Pull requests
 
-Freepine does not accept pull requests at this time. The design and the release process
-still change often. To propose a change, open an issue and describe the problem that it
-solves. This rule can change later.
+Freepine does not accept pull requests at this time. To propose a change,
+open an issue and describe the problem you want to solve.
 
-Development and tests run on a private server. The GitHub repository is a copy of it. The
-maintainer copies accepted issues to the private tracker. Issue numbers in commit messages
-and in the documentation are from that tracker, not from GitHub.
+GitHub hosts a copy of the Freepine repository. The maintainer copies accepted issues
+to a private tracker. Issue numbers in commit messages and documentation refer to
+that tracker.
 
 ## Forks
 
