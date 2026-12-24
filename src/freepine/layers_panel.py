@@ -20,6 +20,7 @@ KIND_ICONS = {
     "image": "image",
     "shape": "crop_square",
     "line": "horizontal_rule",
+    "table": "table_chart",
     "group": "folder_open",
 }
 

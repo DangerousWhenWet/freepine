@@ -14,13 +14,13 @@ import re
 import secrets
 import uuid
 from collections.abc import Iterable, Iterator
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from freepine.expressions import unique_names
+from freepine.expressions import EvaluationError, format_date, unique_names
 
 FORMAT = "freepine"
 FORMAT_VERSION = 1  # until 1.0.0 (ADR-0051)
@@ -95,6 +95,19 @@ class CsvSource(Model):
     lookup: Lookup | None = None  # None: the driving source
 
 
+class XlsxSource(Model):
+    """A sheet of an Excel file (ADR-0052). The path is as for a CSV file."""
+
+    type: Literal["xlsx"] = "xlsx"
+    id: Id = Field(default_factory=new_id)
+    name: str
+    path: str
+    absolute_path: str | None = None
+    sheet: Annotated[str, Field(min_length=1)]
+    has_header: bool = True
+    lookup: Lookup | None = None  # None: the driving source
+
+
 SQL_DRIVERS = ("sqlite", "postgresql", "mysql", "odbc")
 ROW_LIMITS = (100, 1000, 10000, 100000)
 
@@ -141,15 +154,15 @@ class SqlSource(Model):
         return self
 
 
-Source = Annotated[CsvSource | SqlSource, Field(discriminator="type")]
+Source = Annotated[CsvSource | XlsxSource | SqlSource, Field(discriminator="type")]
 
 
-def field_parameters(source: CsvSource | SqlSource) -> list[SqlParameter]:
+def field_parameters(source: Source) -> list[SqlParameter]:
     """The SQL parameters that take a field's value (ADR-0037)."""
     return [p for p in getattr(source, "parameters", []) if p.field is not None]
 
 
-def joins(source: CsvSource | SqlSource) -> bool:
+def joins(source: Source) -> bool:
     """A lookup source that can find rows: it has a key column and a key field, or its
     query takes field values, so that it runs for each record (ADR-0037)."""
     lookup = source.lookup
@@ -172,7 +185,7 @@ def field_inputs(field_ids: Iterable[str], fields: dict) -> set[str]:
     return found
 
 
-def source_needs(source: CsvSource | SqlSource, fields: dict) -> list[str]:
+def source_needs(source: Source, fields: dict) -> list[str]:
     """The sources whose values a lookup needs first: the source of its key field and of
     the fields its parameters take (ADR-0037), also through computed fields (ADR-0040)."""
     used = [source.lookup.key_field] if source.lookup and source.lookup.key_field else []
@@ -215,14 +228,39 @@ class NumberFormat(Model):
     thousands: Literal["", ",", ".", " "] = ""
 
 
-DATE_PATTERNS = {"yyyy-mm-dd": "%Y-%m-%d", "dd.mm.yyyy": "%d.%m.%Y", "mm/dd/yyyy": "%m/%d/%Y"}
+DATE_PATTERNS = {
+    "yyyy-mm-dd": "%Y-%m-%d",
+    "dd.mm.yyyy": "%d.%m.%Y",
+    "mm/dd/yyyy": "%m/%d/%Y",
+    "dd/mm/yyyy": "%d/%m/%Y",
+    "dd mmm yyyy": "%d %b %Y",
+}
+MAX_DATE_PATTERN = 100
 
 
 class DateFormat(Model):
-    """A date preset for ISO dates in the data (ADR-0027)."""
+    """A date format for ISO dates in the data (ADR-0027) and Excel dates (ADR-0052).
+    `pattern`: a preset, or a pattern with the codes of format_date, such as "%d %b %Y"."""
 
     kind: Literal["date"] = "date"
-    pattern: Literal["yyyy-mm-dd", "dd.mm.yyyy", "mm/dd/yyyy"] = "yyyy-mm-dd"
+    pattern: Annotated[str, Field(max_length=MAX_DATE_PATTERN)] = "yyyy-mm-dd"
+
+    @field_validator("pattern")
+    @classmethod
+    def _known(cls, pattern: str) -> str:
+        if pattern not in DATE_PATTERNS:
+            if "%" not in pattern:
+                raise ValueError("A date pattern needs a code such as %Y, %m or %d.")
+            try:
+                format_date(datetime(2026, 12, 18), pattern)
+            except EvaluationError as error:
+                raise ValueError(str(error).removeprefix("format_date: ")) from error
+        return pattern
+
+    @property
+    def codes(self) -> str:
+        """The pattern with the codes of format_date."""
+        return DATE_PATTERNS.get(self.pattern, self.pattern)
 
 
 ValueFormat = Annotated[TextFormat | NumberFormat | DateFormat, Field(discriminator="kind")]
@@ -355,6 +393,9 @@ class Variable(Model):
     clock: Literal["date", "time"] | None = None  # the time the job is made (ADR-0027)
     prompt: Prompt | None = None  # entered when the label prints (ADR-0041)
     expression: Expression | None = None  # a computed field (ADR-0040)
+    # A record where the value is empty is skipped (#113). Only for a column or a computed
+    # field: a prompt has its own `required`.
+    required: bool = False
 
     @model_validator(mode="after")
     def _column_needs_source(self) -> Variable:
@@ -371,6 +412,8 @@ class Variable(Model):
             self.source is not None or self.counter is not None or self.clock is not None
         ):
             raise ValueError("a prompted field has no source, counter or print date or time")
+        if self.required and self.source is None and self.expression is None:
+            raise ValueError("only a column or a computed field can be required")
         if (self.source is None) != (self.column is None):
             raise ValueError("source and column must be set together")
         if self.counter is not None and self.source is not None:
@@ -507,13 +550,68 @@ class BarcodeElement(ElementBase):
     data_columns: Annotated[int, Field(ge=0, le=30)] = 0  # PDF417; 0: automatic
 
 
+def image_name_key(name: str) -> str:
+    """How names of embedded images are compared: without letter case and without the
+    extension of an image file (ADR-0043)."""
+    return re.sub(r"\.(png|jpe?g|svg)$", "", name.strip().casefold())
+
+
+class EmbeddedImages(Model):
+    """Images stored in the label, each with a name. `name` selects one (ADR-0043)."""
+
+    kind: Literal["embedded"] = "embedded"
+    images: dict[Annotated[str, Field(min_length=1, max_length=200)], Sha256] = Field(
+        default_factory=dict
+    )
+    name: Expression
+
+    @model_validator(mode="after")
+    def _different_names(self) -> EmbeddedImages:
+        keys = [image_name_key(n) for n in self.images]
+        if "" in keys:
+            raise ValueError("an image needs a name")
+        for name, key in zip(self.images, keys, strict=True):
+            if keys.count(key) > 1:
+                raise ValueError(f"more than one image has the name {name!r}")
+        return self
+
+
+class FolderImages(Model):
+    """Image files in one folder. `name` is a path inside it (ADR-0043). The folder is
+    relative to the document when possible."""
+
+    kind: Literal["folder"] = "folder"
+    folder: Annotated[str, Field(min_length=1)]
+    absolute_folder: str | None = None
+    name: Expression
+
+
 class ImageElement(ElementBase):
-    """A raster or SVG image stored as an asset."""
+    """A raster or SVG image: one stored asset, or one chosen for each record."""
 
     type: Literal["image"] = "image"
     width: PositiveMm
     height: PositiveMm
-    asset: Sha256
+    asset: Sha256 | None = None
+    source: Annotated[EmbeddedImages | FolderImages, Field(discriminator="kind")] | None = None
+    fit: Literal["contain", "cover", "stretch"] | None = None  # None: see `fitting`
+
+    @model_validator(mode="after")
+    def _one_image(self) -> ImageElement:
+        if (self.asset is None) == (self.source is None):
+            raise ValueError("an image needs either an asset or a source")
+        return self
+
+    @property
+    def fitting(self) -> str:
+        """How the image fills its box."""
+        return self.fit or ("contain" if self.source is not None else "stretch")
+
+    def assets(self) -> set[str]:
+        """The assets that the element uses."""
+        if isinstance(self.source, EmbeddedImages):
+            return set(self.source.images.values())
+        return {self.asset} if self.asset is not None else set()
 
 
 class Hatch(Model):
@@ -577,6 +675,151 @@ class LineElement(ElementBase):
     arrow_size: Annotated[float, Field(gt=0, le=100, allow_inf_nan=False)] = 2.0
 
 
+MAX_COLUMNS, MAX_ROWS = 26, 100
+
+
+def cell_name(row: int, column: int) -> str:
+    """The name of a cell for the user: B2 is the second column of the second row."""
+    return f"{chr(ord('A') + column)}{row + 1}"
+
+
+class TableColumn(Model):
+    width: PositiveMm
+
+
+class TableRow(Model):
+    height: PositiveMm
+
+
+class TableCell(Model):
+    """A cell with content, a span or a setting of its own (ADR-0038). None: the value of
+    the table applies. Rows and columns count from 0."""
+
+    row: Annotated[int, Field(ge=0, lt=MAX_ROWS)]
+    column: Annotated[int, Field(ge=0, lt=MAX_COLUMNS)]
+    row_span: Annotated[int, Field(ge=1, le=MAX_ROWS)] = 1
+    column_span: Annotated[int, Field(ge=1, le=MAX_COLUMNS)] = 1
+    runs: list[Run] = Field(default_factory=list)
+    style: StyleOverride | None = None
+    align: Literal["left", "center", "right"] | None = None
+    vertical_align: Literal["top", "middle", "bottom"] | None = None
+    padding: NonNegativeMm | None = None
+    fill: Color | None = None
+    # Whether the lines at its sides are drawn. A line needs both of its cells.
+    top: bool = True
+    right: bool = True
+    bottom: bool = True
+    left: bool = True
+
+    @property
+    def key(self) -> tuple[int, int]:
+        return self.row, self.column
+
+    @property
+    def last_row(self) -> int:
+        return self.row + self.row_span - 1
+
+    @property
+    def last_column(self) -> int:
+        return self.column + self.column_span - 1
+
+    @property
+    def merged(self) -> bool:
+        return self.row_span > 1 or self.column_span > 1
+
+    @property
+    def plain(self) -> bool:
+        """It has nothing that needs to be stored."""
+        return self == TableCell(row=self.row, column=self.column)
+
+
+class TableElement(ElementBase):
+    """Fixed columns and rows of text cells (ADR-0038). The size of the table is the sum of
+    its columns and rows."""
+
+    type: Literal["table"] = "table"
+    columns: Annotated[list[TableColumn], Field(min_length=1, max_length=MAX_COLUMNS)]
+    rows: Annotated[list[TableRow], Field(min_length=1, max_length=MAX_ROWS)]
+    style: TextStyle = Field(default_factory=TextStyle)
+    align: Literal["left", "center", "right"] = "left"
+    vertical_align: Literal["top", "middle", "bottom"] = "middle"
+    padding: NonNegativeMm = 0.5
+    shrink_min: Points | None = None  # shrink to fit, for each cell (ADR-0047)
+    outer: Stroke = Field(default_factory=lambda: Stroke(width=0.3))
+    row_lines: Stroke = Field(default_factory=lambda: Stroke(width=0.2))
+    column_lines: Stroke = Field(default_factory=lambda: Stroke(width=0.2))
+    cells: list[TableCell] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _cells_fit(self) -> TableElement:
+        taken: set[tuple[int, int]] = set()
+        for cell in self.cells:
+            if cell.last_row >= len(self.rows) or cell.last_column >= len(self.columns):
+                raise ValueError(f"the cell {cell_name(*cell.key)} is outside the table")
+            for row in range(cell.row, cell.last_row + 1):
+                for column in range(cell.column, cell.last_column + 1):
+                    if (row, column) in taken:
+                        raise ValueError(f"two cells use the place {cell_name(row, column)}")
+                    taken.add((row, column))
+        return self
+
+    @property
+    def width(self) -> float:
+        return sum(c.width for c in self.columns)
+
+    @property
+    def height(self) -> float:
+        return sum(r.height for r in self.rows)
+
+    def cell_at(self, row: int, column: int) -> TableCell | None:
+        """The stored cell that covers a place."""
+        return next(
+            (
+                c
+                for c in self.cells
+                if c.row <= row <= c.last_row and c.column <= column <= c.last_column
+            ),
+            None,
+        )
+
+    def cell_box(self, cell: TableCell) -> tuple[float, float, float, float]:
+        """x, y, width and height of a cell in the table."""
+        return (
+            sum(c.width for c in self.columns[: cell.column]),
+            sum(r.height for r in self.rows[: cell.row]),
+            sum(c.width for c in self.columns[cell.column : cell.last_column + 1]),
+            sum(r.height for r in self.rows[cell.row : cell.last_row + 1]),
+        )
+
+    def cell_text(self, cell: TableCell) -> TextElement:
+        """The text of a cell as a text box, inside the padding. It shares the runs."""
+        padding = cell.padding if cell.padding is not None else self.padding
+        x, y, width, height = self.cell_box(cell)
+        own = cell.style.model_dump(exclude_none=True) if cell.style is not None else {}
+        return TextElement.model_construct(
+            id=self.id,
+            x=x + padding,
+            y=y + padding,
+            width=max(0.01, width - 2 * padding),
+            height=max(0.01, height - 2 * padding),
+            style=self.style.model_copy(update=own),
+            align=cell.align or self.align,
+            vertical_align=cell.vertical_align or self.vertical_align,
+            wrap=True,
+            runs=cell.runs,
+            shrink_min=self.shrink_min,
+        )
+
+
+def text_boxes(element: ElementBase) -> list[TextElement]:
+    """The text boxes of an element: a text itself, or the cells of a table."""
+    if isinstance(element, TextElement):
+        return [element]
+    if isinstance(element, TableElement):
+        return [element.cell_text(c) for c in element.cells]
+    return []
+
+
 class GroupElement(ElementBase):
     """Children in stacking order, back to front."""
 
@@ -585,7 +828,13 @@ class GroupElement(ElementBase):
 
 
 Element = Annotated[
-    TextElement | BarcodeElement | ImageElement | ShapeElement | LineElement | GroupElement,
+    TextElement
+    | BarcodeElement
+    | ImageElement
+    | ShapeElement
+    | LineElement
+    | TableElement
+    | GroupElement,
     Field(discriminator="type"),
 ]
 GroupElement.model_rebuild()
@@ -787,11 +1036,11 @@ class LabelDocument(Model):
         variable_ids = {v.id for v in self.variables}
         for element in self.walk():
             refs: list[str] = []
-            if isinstance(element, TextElement):
-                refs = [r.variable for r in element.runs if isinstance(r, VariableRun)]
-            elif isinstance(element, BarcodeElement):
+            for box in text_boxes(element):
+                refs += [r.variable for r in box.runs if isinstance(r, VariableRun)]
+            if isinstance(element, BarcodeElement):
                 refs = [p.variable for p in element.data if isinstance(p, VariablePart)]
-            elif isinstance(element, ImageElement) and element.asset not in hashes:
+            elif isinstance(element, ImageElement) and not element.assets() <= set(hashes):
                 raise ValueError(f"element {element.id!r} refers to an unlisted asset")
             for ref in refs:
                 if ref not in variable_ids:
@@ -804,7 +1053,7 @@ class LabelDocument(Model):
 
     def expressions(self) -> Iterator[tuple[str, Expression]]:
         """Every expression with a description of its place: computed fields, conditions
-        of elements, and defaults of prompts."""
+        of elements, names of images, and defaults of prompts."""
         for variable in self.variables:
             if variable.expression is not None:
                 yield f"the field {variable.name!r}", variable.expression
@@ -813,6 +1062,8 @@ class LabelDocument(Model):
         for element in self.walk():
             if element.visible_when is not None:
                 yield f"the condition of element {element.id!r}", element.visible_when
+            if isinstance(element, ImageElement) and element.source is not None:
+                yield f"the image name of element {element.id!r}", element.source.name
 
     def _check_expressions(self) -> None:
         fields = {v.id: v for v in self.variables}
@@ -890,7 +1141,7 @@ class LabelDocument(Model):
                     "asked once per job"
                 )
 
-    def driving(self) -> CsvSource | SqlSource | None:
+    def driving(self) -> Source | None:
         """The source that gives the records, or None: then the label has one record."""
         return next((s for s in self.sources if s.lookup is None), None)
 
@@ -904,7 +1155,7 @@ class LabelDocument(Model):
         used = [p.field for p in field_parameters(driving) if p.field in prompted]
         return list(dict.fromkeys(used))
 
-    def lookup_order(self) -> list[CsvSource | SqlSource]:
+    def lookup_order(self) -> list[Source]:
         """The complete lookup sources, each after the sources that its key comes from."""
         fields = {v.id: v for v in self.variables}
         waiting = [s for s in self.sources if joins(s)]
@@ -1010,6 +1261,13 @@ class LabelDocument(Model):
         return inputs.union(dependencies)
 
     def _check_print(self) -> None:
+        # The records to skip are known before the first label is asked for (#113).
+        for variable in self.variables:
+            if variable.required and variable.id in self.per_label_fields():
+                raise ValueError(
+                    f"{variable.name!r} cannot be required: it depends on an input that is "
+                    "asked for each label"
+                )
         settings = self.print
         if settings is None:
             return

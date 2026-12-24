@@ -6,13 +6,14 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from nicegui import ui
+from nicegui import run, ui
 
 from freepine import theme
-from freepine.data import sql_source
+from freepine.data import excel_source, paths, sql_source
 from freepine.data.csv_source import SourceUnavailable
 from freepine.dialogs import Frame
 from freepine.document.model import (
+    DATE_PATTERNS,
     Counter,
     DateFormat,
     ElementBase,
@@ -24,6 +25,7 @@ from freepine.document.model import (
     SqlSource,
     TextFormat,
     Variable,
+    XlsxSource,
     field_parameters,
 )
 from freepine.editing.commands import (
@@ -33,6 +35,7 @@ from freepine.editing.commands import (
     EditError,
     MakeDriving,
     RemoveVariables,
+    SetSource,
     SetVariable,
     checked,
     element_label,
@@ -62,11 +65,28 @@ FORMAT_CHOICES = {
 }
 CLOCK_NAMES = {"date": "Print date", "time": "Print time"}
 THOUSANDS_CHOICES = {"": "None", ",": "1,234", ".": "1.234", " ": "1 234"}
-DATE_CHOICES = {"yyyy-mm-dd": "2026-12-18", "dd.mm.yyyy": "18.12.2026", "mm/dd/yyyy": "12/18/2026"}
+DATE_CHOICES = {
+    "yyyy-mm-dd": "2026-12-18",
+    "dd.mm.yyyy": "18.12.2026",
+    "mm/dd/yyyy": "12/18/2026",
+    "dd/mm/yyyy": "18/12/2026",
+    "dd mmm yyyy": "18 Dec 2026",
+    "custom": "Custom",
+}
 
 
 def source_place(source: Source) -> str:
-    return sql_source.place(source) if isinstance(source, SqlSource) else source.path
+    if isinstance(source, SqlSource):
+        return sql_source.place(source)
+    return f"{source.path} · {source.sheet}" if isinstance(source, XlsxSource) else source.path
+
+
+def _is_custom(value_format: Any) -> bool:
+    return isinstance(value_format, DateFormat) and value_format.pattern not in DATE_PATTERNS
+
+
+def is_excel(file: Path) -> bool:
+    return file.suffix.lower() in (*excel_source.SUFFIXES, ".xls", ".ods")
 
 
 def free_name(document: LabelDocument, wanted: str) -> str:
@@ -93,7 +113,7 @@ class DataPanel(BoundFields):
     def __init__(
         self,
         session: Callable[[], DocumentSession],
-        pick_csv: Callable[[], Awaitable[Path | None]],
+        pick_data: Callable[[], Awaitable[Path | None]],
         source_read: Callable[[], None],
         review: Callable[[str], None] = lambda source_id: None,
         edit_sql: Callable[[str | None], None] = lambda source_id: None,
@@ -102,7 +122,7 @@ class DataPanel(BoundFields):
         super().__init__(lambda: session().history)
         self.session = session
         self.current = current
-        self.pick_csv = pick_csv
+        self.pick_data = pick_data
         self.source_read = source_read
         self.review = review  # ask whether a query that has not run may run (ADR-0028)
         self.edit_sql = edit_sql  # open the SQL editor for a source, or for a new one
@@ -157,6 +177,8 @@ class DataPanel(BoundFields):
                 v.column,
                 v.counter is not None,
                 v.format.kind if v.format else None,
+                _is_custom(v.format),
+                self._automatic_date(v),
                 v.clock,
                 v.expression is not None,
                 tuple(e.id for e in variable_uses(document, {v.id})),
@@ -185,16 +207,15 @@ class DataPanel(BoundFields):
         with ui.row().classes("w-full items-center"):
             ui.label("Sources").classes("ol-heading")
             ui.space()
-            ui.button("Link CSV", icon="add_link", on_click=self.link).props(
-                "flat dense no-caps size=sm"
-            ).mark("link-csv")
+            link = ui.button("Link file", icon="add_link", on_click=self.link)
+            link.props("flat dense no-caps size=sm").tooltip("CSV or Excel").mark("link-file")
             ui.button("SQL", icon="add", on_click=lambda: self.edit_sql(None)).props(
                 "flat dense no-caps size=sm"
             ).mark("add-sql")
         if not sources:
-            ui.label("No data source. Link a CSV file to print one label for each row.").classes(
-                "text-xs text-grey-7"
-            )
+            ui.label(
+                "No data source. Link a CSV or Excel file to print one label for each row."
+            ).classes("text-xs text-grey-7")
         for index, (source_id, name, path, count, problem, warnings, lookup, _) in enumerate(
             sources
         ):
@@ -222,6 +243,16 @@ class DataPanel(BoundFields):
                             .mark(f"source-{index}-edit")
                         )
                         edit.props["aria-label"] = f"Edit query for {name}"
+                    if self._excel(source_id):
+                        choose = (
+                            ui.button(
+                                icon="edit", on_click=lambda i=source_id: self.change_sheet(i)
+                            )
+                            .props("flat dense round size=sm")
+                            .tooltip("Choose another sheet")
+                            .mark(f"source-{index}-sheet")
+                        )
+                        choose.props["aria-label"] = f"Choose the sheet of {name}"
                     refresh = (
                         ui.button(icon="refresh", on_click=lambda i=source_id: self.read_again(i))
                         .props("flat dense round size=sm")
@@ -309,6 +340,10 @@ class DataPanel(BoundFields):
 
     def _is_sql(self, source_id: str) -> bool:
         return any(s.id == source_id and isinstance(s, SqlSource) for s in self.document().sources)
+
+    def _excel(self, source_id: str) -> XlsxSource | None:
+        found = next((s for s in self.document().sources if s.id == source_id), None)
+        return found if isinstance(found, XlsxSource) else None
 
     def _variables(self) -> None:
         """All fields: column fields and counters (ADR-0026, ADR-0027)."""
@@ -422,6 +457,8 @@ class DataPanel(BoundFields):
                     continue
                 if variable.counter is None:
                     self._format_fields(index, variable)
+                    if variable.source or variable.expression is not None:
+                        self._required_field(index, variable.id)
                     continue
                 with ui.row().classes("w-full no-wrap gap-2"):
                     for setting, label in (("start", "Start"), ("step", "Step")):
@@ -429,6 +466,41 @@ class DataPanel(BoundFields):
                 with ui.row().classes("w-full no-wrap gap-2"):
                     self._counter_number(index, variable.id, "digits", "Digits")
                     self._next_number(index, variable.id)
+
+    def _automatic_date(self, variable: Variable) -> bool:
+        """The field's Excel column has dates without a fixed format (ADR-0052)."""
+        state = self.session().data.sources.get(variable.source or "")
+        return state is not None and variable.column in state.automatic_dates
+
+    def _date_pattern(
+        self, index: int, variable: Variable, get: Callable[[], str], make: Callable[[str], Command]
+    ) -> None:
+        """A preset, or a pattern of one's own with the codes of format_date."""
+
+        def get_choice() -> str:
+            return get() if get() in DATE_PATTERNS else "custom"
+
+        def choose(choice: str) -> Command:
+            # a custom pattern starts from the preset that it replaces
+            return make(DATE_PATTERNS.get(get(), get()) if choice == "custom" else choice)
+
+        choice = ui.select(DATE_CHOICES, label="Date format").props("dense")
+        self._field(choice.classes("w-full").mark(f"field-{index}-pattern"), get_choice, choose)
+        if _is_custom(variable.format):
+            custom = ui.input("Pattern").props("dense").classes("w-full")
+            self._field(custom.mark(f"field-{index}-custom"), get, make)
+            custom.tooltip("%d day, %m month, %b Dec, %y or %Y year, %H:%M time")
+
+    def _required_field(self, index: int, variable_id: str) -> None:
+        box = ui.checkbox("Required").props("dense").classes("text-xs")
+        self._field(
+            box.mark(f"field-{index}-required"),
+            lambda: self._variable(variable_id).required,
+            lambda value: SetVariable.build(
+                self.document(), variable_id, "Change required", required=bool(value)
+            ),
+        )
+        box.tooltip("Skip a record when this field is empty. The Print dialog lists it.")
 
     def _clock_date_field(self, index: int, variable_id: str) -> None:
         def get() -> str:
@@ -439,8 +511,7 @@ class DataPanel(BoundFields):
             value = {"kind": "date", "pattern": pattern}
             return SetVariable.build(self.document(), variable_id, "Change format", format=value)
 
-        pattern = ui.select(DATE_CHOICES, label="Date").props("dense")
-        self._field(pattern.classes("w-full").mark(f"field-{index}-pattern"), get, make)
+        self._date_pattern(index, self._variable(variable_id), get, make)
 
     def _format_fields(self, index: int, variable: Variable) -> None:
         """The value format of a field (ADR-0027)."""
@@ -486,7 +557,9 @@ class DataPanel(BoundFields):
 
             return get, make
 
-        choice = ui.select(FORMAT_CHOICES).props("prefix=Format aria-label=Format")
+        excel = self._excel(variable.source or "")
+        names = FORMAT_CHOICES | ({"none": "As in Excel"} if excel else {})
+        choice = ui.select(names).props("prefix=Format aria-label=Format")
         self._field(choice.classes("w-full").mark(f"field-{index}-format"), get_choice, set_choice)
         if isinstance(variable.format, NumberFormat):
             with ui.row().classes("w-full no-wrap gap-2"):
@@ -505,13 +578,15 @@ class DataPanel(BoundFields):
                     *setting("thousands"),
                 )
         elif isinstance(variable.format, DateFormat):
-            pattern = ui.select(DATE_CHOICES, label="Date").props("dense")
-            self._field(
-                pattern.classes("w-full").mark(f"field-{index}-pattern"), *setting("pattern")
-            )
-            ui.label("The data must hold ISO dates, such as 2026-12-18.").classes(
-                "text-xs text-grey-7"
-            )
+            self._date_pattern(index, variable, *setting("pattern"))
+            if self._automatic_date(variable):
+                note = "Excel shows these dates differently on each computer. Choose one format."
+            elif self._excel(variable.source or ""):
+                note = ""
+            else:
+                note = "The data must hold ISO dates, such as 2026-12-18."
+            if note:
+                ui.label(note).classes("text-xs text-grey-7").mark(f"field-{index}-date-note")
 
     def document(self) -> LabelDocument:
         return self.session().document
@@ -572,6 +647,8 @@ class DataPanel(BoundFields):
     def add_field(self, source_id: str, column: str) -> None:
         name = free_name(self.document(), column)
         variable = Variable(name=name, source=source_id, column=column)
+        if self._automatic_date(variable):
+            variable.format = DateFormat()  # shows the setting, to choose the format
         self._run(AddVariable(variable, f'Add field "{name}"'))
 
     def add_clock(self, clock: str) -> None:
@@ -610,15 +687,68 @@ class DataPanel(BoundFields):
         self._run(RemoveVariables([variable_id], label=f'Remove field "{variable.name}"'))
 
     async def link(self) -> None:
-        file = await self.pick_csv()
+        file = await self.pick_data()
         if file is None:
             return
+        session = self.session()
         try:
-            source = self.session().csv_source(file)
-        except (OSError, SourceUnavailable, ValueError) as error:
+            if is_excel(file):
+                sheet = await self._ask_sheet(file)
+                if sheet is None or session is not self.session():
+                    return
+                source = session.excel_source(file, sheet)
+            else:
+                source = session.csv_source(file)
+        except SourceUnavailable as error:  # its message names the file
+            ui.notify(str(error), type="negative")
+            return
+        except (OSError, ValueError) as error:
             ui.notify(f"{file.name} cannot be linked: {error}", type="negative")
             return
         self._run(AddSource(source, f'Link "{source.name}"'))
+
+    async def _ask_sheet(self, file: Path, current: str | None = None) -> str | None:
+        """The sheet to use. Asks when the file has more than one, or to change it."""
+        sheets = await run.io_bound(excel_source.sheets, file)
+        if not sheets:
+            raise SourceUnavailable(f"{file.name} has no sheet with cells.")
+        if len(sheets) == 1 and current is None:
+            return sheets[0].name
+        names = {s.name: f"{s.name} (hidden)" if s.hidden else s.name for s in sheets}
+        first = next((s.name for s in sheets if not s.hidden), sheets[0].name)
+        with ui.dialog() as dialog:
+            frame = Frame("Choose a sheet", 420, "sheet-dialog")
+        with frame.body:
+            ui.label(file.name).classes("text-grey-8 break-all")
+            choice = ui.radio(names, value=current if current in names else first)
+            choice.props('dense aria-label="Sheet"').mark("sheet-choice")
+            with frame.actions:
+                ui.space()
+                ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
+                ui.button("Use sheet", on_click=lambda: dialog.submit(choice.value)).props(
+                    "color=primary"
+                ).mark("sheet-ok")
+        chosen = await dialog
+        dialog.delete()
+        return chosen
+
+    async def change_sheet(self, source_id: str) -> None:
+        session = self.session()
+        source = self._excel(source_id)
+        assert source is not None
+        name = Path(source.path).name
+        file = paths.resolve(source, session.data.document_dir)
+        if file is None:
+            ui.notify(f"{name} was not found.", type="negative")
+            return
+        try:
+            sheet = await self._ask_sheet(file, source.sheet)
+        except SourceUnavailable as error:
+            ui.notify(str(error), type="negative")
+            return
+        source = self._excel(source_id) if session is self.session() else None
+        if sheet is not None and source is not None and sheet != source.sheet:
+            self._run(SetSource(source.model_copy(update={"sheet": sheet}), "Change sheet"))
 
     def read_again(self, source_id: str) -> None:
         state = self.session().data.sources.get(source_id)

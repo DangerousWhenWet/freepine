@@ -1,7 +1,7 @@
 # ![Freepine](docs/artwork/freepine.svg)
 
 Freepine is a free, open-source label designer for Linux and Windows.
-Design a single label or print a batch from a CSV file or database.
+Design a single label or print a batch from a CSV file, an Excel file or a database.
 You can also save labels as a PDF.
 
 **Pre-release.** Freepine is not ready for daily use. The file format can change
@@ -46,7 +46,7 @@ On Windows, use `.venv\Scripts\python` in place of `.venv/bin/python`.
 
 - Combine text, images, shapes and barcodes. Group elements or lock them in place.
 - Mix text styles in one line. Embed fonts in the label file to use them on another computer.
-- Read data from CSV files, SQLite, PostgreSQL, MySQL or MariaDB.
+- Read data from CSV and Excel files, SQLite, PostgreSQL, MySQL or MariaDB.
   You can also use ODBC. See [SQL sources](docs/development.md#sql-sources).
 - Use expressions to calculate field values. Continue serial numbers across print jobs.
 - Set up printer profiles and calibrate the label position.
@@ -99,11 +99,17 @@ see which labels printed, even if you stopped the run early.
 Freepine warns you if the design changed. Check the destination printer
 before you confirm the reprint.
 
-## Documentation
+## For users
 
 - [Freepine user manual](docs/manual/README.md)
-- [Development setup](docs/development.md)
 - [Sample labels](examples/)
+- [Printer support](docs/printer-support.md)
+
+## For developers
+
+Freepine's implementation was developed with extensive AI assistance under the maintainer's direction.
+
+- [Development setup](docs/development.md)
 - [File format](docs/file-format.md)
 - [Make a release](docs/release.md) and [release keys](docs/release-keys.md)
 - [Architecture decision records](docs/adr/README.md)

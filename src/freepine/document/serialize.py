@@ -55,6 +55,9 @@ def to_json(document: LabelDocument) -> str:
     document.check()
     data = document.model_dump(mode="json", exclude_none=True)
     _drop_false_flags(data["elements"])
+    for variable in data["variables"]:
+        if not variable["required"]:
+            del variable["required"]
     return json.dumps(_canonical(data), indent=2, ensure_ascii=False, allow_nan=False) + "\n"
 
 

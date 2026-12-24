@@ -102,6 +102,15 @@ Overflow is still reported.
 - Rows that grow with their text.
 - Per-cell border widths and colours.
 
+### Details settled in the implementation (2026-12-23)
+
+- The fill of a cell is one color. It has no hatch pattern.
+- Shrink to fit is one setting for the whole table. Each cell shrinks on its own.
+- A dragged line changes the column to its left or the row above it.
+- A key typed in a chosen cell replaces its text, as in a spreadsheet. Enter, F2 or a
+  double-click edits the existing text.
+- All typing from opening a cell to leaving it is one undo step.
+
 ## Consequences
 
 - The model, the renderer, the editor and preflight get a new element type.

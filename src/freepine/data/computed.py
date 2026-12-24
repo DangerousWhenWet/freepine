@@ -14,7 +14,14 @@ from functools import lru_cache
 
 from freepine.data.formats import apply
 from freepine.data.value import Value
-from freepine.document.model import Expression, GroupElement, LabelDocument, Prompt, Variable
+from freepine.document.model import (
+    Expression,
+    GroupElement,
+    ImageElement,
+    LabelDocument,
+    Prompt,
+    Variable,
+)
 from freepine.expressions import (
     Compiled,
     EvaluationError,
@@ -69,6 +76,7 @@ class ExpressionProblem:
     error: ExpressionError
     field: Variable | None = None
     element_id: str | None = None
+    place: str = "condition"  # of the element
 
 
 class Expressions:
@@ -85,13 +93,16 @@ class Expressions:
         self.defaulted = [v for v in document.variables if v.prompt and v.prompt.has_default]
         self.conditional = any(e.visible_when is not None for e in document.walk())
         self.unprinted = any(e.do_not_print for e in document.walk())  # ADR-0042
+        self.image_elements = [  # ADR-0043
+            e for e in document.walk() if isinstance(e, ImageElement) and e.source is not None
+        ]
 
     def compile(self, expression: Expression) -> Compiled | ExpressionError:
         return _compile(bound_text(expression, self.names), self.known)
 
     def problems(self) -> list[ExpressionProblem]:
-        """Computed fields and conditions with a syntax error, an unknown name or an
-        unknown function."""
+        """Computed fields, conditions and image names with a syntax error, an unknown name
+        or an unknown function."""
         found = []
         for variable in self.computed:
             compiled = self.compile(variable.expression)
@@ -102,7 +113,15 @@ class Expressions:
                 compiled = self.compile(element.visible_when)
                 if isinstance(compiled, ExpressionError):
                     found.append(ExpressionProblem(compiled, element_id=element.id))
+        for element in self.image_elements:
+            compiled = self.compile(element.source.name)
+            if isinstance(compiled, ExpressionError):
+                found.append(ExpressionProblem(compiled, element_id=element.id, place="image name"))
         return found
+
+    def inputs(self, compiled: Compiled, values: Mapping[str, Value]) -> dict[str, Val]:
+        """The values that an expression uses, by name."""
+        return self._inputs(compiled, values.get)[0]
 
     def _inputs(self, compiled: Compiled, value_of) -> tuple[dict[str, Val], bool]:
         inputs: dict[str, Val] = {}

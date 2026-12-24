@@ -104,7 +104,7 @@ async def test_write_test_and_add_a_query(blank, db):
             "SELECT pn, lot FROM parts WHERE lot = :lot ORDER BY pn",
             "A",
         )
-        assert source in TrustStore()  # written here: trusted
+        assert TrustStore().trusts(source, session.data.document_dir)  # written here: trusted
         await user.should_see("25 records")
         await user.should_see(f"SQLite: {db}")
 

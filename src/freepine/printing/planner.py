@@ -21,7 +21,13 @@ from typing import Any
 
 from freepine.data.computed import Expressions
 from freepine.data.dataset import KEY_LIMIT, Value, clock_value, counter_value
-from freepine.document.model import LabelDocument, NumberFormat, Variable, field_parameters
+from freepine.document.model import (
+    LabelDocument,
+    NumberFormat,
+    Variable,
+    field_inputs,
+    field_parameters,
+)
 from freepine.printing.check import (
     BarcodeFailure,
     Problem,
@@ -42,9 +48,13 @@ from freepine.printing.jobs import JobResult
 from freepine.printing.profiles import Profile
 from freepine.printing.selection import RecordId, Snapshot
 from freepine.printing.state import LabelState
+from freepine.render.chosen import Chosen, chosen_images
+from freepine.render.images import ImageError
 from freepine.render.scene import Scene
 from freepine.text.fonts import FontLibrary
 
+PAST_EDGE = "it prints past the edge."
+CUT_OFF = "the rest is cut off."  # in a table cell
 MAX_COPIES = 999
 MAX_QUANTITY = 10_000  # a quantity field's value: 0 to this (ADR-0039)
 LARGE_JOB = 10_000  # more labels than this: ask before the job starts
@@ -82,7 +92,14 @@ class Result(Enum):
 
 # Reasons that skip a record. The others are warnings: the record still prints.
 SKIPS = frozenset(
-    {"quantity-blank", "quantity-not-whole", "quantity-range", "quantity-unavailable", "barcode"}
+    {
+        "quantity-blank",
+        "quantity-not-whole",
+        "quantity-range",
+        "quantity-unavailable",
+        "required",
+        "barcode",
+    }
 )
 
 
@@ -146,7 +163,10 @@ def read_quantity(value: Value | None, variable: Variable) -> tuple[int, Reason 
         )
     text = value.text.strip()
     if not text:
-        return 0, Reason("quantity-blank", f'The quantity "{name}" is empty.', variable.id)
+        why = f": {value.problem}" if value.problem else "."
+        return 0, Reason("quantity-blank", f'The quantity "{name}" is empty{why}', variable.id)
+    if variable.source and variable.format is None and isinstance(value.typed, Decimal):
+        text = f"{value.typed:f}"  # an Excel cell: 5 behind "5 pcs" (ADR-0052)
     shown = variable.format
     if isinstance(shown, NumberFormat) and shown.thousands:
         text = text.replace(shown.thousands, "")
@@ -195,6 +215,8 @@ class Job:
     _plans: list[RecordPlan] | None = field(default=None, repr=False)
     _next: dict[str, int] | None = field(default=None, repr=False)
     moment: datetime | None = field(default=None, repr=False)  # the time the labels print
+    # Fields that are asked for before each label and have no value in this plan
+    unasked: frozenset[str] = frozenset()
 
     def quantity_field(self) -> Variable | None:
         settings = self.document.print
@@ -218,6 +240,7 @@ class Job:
         names = {v.id: v.name for v in self.document.variables}
         expressions = Expressions(self.document)
         computed = {v.id for v in expressions.computed}
+        required = [v for v in self.document.variables if v.required]
         plans = []
         printing = 0  # records that print so far: the position of the next one
         moment = datetime.now() if self.fonts is not None else None  # one time for the pass
@@ -234,6 +257,7 @@ class Job:
             if not reasons and count == 0:
                 plans.append(RecordPlan(record, 0, raw, Check.OK, Result.ZERO))
                 continue
+            reasons += _required_reasons(required, values)
             reasons += [
                 Reason(
                     "barcode",
@@ -252,6 +276,8 @@ class Job:
                     values = {**values, **counters}
                     found = text_fit(self.document, values, self.fonts, self.fits)
                     reasons += [_text_reason(f) for f in found]
+                if expressions.image_elements:
+                    reasons += self._image_reasons(expressions, record, printing, moment)
             if any(r.skips for r in reasons):
                 plans.append(RecordPlan(record, 0, raw, Check.PROBLEM, Result.SKIP, tuple(reasons)))
             else:
@@ -260,6 +286,38 @@ class Job:
                 printing += 1
         self._plans = plans
         return plans
+
+    def _image_reasons(
+        self, expressions: Expressions, record: int, position: int, moment: datetime | None
+    ) -> list[Reason]:
+        """Images chosen by data that the record does not have (ADR-0043)."""
+        found = self.images(record, 0 if self.counted else position, moment, expressions)
+        fields = {v.id: v for v in self.document.variables}
+        reasons = []
+        for element in expressions.image_elements:
+            chosen = found.get(element.id)
+            if chosen is None or not chosen.problem:
+                continue
+            if field_inputs(set(element.source.name.refs.values()), fields) & self.unasked:
+                continue  # checked when the label has its inputs
+            text = f"{element_name(element)} is left out. {chosen.problem}"
+            reasons.append(Reason("image", text, element=element.id))
+        return reasons
+
+    def images(
+        self,
+        record: int,
+        position: int,
+        moment: datetime | None = None,
+        expressions: Expressions | None = None,
+    ) -> dict[str, Chosen]:
+        """The images that data chooses for a label, by element ID."""
+        expressions = expressions or Expressions(self.document)
+        files = self.snapshot.images if self.snapshot is not None else None
+        if files is None or not expressions.image_elements:
+            return {}
+        values = {**self._values(record), **self.counter_values(position, moment)}
+        return chosen_images(expressions, expressions.resolve(values), files)
 
     def _values(self, record: int) -> Mapping[str, Value]:
         return self.snapshot.values(record) if self.snapshot is not None else {}
@@ -293,7 +351,8 @@ class Job:
     @property
     def skipped(self) -> list[int]:
         """Records that do not print because they are invalid: a quantity that is not a
-        whole number from 0 to 10,000, or a barcode that cannot be encoded (ADR-0025)."""
+        whole number from 0 to 10,000, an empty required field, or a barcode that cannot be
+        encoded (ADR-0025)."""
         return [p.record for p in self.record_plans() if p.result is Result.SKIP]
 
     def printed_records(self) -> list[int]:
@@ -405,7 +464,9 @@ class Job:
         problems += data_problems(self.document, values_for, printing)
         problems += [f.problem for f in self.failures]
         problems += self._quantity_problems()
+        problems += self._required_problems()
         problems += self._text_problems()
+        problems += self._image_problems()
         used = (self.state if self.state is not None else LabelState(self.document)).used
         problems += reprinted_problems(
             self.document, self.first_numbers(), len(self.printed_records()), used
@@ -439,20 +500,54 @@ class Job:
             )
         return problems
 
+    def _required_problems(self) -> list[Problem]:
+        """The records that an empty required field skips, one problem for each field."""
+        found: dict[str, list[int]] = {}
+        for plan in self.record_plans():
+            for reason in plan.reasons:
+                if reason.code == "required" and reason.field:
+                    found.setdefault(reason.field, []).append(plan.record)
+        names = {v.id: v.name for v in self.document.variables}
+        driven = self.snapshot is not None and self.snapshot.driven
+        problems = []
+        for field_id, records in found.items():
+            where = f" in {record_list(records)}" if driven else ""
+            them = "it is" if len(records) == 1 else "they are"
+            text = f'The required field "{names[field_id]}" is empty{where}, so {them} skipped.'
+            problems.append(Problem(text))
+        return problems
+
     def _text_problems(self) -> list[Problem]:
         """The text elements that do not fit their box, with the records (#239)."""
-        found: dict[tuple[str, str], tuple[Reason, list[int]]] = {}
+        found: dict[tuple[str, str, str], tuple[Reason, list[int]]] = {}
         for plan in self.record_plans():
             for reason in plan.reasons:
                 if reason.code in ("text-overflow", "word-too-wide") and reason.element:
-                    key = (reason.element, reason.code)
+                    key = (reason.element, reason.code, reason.message)
                     found.setdefault(key, (reason, []))[1].append(plan.record)
         driven = self.snapshot is not None and self.snapshot.driven
         problems = []
-        for (element_id, _code), (reason, records) in found.items():
+        for (element_id, _code, _message), (reason, records) in found.items():
             where = f" in {record_list(records)}" if driven else ""
-            text = reason.message.removesuffix(": it prints past the edge.")
-            problems.append(Problem(f"{text}{where}. It prints past the edge.", element_id))
+            text, _, end = reason.message.rpartition(": ")
+            problems.append(Problem(f"{text}{where}. {end[:1].upper()}{end[1:]}", element_id))
+        return problems
+
+    def _image_problems(self) -> list[Problem]:
+        """The images that records do not have, one problem for each element."""
+        found: dict[str, tuple[str, list[int]]] = {}
+        for plan in self.record_plans():
+            for reason in plan.reasons:
+                if reason.code == "image" and reason.element:
+                    found.setdefault(reason.element, (reason.message, []))[1].append(plan.record)
+        driven = self.snapshot is not None and self.snapshot.driven
+        problems = []
+        for element_id, (message, records) in found.items():
+            if driven:
+                example = "For example, " if len(records) > 1 else ""
+                where = f" is left out in {record_list(records)}. {example}"
+                message = message.replace(" is left out. ", where, 1)
+            problems.append(Problem(message, element_id))
         return problems
 
     def blocked(self) -> str | None:
@@ -526,15 +621,17 @@ class Job:
 
 
 def _text_reason(fit: TextFit) -> Reason:
-    name = element_name(fit.element)
+    name = element_name(fit.table or fit.element)
+    name = f"Cell {fit.cell} of {name}" if fit.table is not None else name
+    end = CUT_OFF if fit.table is not None else PAST_EDGE
     smallest = fit.element.shrink_min
     even = f" even at {smallest:g} pt" if smallest is not None else ""  # ADR-0047
     if fit.unbreakable:
-        message = f"A word in {name} is wider than its box{even}: it prints past the edge."
+        message = f"A word in {name} is wider than its box{even}: {end}"
         return Reason("word-too-wide", message, element=fit.element.id)
     return Reason(
         "text-overflow",
-        f"{name} does not fit its box{even}: it prints past the edge.",
+        f"{name} does not fit its box{even}: {end}",
         element=fit.element.id,
     )
 
@@ -548,7 +645,8 @@ def expression_problems(document: LabelDocument) -> list[str]:
             where = f'The expression of "{problem.field.name}"'
         else:
             element = document.find(problem.element_id or "")
-            where = f"The condition of {element_name(element)}" if element else "A condition"
+            name = element_name(element) if element else "an element"
+            where = f"The {problem.place} of {name}"
         messages.append(f"{where} has an error: {problem.error}")
     return messages
 
@@ -561,6 +659,20 @@ def _hidden_reasons(document: LabelDocument, hidden: Mapping[str, str]) -> list[
         if error and element is not None:
             message = f"{element_name(element)} is left out: {error}"
             reasons.append(Reason("condition-failed", message, element=element_id))
+    return reasons
+
+
+def _required_reasons(required: Sequence[Variable], values: Mapping[str, Value]) -> list[Reason]:
+    """Required fields without a value: the record is skipped (#113). A provisional value is
+    not a value of the record."""
+    reasons = []
+    for variable in required:
+        value = values.get(variable.id)
+        if value is not None and value.text.strip() and not value.provisional:
+            continue
+        why = f": {value.problem}" if value is not None and value.problem else "."
+        message = f'The required field "{variable.name}" is empty{why}'
+        reasons.append(Reason("required", message, variable.id))
     return reasons
 
 
@@ -590,7 +702,8 @@ def _data_reasons(
             message = f'"{names[variable]}" is empty: {value.problem}'
             reasons.append(Reason("no-match", message, variable))
         elif not value.text.strip():
-            reasons.append(Reason("missing-value", f'"{names[variable]}" is empty.', variable))
+            why = f": {value.problem}" if value.problem else "."
+            reasons.append(Reason("missing-value", f'"{names[variable]}" is empty{why}', variable))
     return reasons
 
 
@@ -640,4 +753,7 @@ def submit(
     """Send the labels to the printer. Blocking: run it off the UI thread. Raises
     PrintError or ComposeError when the job cannot be sent."""
     media = job.document.media
-    return backend.print(queue, scenes, media, fonts, title, profile, slots=job.slots())
+    try:
+        return backend.print(queue, scenes, media, fonts, title, profile, slots=job.slots())
+    except ImageError as error:  # an image file changed after the check
+        raise ComposeError(str(error)) from error

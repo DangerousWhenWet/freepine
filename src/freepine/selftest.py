@@ -26,6 +26,7 @@ MODULES = [
     "psycopg",
     "pymysql",
     "keyring",
+    "openpyxl",
     "freepine.app",
 ]
 if sys.platform.startswith("linux"):

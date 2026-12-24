@@ -68,6 +68,7 @@ from freepine.printing.settings import PrintSettings
 from freepine.printing.state import LabelState, Reservation, SeriesStep, StateError
 from freepine.record_review import MODES, RecordReview
 from freepine.recovery import data_dir
+from freepine.render.chosen import ImageFiles
 from freepine.render.dots import dots_image, page_dots
 from freepine.render.scene import Scene, build_scene
 from freepine.render.skia_output import draw
@@ -185,7 +186,7 @@ class PrintDialog:
         save_defaults: Callable | None = None,
         reload_data: Callable = lambda: None,
         data: Callable[[], DataSet] | None = None,
-        assets: Callable[[], Mapping[str, bytes]] = dict,
+        assets: Callable[[], ImageFiles] = lambda: ImageFiles({}),
     ) -> None:
         self.assets = assets
         self.data = data
@@ -758,6 +759,7 @@ class PrintDialog:
             inputs=self.state.values(),
             lookup=data.lookups if data else self.lookups,
             driving=self.driving,
+            images=self.assets().copy(),
         )
 
     def _navigate(self, delta):
@@ -961,6 +963,7 @@ class PrintDialog:
         )
         # A per-label barcode cannot be checked until that label has its inputs.
         per_label = {v.id for v in snapshot.document.variables if v.prompt and v.prompt.per_label}
+        job.unasked = frozenset(per_label)
         if per_label:
             job.failures = [
                 f
@@ -1115,6 +1118,7 @@ class PrintDialog:
                 inputs=self.state.values(),
                 lookup=job.snapshot.lookup,
                 driving=job.snapshot.driving,
+                images=job.snapshot.images,
             )
             first = {
                 v.id: job.choices.first[v.id] + step.position * v.counter.step
@@ -1220,7 +1224,7 @@ class PrintDialog:
         except ComposeError as error:
             self.blocked = self.blocked or str(error)
         args = (job, self.steps.labels(), used, self.profile, dpi, self.label_state())
-        args += (dict(self.assets()),)
+        args += (self.assets().copy(),)
         if len(self.steps.steps) <= 40:
             self._show_review(job, self._check_held(*args), used, dpi)
             return
@@ -1676,7 +1680,10 @@ class PrintDialog:
             return
         generation = self.generation
         queue = self.queue
-        again = reprint(self.document(), source)
+        with self._working():  # it can read the files of images
+            again = await run.io_bound(reprint, self.document(), source, self.assets().copy())
+        if generation != self.generation or not self.dialog.value:
+            return
         details = source.details or {}
         with ui.dialog() as confirm:
             frame = Frame("Confirm reprint", 460, "reprint-dialog")
@@ -1877,10 +1884,10 @@ class PrintDialog:
                     if again is not None:
                         scenes = await run.io_bound(again.scenes, self.scene_for, dpi)
                     elif held is not None:
-                        assets = dict(self.assets())
+                        assets = self.assets().copy()
                         scenes = await run.io_bound(self._held_scenes, job, held, dpi, assets)
                     else:
-                        assets = dict(self.assets())
+                        assets = self.assets().copy()
                         fonts = self.fonts
 
                         def draw(record, resolution, counters):
@@ -1970,7 +1977,8 @@ class _Checked:
 def _fixed(job: Job, values: Mapping[str, Value]) -> Snapshot:
     """A snapshot that gives a held label its stored values."""
     count, driving = job.snapshot.count, job.snapshot.driving
-    return Snapshot(job.document, count, lambda _record: values, driving=driving)
+    images = job.snapshot.images
+    return Snapshot(job.document, count, lambda _record: values, driving=driving, images=images)
 
 
 def _step_slots(used, steps, step) -> list[list[int]]:

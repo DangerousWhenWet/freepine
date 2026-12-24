@@ -13,7 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
-from freepine.data import credentials, csv_source, paths, sql_source
+from freepine.data import credentials, csv_source, excel_source, number_formats, paths, sql_source
 from freepine.data.computed import Expressions
 from freepine.data.csv_source import SourceUnavailable, Table
 from freepine.data.formats import apply, clock_text
@@ -21,12 +21,15 @@ from freepine.data.value import Value
 from freepine.document.model import (
     Counter,
     CsvSource,
+    DateFormat,
     LabelDocument,
     Lookup,
+    NumberFormat,
     Source,
     SqlSource,
     ValueFormat,
     Variable,
+    XlsxSource,
     field_parameters,
 )
 
@@ -45,6 +48,7 @@ class SourceState:
     untrusted: bool = False  # a SQL query that has not run: the user did not agree yet
     definition: Source | None = None  # the source as it was read
     pending: bool = False  # a server query that runs in the background
+    automatic_dates: tuple[str, ...] = ()  # Excel columns without a fixed date format
     needs_password: bool = False  # the keyring has no password for the connection
 
 
@@ -92,8 +96,8 @@ class DataSet:
     # whether a SQL query may run (ADR-0028); nothing runs unless the caller says so
     trust: Callable[[SqlSource], bool] = lambda source: False
     password: Callable[[SqlSource], str | None] = lambda source: None
-    # True: server queries are only marked `pending`; the caller runs `read_server` off
-    # the UI thread
+    # True: Excel files and server queries are only marked `pending`; the
+    # caller runs `read_pending` off the UI thread
     background: bool = False
     # Each counter's next number, from the label's state file (ADR-0036); the start value
     # when it is missing
@@ -121,7 +125,9 @@ class DataSet:
         states = {}
         for source in self.document.sources:
             state = self.sources.get(source.id)
-            if state is None or state.definition != source:
+            if state is not None and _same_table(state.definition, source):
+                state = replace(state, definition=source.model_copy(deep=True))
+            elif state is None or state.definition != source:
                 state = self._read(source)
                 self._forget_keys(source.id)
             states[source.id] = state
@@ -139,7 +145,13 @@ class DataSet:
         return next(s for s in self.document.sources if s.id == source_id)
 
     def _read(self, source: Source) -> SourceState:
-        state = self._read_sql(source) if isinstance(source, SqlSource) else self._read_csv(source)
+        if isinstance(source, SqlSource):
+            state = self._read_sql(source)
+        elif isinstance(source, XlsxSource):  # a large file takes seconds
+            pending = SourceState(problem=READING, pending=True)
+            state = pending if self.background else self._read_xlsx(source)
+        else:
+            state = self._read_csv(source)
         return replace(state, definition=source.model_copy(deep=True))
 
     def _read_csv(self, source: CsvSource) -> SourceState:
@@ -150,6 +162,21 @@ class DataSet:
             return SourceState(table=csv_source.read(source, file), file=file)
         except SourceUnavailable as error:
             return SourceState(file=file, problem=str(error))
+
+    def _read_xlsx(self, source: XlsxSource) -> SourceState:
+        file = paths.resolve(source, self.document_dir)
+        if file is None:
+            return SourceState(problem=f"{Path(source.path).name} was not found.")
+        try:
+            result = excel_source.read(file, source.sheet, source.has_header)
+        except SourceUnavailable as error:
+            return SourceState(file=file, problem=str(error))
+        return SourceState(
+            table=result.table,
+            file=file,
+            warnings=result.warnings,
+            automatic_dates=result.automatic_dates,
+        )
 
     def _read_sql(self, source: SqlSource) -> SourceState:
         if not self.trust(source):
@@ -181,20 +208,22 @@ class DataSet:
             return SourceState(problem=str(error))
         return SourceState(table=result.table, warnings=tuple(result.warnings))
 
-    def read_server(self, source: SqlSource) -> SourceState:
-        """Run a server query now. It can take up to the time limit."""
-        state = self._query(source, self._provisional(source))
+    def read_pending(self, source: Source) -> SourceState:
+        """Read an Excel file, or run a server query, now. A query can take up to the time
+        limit. Call it off the UI thread."""
+        if isinstance(source, XlsxSource):
+            state = self._read_xlsx(source)
+        else:
+            state = self._query(source, self._provisional(source))
         return replace(state, definition=source.model_copy(deep=True))
 
-    def pending(self) -> list[SqlSource]:
-        """Server sources that wait for `read_server`."""
+    def pending(self) -> list[Source]:
+        """Excel files and server queries that wait for `read_pending`."""
         return [
-            s
-            for s in self.document.sources
-            if isinstance(s, SqlSource) and s.id in self.sources and self.sources[s.id].pending
+            s for s in self.document.sources if s.id in self.sources and self.sources[s.id].pending
         ]
 
-    def store(self, source: SqlSource, state: SourceState) -> bool:
+    def store(self, source: Source, state: SourceState) -> bool:
         """Keep the result of a background read, unless the source changed meanwhile."""
         current = next((s for s in self.document.sources if s.id == source.id), None)
         if current != source:
@@ -393,7 +422,7 @@ class DataSet:
             for variable in members:
                 shown = variable.format
                 if row is not None and variable.column in table.columns:
-                    result[variable.id] = formatted(shown, table.value(row, variable.column))
+                    result[variable.id] = cell_value(shown, table, row, variable.column)
                 elif problem is not None or variable.column not in table.columns:
                     why = problem or f"The column {variable.column!r} does not exist."
                     result[variable.id] = Value(
@@ -447,7 +476,7 @@ class DataSet:
             elif not 0 <= record < len(state.table.rows):
                 problem = "There is no such record."
             else:
-                result[variable.id] = formatted(shown, state.table.value(record, variable.column))
+                result[variable.id] = cell_value(shown, state.table, record, variable.column)
                 continue
             result[variable.id] = Value(
                 apply(shown, variable.provisional), provisional=True, problem=problem
@@ -459,6 +488,31 @@ def formatted(value_format: ValueFormat | None, text: str) -> Value:
     """A value in its format. Expressions use it as it was (ADR-0040)."""
     shown = apply(value_format, text)
     return Value(shown, typed=text if shown != text else None)
+
+
+def cell_value(value_format: ValueFormat | None, table: Table, row: int, column: str) -> Value:
+    """The value of a cell in the format of its field. An Excel cell can have a value behind
+    its text: the format applies to that value, and expressions use it (ADR-0052)."""
+    at = (row, table.columns.index(column))
+    if at in table.errors:
+        return Value("", problem=f"the cell has the error {table.errors[at]}.")
+    text = table.rows[row][at[1]]
+    typed = table.typed.get(at)
+    if typed is None:
+        return formatted(value_format, text)
+    if isinstance(value_format, (NumberFormat, DateFormat)):
+        text = apply(value_format, number_formats.plain(typed))
+    else:
+        text = apply(value_format, text)
+    return Value(text, typed=typed)
+
+
+def _same_table(old: Source | None, new: Source) -> bool:
+    """An Excel source with another name or lookup key: the file is not read again."""
+    if not isinstance(old, XlsxSource) or not isinstance(new, XlsxSource):
+        return False
+    same = {"name": new.name, "lookup": new.lookup}
+    return old.model_copy(update=same) == new
 
 
 def counter_value(counter: Counter, number: int) -> Value:

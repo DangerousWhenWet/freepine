@@ -24,8 +24,8 @@ from freepine.data import credentials, sql_source, trust
 from freepine.data.dataset import Value
 from freepine.data_panel import DataPanel
 from freepine.dialogs import Frame
-from freepine.document.model import Asset, GroupElement, Media, SqlSource
-from freepine.editing import arrange, elements
+from freepine.document.model import Asset, GroupElement, Media, SqlSource, TableElement
+from freepine.editing import arrange, elements, tables
 from freepine.editing.commands import (
     AddAsset,
     Command,
@@ -49,6 +49,7 @@ from freepine.printing.settings import PrintSettings
 from freepine.printing.state import LabelState
 from freepine.properties import PropertiesPanel
 from freepine.render import images
+from freepine.render.chosen import used_file
 from freepine.render.scene import IMAGE_ROUTE, Scene, build_scene, canvas_data
 from freepine.revision import display_version
 from freepine.session import DocumentSession
@@ -156,24 +157,43 @@ IMMUTABLE = {"Cache-Control": "max-age=31536000, immutable", "X-Content-Type-Opt
 
 
 @functools.lru_cache(maxsize=64)
-def _svg_png(sha: str, width: float, height: float) -> bytes:
-    return images.canvas_png(sha, _current_session().package.assets[sha], width, height)
+def _drawn_png(sha: str, width: float, height: float, fit: str) -> bytes:
+    data = _image_data(sha)
+    assert data is not None
+    return images.canvas_png(sha, data, width, height, images.sniff(data) or "", fit)
+
+
+def _image_data(sha: str) -> bytes | None:
+    """An image of the open label, or a file that data chose for a label (ADR-0043)."""
+    data = _current_session().package.assets.get(sha)
+    if data is None and (used := used_file(sha)) is not None:
+        try:
+            return used.data
+        except (OSError, images.ImageError):  # the file changed or is gone
+            return None
+    return data
 
 
 @app.get(IMAGE_ROUTE + "/{name}")
-def _image_route(name: str, w: float = 0, h: float = 0) -> Response:
-    """Image bytes for the canvas, by SHA-256: PNG and JPEG as stored, SVG as a PNG drawn
-    by Skia (render/images.py). The browser never gets SVG markup."""
+def _image_route(name: str, w: float = 0, h: float = 0, fit: str = "") -> Response:
+    """Image bytes for the canvas, by SHA-256: PNG and JPEG as stored, SVG and images that
+    do not fill their box as a PNG drawn by Skia (render/images.py). The browser never gets
+    SVG markup."""
     match = re.fullmatch(r"([0-9a-f]{64})(\.png)?", name)
-    data = _current_session().package.assets.get(match.group(1)) if match else None
+    data = _image_data(match.group(1)) if match else None
     if match is None or data is None:
         return Response(status_code=404)
     media_type = images.sniff(data)
-    if media_type == "image/svg+xml":
-        if not match.group(2) or not (0 < w <= 10_000 and 0 < h <= 10_000):
+    if media_type not in images.MEDIA_TYPES:
+        return Response(status_code=404)
+    if match.group(2):
+        fit = fit or "stretch"
+        sizes = 0 < w <= 10_000 and 0 < h <= 10_000
+        if not sizes or fit not in ("contain", "cover", "stretch"):
             return Response(status_code=404)
-        return Response(_svg_png(match.group(1), w, h), media_type="image/png", headers=IMMUTABLE)
-    if media_type not in ("image/png", "image/jpeg") or match.group(2):
+        png = _drawn_png(match.group(1), w, h, fit)
+        return Response(png, media_type="image/png", headers=IMMUTABLE)
+    if media_type == "image/svg+xml":
         return Response(status_code=404)
     return Response(data, media_type=media_type, headers=IMMUTABLE)
 
@@ -243,7 +263,7 @@ class LabelView:
         self.properties: PropertiesPanel | None = None
         self.data_panel: DataPanel | None = None
         self._not_now: set[str] = set()  # queries the user did not let run yet (ADR-0028)
-        self._reading = False  # server queries run in the background
+        self._reading = False  # Excel files and server queries are read in the background
         self.context_needs: list[tuple[ui.menu_item, str]] = []
         self.snap_button: ui.button | None = None
         self.fit_button: ui.button | None = None
@@ -254,6 +274,8 @@ class LabelView:
         self.layers: LayersPanel | None = None
         self.rail_tools: dict[str, ui.button] = {}
         self._last_nudge = 0.0
+        self._typing: tuple[tuple, list] | None = None  # the cell being edited, and its first runs
+        self._typed = False  # its text changed already: more typing joins that undo step
         self.last_scene: Scene | None = None
 
     # ------------------------------------------------------------ state
@@ -279,7 +301,7 @@ class LabelView:
             values,
             self.fonts,
             dpi,
-            self.session.package.assets,
+            self.session.images,
             keep_hidden=editor and self.show_hidden,
             keep_unprinted=editor,
             left_out=self.editing_hidden if editor else (),
@@ -322,7 +344,7 @@ class LabelView:
         """Ask about the SQL queries that have not run, one after the other (ADR-0028):
         first whether a query may run, then a missing password."""
         for source in self.session.untrusted_sources():
-            if trust.key(source) not in self._not_now:
+            if trust.key(source, self.session.data.document_dir) not in self._not_now:
                 self.ask_trust(source.id)
                 return
         for source in self.session.password_sources():
@@ -340,12 +362,12 @@ class LabelView:
             self.ask_password(source_id)
 
     def schedule_reads(self) -> None:
-        """Run the pending server queries off the UI thread."""
+        """Read the pending Excel files and server queries off the UI thread."""
         data = self.session.data
         if (data.pending() or data.pending_keys()) and not self._reading:
             self._reading = True
             client = self.client or context.client
-            background_tasks.create(self.read_pending(client), name="read SQL sources")
+            background_tasks.create(self.read_pending(client), name="read sources")
 
     def _lookups_waiting(self) -> None:
         """A lookup query waits for a background read (ADR-0037). The values can be
@@ -359,7 +381,7 @@ class LabelView:
             while (pending := self.session.data.pending()) or self.session.data.pending_keys():
                 data = self.session.data
                 for source in pending:
-                    state = await nicegui_run.io_bound(data.read_server, source)
+                    state = await nicegui_run.io_bound(data.read_pending, source)
                     if data is not self.session.data:
                         return  # another document was opened meanwhile
                     data.store(source, state)
@@ -401,6 +423,8 @@ class LabelView:
             dialog.mark("password-dialog")
             ui.label("Password").classes("text-lg")
             ui.label(f'"{source.name}" needs the password for {sql_source.place(source)}.')
+            for detail in sql_source.details(source, self.session.data.document_dir):
+                ui.label(detail).classes("text-sm").mark("password-detail")
             ui.label("Freepine keeps it in the keyring of this computer, not in the file.").classes(
                 "text-xs text-grey-7"
             )
@@ -423,7 +447,7 @@ class LabelView:
         def answer(always: bool | None) -> None:
             _close_dialog(dialog)
             if always is None:
-                self._not_now.add(trust.key(source))
+                self._not_now.add(trust.key(source, self.session.data.document_dir))
             else:
                 self.session.allow_query(source_id, always)
                 self.source_read()
@@ -439,6 +463,10 @@ class LabelView:
                 "data: it does not change the database."
             ).classes("text-grey-8")
             ui.label(sql_source.place(source)).classes("text-sm font-medium").mark("trust-place")
+            for detail in sql_source.details(source, self.session.data.document_dir):
+                ui.label(detail).classes("text-sm").style("overflow-wrap: anywhere").mark(
+                    "trust-detail"
+                )
             ui.code(source.query, language="sql").classes("w-full").mark("trust-query")
             if source.parameters:
                 values = ", ".join(f"{p.name} = {p.value!r}" for p in source.parameters)
@@ -607,6 +635,10 @@ class LabelView:
             if not self.inspector.value:
                 self.toggle_inspector()
             self.properties.select_literal()
+
+    def add_table(self) -> None:
+        element = elements.new_table(self.session.document)
+        self._run(lambda: (InsertElement(element, self._parent(), label="Add table"), [element.id]))
 
     def add_barcode(self, symbology: str) -> None:
         element = elements.new_barcode(self.session.document, symbology)
@@ -938,6 +970,60 @@ class LabelView:
             ui.notify(str(error), type="negative")
         self.redraw()  # put the canvas back where the model is
 
+    def _table(self, args: dict) -> TableElement | None:
+        found = self.session.document.find(args["id"])
+        return found if isinstance(found, TableElement) else None
+
+    def cells_chosen(self, args: dict) -> None:
+        """Cells are chosen on the canvas: the inspector shows them."""
+        table = self._table(args)
+        if table is not None and self.selection == [table.id] and self.properties is not None:
+            self.properties.table.choose(tables.whole(table, tuple(args["block"])))
+
+    def _change_table(self, table: TableElement, label: str, changes: dict, merge=False) -> bool:
+        try:
+            command = SetProperties.build(self.session.document, table.id, label, **changes)
+        except EditError as error:
+            ui.notify(str(error), type="negative")
+            self.redraw()
+            return False
+        if command.new == command.old:
+            return False
+        self.session.history.execute(command, merge=merge)
+        return True
+
+    def cells_cleared(self, args: dict) -> None:
+        if (table := self._table(args)) is not None:
+            changes = tables.set_cells(table, tuple(args["block"]), runs=[])
+            self._change_table(table, "Clear cells", changes)
+
+    def table_sized(self, args: dict) -> None:
+        """A line of a table was dragged. The row or column before it changes."""
+        if (table := self._table(args)) is None:
+            return
+        axis, index = args["axis"], int(args["index"])
+        if index < len(table.rows if axis == "row" else table.columns):
+            changes = tables.set_size(table, axis, index, index, round(float(args["size"]), 4))
+            self._change_table(table, f"Change {axis} size", changes)
+
+    def cell_typed(self, args: dict) -> None:
+        """Text typed in a cell. The canvas sends all of it after each pause; from opening
+        the cell to leaving it is one undo step."""
+        if (table := self._table(args)) is None:
+            return
+        row, column = int(args["row"]), int(args["column"])
+        if row >= len(table.rows) or column >= len(table.columns):
+            return
+        key = (table.id, row, column, args["session"])
+        if self._typing is None or self._typing[0] != key:
+            cell = table.cell_at(row, column)
+            self._typing = (key, [r.model_copy(deep=True) for r in cell.runs] if cell else [])
+            self._typed = False
+        runs = tables.typed_runs(self._typing[1], args["parts"])
+        changes = tables.set_cells(table, (row, column, row, column), runs=runs)
+        if self._change_table(table, "Edit cell text", changes, merge=self._typed):
+            self._typed = True
+
     def _gesture_command(self, changes: list[dict], nudge: bool = False) -> Command | None:
         document = self.session.document
         commands: list[Command] = []
@@ -961,6 +1047,10 @@ class LabelView:
                 updates = {"x": round(float(change["x"]), 4), "y": round(float(change["y"]), 4)}
             if updates:
                 kinds |= {CANVAS_FIELDS[name] for name in updates}
+                if isinstance(element, TableElement) and updates.keys() & {"width", "height"}:
+                    width = updates.pop("width", element.width)
+                    height = updates.pop("height", element.height)
+                    updates |= tables.resized(element, max(width, 0.1), max(height, 0.1))
                 commands.append(SetProperties.build(document, element.id, **updates))
             scale_x, scale_y = change.get("scaleX", 1), change.get("scaleY", 1)
             if isinstance(element, GroupElement) and (
@@ -979,6 +1069,7 @@ class LabelView:
         data, outlines = canvas_data(self.last_scene, self.fonts)
         data["guides"] = self.session.document.guides.model_dump()
         data["printable"] = self.printable_area()
+        data["tables"] = tables.canvas_tables(self.session.document)
         if self.canvas is not None:
             self.canvas.set_ruler(self.unit().ruler())
             self.canvas.show(data, outlines)
@@ -1139,10 +1230,13 @@ class LabelView:
             boxes = {node.id: node for node in self.last_scene.walk() if node.text_overflows}
             for element in self.session.document.walk():
                 node = boxes.get(element.id)
-                if node is None or node.text is None:
+                if node is None:
                     continue
                 name = (element.name or "").strip()
-                if not name:
+                if node.kind == "table":
+                    cells = [c.id.rpartition("/")[2] for c in node.children if c.overflows]
+                    name = f"{name or 'Table'} {', '.join(cells[:5])}"
+                elif not name:
                     text = " ".join(node.text.text.split())
                     name = text[:36].rstrip() + ("..." if len(text) > 36 else "")
                 overflow.append((name or "Text", element.id))
@@ -1296,6 +1390,7 @@ class LabelView:
             )
             ui.separator()
             tools["text"] = tool("Text", "text_fields", "Add text", "add-text", self.add_text)
+            tools["table"] = tool("Table", "table_chart", "Add table", "add-table", self.add_table)
             tools["barcode"] = tool("Code", "qr_code_2", "Add barcode", "add-code")
             with tools["barcode"], ui.menu().props("auto-close"):
                 self.menu_entry("QR Code", "qr_code_2", lambda: self.add_barcode("qr"), "add-qr")
@@ -1409,7 +1504,7 @@ class LabelView:
             save_defaults=self.save_print_defaults,
             reload_data=self.reload_print_data,
             data=lambda: self.session.data,
-            assets=lambda: self.session.package.assets,
+            assets=lambda: self.session.images,
         )
 
     def build(self) -> None:
@@ -1520,12 +1615,14 @@ class LabelView:
                         lambda: self.library,
                         self.area_dpi,
                         self.unit,
+                        self.files,
+                        lambda: self.session.data.document_dir,
                     )
                     self.properties.build(self.quick_fields)
                 with ui.tab_panel("Data").classes("p-0 pt-2"):
                     self.data_panel = DataPanel(
                         lambda: self.session,
-                        self.files.pick_csv,
+                        self.files.pick_data,
                         self.source_read,
                         self.ask_about,
                         lambda source_id: self.sql_dialog.open(source_id),
@@ -1555,6 +1652,11 @@ class LabelView:
                     self.shortcut,
                 )
                 self.canvas.on("close-requested", self.close_requested)
+                self.properties.table.mark = self.canvas.show_cells
+                self.canvas.on("cells", lambda e: self.cells_chosen(e.args))
+                self.canvas.on("cells-clear", lambda e: self.cells_cleared(e.args))
+                self.canvas.on("cell-text", lambda e: self.cell_typed(e.args))
+                self.canvas.on("table-size", lambda e: self.table_sized(e.args))
                 self.canvas.classes("w-full h-full").mark("label-canvas")
                 self.context_menu()
             editor = self.data_panel.form_editor

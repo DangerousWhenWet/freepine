@@ -14,10 +14,29 @@ It shows how to use one CSV column for both text and a QR code.
 [Ask for values when a label prints](print-forms.md) shows how to make a print form, remember
 a value for each record, and print a set of labels together.
 
+[Use an Excel file](excel.md) shows how to print labels from a workbook.
+
+[Tables](tables.md) shows how to put names and values in rows and columns.
+
+[Images that change with the data](images.md) shows how to print a different mark or photo on
+each label.
+
 ## Reference
 
 [Calculate values with expressions](expressions.md) lists the operators, functions and date
 codes that you can use in computed fields and conditions, with examples.
+
+[Use Freepine from the command line](command-line.md) tells you how to print and check labels, and
+how to write them to PDF or PNG files, from a script.
+
+### Required fields
+
+A label can print with an empty field after a warning. If a label makes no sense without a
+value, for example a part number, turn on **Required** for the field in the **Data** panel.
+Freepine then skips each record where the field is empty.
+
+The Print dialog lists the skipped records, and prints the others after you click
+**Print anyway**. The field does not have to be on the label.
 
 ### Units
 

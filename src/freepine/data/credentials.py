@@ -15,11 +15,16 @@ class CredentialsError(Exception):
 
 
 def account(source: SqlSource) -> str:
-    """The keyring entry of a connection: the driver, user and server, not the query."""
+    """The keyring entry of a connection: the driver, user and server, not the query. For
+    ODBC also the driver name and the options: a password must not go to a connection with
+    other settings (#418)."""
     port = source.port or ""
-    return (
+    text = (
         f"{source.driver}://{source.user or ''}@{source.host or ''}:{port}/{source.database or ''}"
     )
+    if source.driver == "odbc" and (source.odbc_driver or source.options):
+        text += f"?driver={source.odbc_driver or ''}&options={source.options or ''}"
+    return text
 
 
 def needs_password(source: SqlSource) -> bool:

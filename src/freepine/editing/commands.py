@@ -17,20 +17,22 @@ from freepine.document.model import (
     FIT,
     Asset,
     BarcodeElement,
-    CsvSource,
     ElementBase,
     Expression,
     GroupElement,
     Guides,
+    ImageElement,
     LabelDocument,
     Lookup,
     Media,
     PrintSettings,
-    SqlSource,
+    Source,
+    TableElement,
     TextElement,
     Variable,
     VariablePart,
     VariableRun,
+    text_boxes,
 )
 
 SHEET_PAGE = (215.9, 279.4)  # mm, US Letter: the page when media becomes a sheet
@@ -343,7 +345,7 @@ def _variable(document: LabelDocument, variable_id: str) -> Variable:
 class AddSource(Command):
     """Link a data source (ADR-0027)."""
 
-    source: CsvSource | SqlSource
+    source: Source
     label: str = "Link data"
 
     def apply(self, document: LabelDocument) -> None:
@@ -364,9 +366,9 @@ class AddSource(Command):
 class SetSource(Command):
     """Replace the definition of a source with the same ID (ADR-0028)."""
 
-    source: CsvSource | SqlSource
+    source: Source
     label: str = "Change data source"
-    _old: CsvSource | SqlSource | None = None
+    _old: Source | None = None
 
     def apply(self, document: LabelDocument) -> None:
         for index, old in enumerate(document.sources):
@@ -418,15 +420,17 @@ class MakeDriving(Command):
 
 
 def variable_uses(document: LabelDocument, variable_ids: set[str]) -> list[ElementBase]:
-    """The text and barcode elements that use any of these variables."""
+    """The text, table and barcode elements that use any of these variables."""
     found = []
     for element in document.walk():
-        if isinstance(element, TextElement):
-            refs = {r.variable for r in element.runs if isinstance(r, VariableRun)}
-        elif isinstance(element, BarcodeElement):
+        refs = {
+            r.variable
+            for box in text_boxes(element)
+            for r in box.runs
+            if isinstance(r, VariableRun)
+        }
+        if isinstance(element, BarcodeElement):
             refs = {p.variable for p in element.data if isinstance(p, VariablePart)}
-        else:
-            continue
         if refs & variable_ids:
             found.append(element)
     return found
@@ -436,7 +440,9 @@ def element_label(element: ElementBase) -> str:
     """An element in a sentence: its name, or "a text", "a barcode", "an element"."""
     if element.name:
         return f'"{element.name}"'
-    return {"text": "a text", "barcode": "a barcode"}.get(element.type, "an element")
+    return {"text": "a text", "barcode": "a barcode", "image": "an image", "table": "a table"}.get(
+        element.type, "an element"
+    )
 
 
 def expression_uses(document: LabelDocument, variable_ids: set[str]) -> list[str]:
@@ -459,6 +465,9 @@ def expression_uses(document: LabelDocument, variable_ids: set[str]) -> list[str
         condition = element.visible_when
         if condition is not None and set(condition.refs.values()) & variable_ids:
             found.append(f"the condition of {element_label(element)}")
+        source = element.source if isinstance(element, ImageElement) else None
+        if source is not None and set(source.name.refs.values()) & variable_ids:
+            found.append(f"the image name of {element_label(element)}")
     return found
 
 
@@ -477,6 +486,8 @@ class Rebind(Command):
                 yield ("default", variable.id), variable.prompt, "default"
         for element in document.walk():
             yield ("element", element.id), element, "visible_when"
+            if isinstance(element, ImageElement) and element.source is not None:
+                yield ("image", element.id), element.source, "name"
 
     def apply(self, document: LabelDocument) -> None:
         from freepine.data.computed import bound_text, refs_for
@@ -522,7 +533,7 @@ class RemoveVariables(Command):
     label: str = "Remove field"
     _old_sources: list = field(default_factory=list)
     _old_variables: list = field(default_factory=list)
-    _old_parts: dict[str, list] = field(default_factory=dict)  # element ID: runs or data
+    _old_parts: dict[str, list] = field(default_factory=dict)  # element ID: runs, cells or data
     _old_print: Any = None
 
     def apply(self, document: LabelDocument) -> None:
@@ -547,6 +558,14 @@ class RemoveVariables(Command):
                     for r in element.runs
                     if not (isinstance(r, VariableRun) and r.variable in gone)
                 ]
+            elif isinstance(element, TableElement):
+                self._old_parts[element.id] = [c.model_copy(deep=True) for c in element.cells]
+                for cell in element.cells:
+                    cell.runs = [
+                        r
+                        for r in cell.runs
+                        if not (isinstance(r, VariableRun) and r.variable in gone)
+                    ]
             elif isinstance(element, BarcodeElement):
                 self._old_parts[element.id] = [p.model_copy(deep=True) for p in element.data]
                 element.data = [
@@ -575,6 +594,8 @@ class RemoveVariables(Command):
             copies = [p.model_copy(deep=True) for p in parts]
             if isinstance(element, TextElement):
                 element.runs = copies
+            elif isinstance(element, TableElement):
+                element.cells = copies
             elif isinstance(element, BarcodeElement):
                 element.data = copies
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
 
@@ -12,15 +13,19 @@ from freepine.document import container
 from freepine.document.container import DocumentPackage
 from freepine.document.model import (
     CsvSource,
+    FolderImages,
+    ImageElement,
     LabelDocument,
     Lookup,
     Media,
     SqlSource,
     Variable,
+    XlsxSource,
     new_document_id,
 )
 from freepine.editing.commands import History
 from freepine.printing.state import LabelState, StateError
+from freepine.render.chosen import ImageFiles
 from freepine.text import embedding
 from freepine.text.fonts import default_library
 
@@ -57,7 +62,8 @@ class DocumentSession:
         return cls(container.load(path), path)
 
     def trusted(self, source: SqlSource) -> bool:
-        return source in self.trust or trust.key(source) in self.run_once
+        folder = document_dir(self.path)
+        return self.trust.trusts(source, folder) or trust.key(source, folder) in self.run_once
 
     def allow_query(self, source_id: str, always: bool) -> None:
         """The user agreed that a query may run: once in this session, or always on this
@@ -65,9 +71,9 @@ class DocumentSession:
         source = next(s for s in self.document.sources if s.id == source_id)
         assert isinstance(source, SqlSource)
         if always:
-            self.trust.add(source)
+            self.trust.add(source, document_dir(self.path))
         else:
-            self.run_once.add(trust.key(source))
+            self.run_once.add(trust.key(source, document_dir(self.path)))
         self.data.refresh_source(source_id)
 
     def password_sources(self) -> list[SqlSource]:
@@ -98,10 +104,22 @@ class DocumentSession:
         if target is None:
             raise ValueError("The document has no file name yet.")
         old_dir = document_dir(self.path)
+        trusted = [
+            s
+            for s in self.document.sources
+            if isinstance(s, SqlSource) and self.trust.trusts(s, old_dir)
+        ]
+        once = [s for s in self.document.sources if isinstance(s, SqlSource) and self.trusted(s)]
         # What saving changes before it writes. When the write fails, it is put back, so
         # the session still describes its old file (#190).
         document = self.document
         counters = [v.counter for v in document.variables if v.counter is not None]
+        folders = [
+            e.source
+            for e in document.walk()
+            if isinstance(e, ImageElement) and isinstance(e.source, FolderImages)
+        ]
+        old_folders = [(f, f.folder, f.absolute_folder) for f in folders]
         before = (
             [(s, s.path, getattr(s, "absolute_path", None)) for s in document.sources],
             list(document.fonts),
@@ -123,6 +141,8 @@ class DocumentSession:
             if target.parent != old_dir:
                 for source in document.sources:
                     paths.rebase(source, old_dir, target.parent)
+                for folder in folders:
+                    paths.rebase_folder(folder, old_dir, target.parent)
             self.left_out = embedding.update_package(self.package, default_library())
             container.save(self.package, target)
         except BaseException:
@@ -135,14 +155,26 @@ class DocumentSession:
             for source, path, absolute in sources:
                 if path is not None:  # file sources; a database server has no path
                     source.path, source.absolute_path = path, absolute
+            for folder, path, absolute in old_folders:
+                folder.folder, folder.absolute_folder = path, absolute
             raise
         self.history.mark_saved()
         self.path = target
+        # The same queries, with their paths from the new folder (#423).
+        self.run_once |= {trust.key(s, target.parent) for s in once}
+        with contextlib.suppress(OSError):  # the label is saved: Freepine only asks again
+            for source in trusted:
+                self.trust.add(source, target.parent)
         self.data.document_dir = target.parent
         if save_as:
             self.state.memory.clear()  # a new label starts at the start values
         self.state.moved(target)
         self.update_counters()
+
+    @property
+    def images(self) -> ImageFiles:
+        """The images of the label, and its folder for images from files (ADR-0043)."""
+        return ImageFiles(self.package.assets, document_dir(self.path))
 
     def refresh(self) -> None:
         self.data.refresh()
@@ -169,6 +201,11 @@ class DocumentSession:
             encoding=settings.encoding,
             delimiter=settings.delimiter,
         )
+
+    def excel_source(self, file: str | os.PathLike, sheet: str) -> XlsxSource:
+        """A source for a sheet of an Excel file (ADR-0052)."""
+        path, absolute = paths.source_paths(file, document_dir(self.path))
+        return XlsxSource(name=Path(file).stem, path=path, absolute_path=absolute, sheet=sheet)
 
     def link_csv(self, file: str | os.PathLike, name: str | None = None) -> CsvSource:
         """Add a CSV file as a source, with detected encoding and delimiter, and read it."""

@@ -11,6 +11,7 @@ from freepine.document.model import (
     BarcodeElement,
     ElementBase,
     Fill,
+    FolderImages,
     GroupElement,
     ImageElement,
     LabelDocument,
@@ -18,12 +19,18 @@ from freepine.document.model import (
     LiteralPart,
     LiteralRun,
     ShapeElement,
+    TableCell,
+    TableColumn,
+    TableElement,
+    TableRow,
     TextElement,
+    TextStyle,
     Variable,
     VariablePart,
     VariableRun,
     field_inputs,
     new_id,
+    text_boxes,
 )
 from freepine.editing.commands import (
     AddAsset,
@@ -36,6 +43,7 @@ from freepine.editing.commands import (
     SetProperties,
     container_of,
 )
+from freepine.editing.tables import resized
 
 NEW_TEXT = "Text"
 NEW_BARCODE_DATA = "Freepine"
@@ -101,6 +109,21 @@ def new_shape(document: LabelDocument, kind: str) -> ShapeElement | LineElement:
     )
 
 
+def new_table(document: LabelDocument) -> TableElement:
+    """A table of 2 columns and 3 rows in the middle of the label."""
+    label = document.media
+    width, height = round(label.width * 0.6 / 2, 1), round(min(5, label.height * 0.6 / 3), 1)
+    width, height = max(width, 1.0), max(height, 1.0)
+    return TableElement(
+        x=round((label.width - 2 * width) / 2, 2),
+        y=round((label.height - 3 * height) / 2, 2),
+        columns=[TableColumn(width=width) for _ in range(2)],
+        rows=[TableRow(height=height) for _ in range(3)],
+        style=TextStyle(size=min(8.0, round(max(height - 1, 0.5) / 1.4 * 72 / 25.4, 1))),
+        cells=[TableCell(row=0, column=0, runs=[LiteralRun(text="Text")])],
+    )
+
+
 def new_image(document: LabelDocument, asset: str, aspect: float) -> ImageElement:
     """An image in the middle of the label, as large as fits in 60 % of it."""
     label = document.media
@@ -135,10 +158,12 @@ def _walk(element: ElementBase):
 def _variable_refs(element: ElementBase) -> set[str]:
     refs: set[str] = set()
     for item in _walk(element):
-        if isinstance(item, TextElement):
-            refs |= {r.variable for r in item.runs if isinstance(r, VariableRun)}
-        elif isinstance(item, BarcodeElement):
+        for box in text_boxes(item):
+            refs |= {r.variable for r in box.runs if isinstance(r, VariableRun)}
+        if isinstance(item, BarcodeElement):
             refs |= {p.variable for p in item.data if isinstance(p, VariablePart)}
+        elif isinstance(item, ImageElement) and item.source is not None:
+            refs |= set(item.source.name.refs.values())
         if item.visible_when is not None:  # ADR-0040
             refs |= set(item.visible_when.refs.values())
     return refs
@@ -164,6 +189,8 @@ def _remap_expressions(item: ElementBase | Variable, mapping: dict[str, str]) ->
     owners = [(item, "visible_when"), (item, "expression")]
     if isinstance(item, Variable) and item.prompt is not None:
         owners.append((item.prompt, "default"))
+    if isinstance(item, ImageElement) and item.source is not None:
+        owners.append((item.source, "name"))
     for owner, attribute in owners:
         expression = getattr(owner, attribute, None)
         if expression is not None:
@@ -171,9 +198,17 @@ def _remap_expressions(item: ElementBase | Variable, mapping: dict[str, str]) ->
             setattr(owner, attribute, expression.model_copy(update={"refs": refs}))
 
 
+def _fix_folders(element: ElementBase) -> None:
+    """In another label, a folder that is relative to the first label is another folder."""
+    for item in _walk(element):
+        source = item.source if isinstance(item, ImageElement) else None
+        if isinstance(source, FolderImages) and source.absolute_folder:
+            source.folder = source.absolute_folder
+
+
 def _rebind(element: ElementBase, mapping: dict[str, str]) -> None:
     for item in _walk(element):
-        parts = item.runs if isinstance(item, TextElement) else getattr(item, "data", [])
+        parts = [r for box in text_boxes(item) for r in box.runs] + getattr(item, "data", [])
         for part in parts:
             if isinstance(part, VariableRun | VariablePart) and part.variable in mapping:
                 part.variable = mapping[part.variable]
@@ -224,7 +259,8 @@ def copy(
         refs |= _variable_refs(element)
     refs = _with_inputs(refs, document)
     variables = [v.model_copy(deep=True) for v in document.variables if v.id in refs]
-    used = {e.asset for root in elements for e in _walk(root) if isinstance(e, ImageElement)}
+    images = [e for root in elements for e in _walk(root) if isinstance(e, ImageElement)]
+    used = {sha for e in images for sha in e.assets()}
     assets = {
         a.sha256: (a.model_copy(), asset_data[a.sha256])
         for a in document.assets
@@ -275,6 +311,8 @@ def paste(
     for element in clip.elements:
         pasted = with_new_ids(element)
         _rebind(pasted, mapping)
+        if not same:
+            _fix_folders(pasted)
         pasted.x = round(pasted.x + offset, 4)
         pasted.y = round(pasted.y + offset, 4)
         commands.append(InsertElement(pasted, parent_id))
@@ -410,6 +448,8 @@ def resize_group(
             if isinstance(child, TextElement | ImageElement | ShapeElement):
                 changes["width"] = round(child.width * along_x, 4)
                 changes["height"] = round(child.height * along_y, 4)
+            elif isinstance(child, TableElement):
+                changes |= resized(child, child.width * along_x, child.height * along_y)
             elif isinstance(child, LineElement):
                 changes["dx"] = round(child.dx * along_x, 4)
                 changes["dy"] = round(child.dy * along_y, 4)

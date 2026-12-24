@@ -16,10 +16,11 @@ import skia
 
 from freepine.document.model import (
     Axis,
+    ImageElement,
     IncludedFont,
     LabelDocument,
     StyleOverride,
-    TextElement,
+    text_boxes,
 )
 from freepine.text.fonts import GENERIC_FAMILIES, Face, FontLibrary
 
@@ -146,9 +147,7 @@ def instance(typeface: skia.Typeface, axes: list[tuple[str, float]]) -> skia.Typ
 def used_styles(document: LabelDocument) -> list[tuple[str, int, bool]]:
     """(family, weight, italic) of every style that the label's text uses, in order."""
     found: dict[tuple[str, int, bool], None] = {}
-    for element in document.walk():
-        if not isinstance(element, TextElement):
-            continue
+    for element in (box for e in document.walk() for box in text_boxes(e)):
         base = element.style
         overrides = [run.style or StyleOverride() for run in element.runs] or [StyleOverride()]
         for o in overrides:
@@ -224,7 +223,7 @@ def update_package(package: DocumentPackage, fonts: FontLibrary) -> list[Candida
 
 
 def _used_elsewhere(document: LabelDocument, digest: str) -> bool:
-    return any(getattr(e, "asset", None) == digest for e in document.walk())
+    return any(isinstance(e, ImageElement) and digest in e.assets() for e in document.walk())
 
 
 def register(package: DocumentPackage, fonts: FontLibrary) -> None:

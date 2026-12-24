@@ -52,7 +52,8 @@ Freepine keeps two things for each cell:
 - **The shown text**, for labels, lookup keys and filters.
 - **The value**, for expressions, quantities and the format of a field. A price shown as
   `$1,234.50` is the number 1234.5 there, and a date is a date in any format. A field with
-  its own format formats the value, not the shown text.
+  its own format formats the value, not the shown text. A number that is only digits, such
+  as `0042`, stays a text in expressions, as from a CSV file. `number()` gives 42.
 
 | Cell | Shown text |
 | --- | --- |
@@ -65,8 +66,8 @@ Freepine keeps two things for each cell:
 | Error, such as `#N/A` | Missing data (ADR-0025). It needs **Print anyway**. |
 | Merged cells | The first cell has the value. The others are empty. |
 
-- **Other number formats** (such as fractions, conditions and colours): the plain value. The
-  Data panel names the columns where this happens.
+- **Other number formats** (such as fractions, exponents and conditions): the plain value. The
+  Data panel names the columns where this happens. Colours are ignored.
 - **Formulas without a saved result:** the cell is empty, and the source has a warning. Some
   programs write such files. To open and save the file in Excel corrects it.
 - **Hidden and filtered rows** are records, as all others. Record selection chooses rows

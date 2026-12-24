@@ -5,10 +5,12 @@ from __future__ import annotations
 import csv
 import io
 import os
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from freepine.document.model import CsvSource
+from freepine.expressions import Val
 
 MAX_BYTES = 256 * 1024**2
 SNIFF_BYTES = 64 * 1024
@@ -24,12 +26,17 @@ class SourceUnavailable(Exception):
 class Table:
     columns: tuple[str, ...]
     rows: tuple[tuple[str, ...], ...]  # every row has len(columns) cells
+    # Excel cells (ADR-0052), by row and column number. `typed`: the value behind a text
+    # that shows it in another form, for example 1234.5 behind "$1,234.50". `errors`: cells
+    # with an error such as "#N/A"; their text is empty.
+    typed: Mapping[tuple[int, int], Val] = field(default_factory=dict)
+    errors: Mapping[tuple[int, int], str] = field(default_factory=dict)
 
     def value(self, row: int, column: str) -> str:
         return self.rows[row][self.columns.index(column)]
 
 
-def _column_names(header: list[str] | None, width: int) -> tuple[str, ...]:
+def column_names(header: list[str] | None, width: int) -> tuple[str, ...]:
     names: list[str] = []
     for index in range(width):
         name = header[index].strip() if header and index < len(header) else ""
@@ -55,7 +62,7 @@ def parse(text: str, delimiter: str = ",", has_header: bool = True) -> Table:
         raise SourceUnavailable(f"The CSV data is not valid: {error}") from error
     header = records.pop(0) if has_header and records else None
     width = max([len(header or [])] + [len(r) for r in records])
-    columns = _column_names(header, width)
+    columns = column_names(header, width)
     rows = tuple(tuple(r + [""] * (width - len(r))) for r in records)
     return Table(columns, rows)
 

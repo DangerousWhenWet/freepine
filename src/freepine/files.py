@@ -19,13 +19,17 @@ from freepine.session import DocumentSession
 
 FILE_TYPES = ("Freepine documents (*.fpine)",)
 IMAGE_TYPES = ("Images (*.png;*.jpg;*.jpeg;*.svg)",)
-CSV_TYPES = ("CSV files (*.csv;*.tsv;*.txt)",)
+DATA_TYPES = (
+    "CSV and Excel files (*.csv;*.tsv;*.txt;*.xlsx;*.xlsm;*.xls)",
+    "All files (*.*)",
+)
 SQLITE_TYPES = ("SQLite databases (*.db;*.sqlite;*.sqlite3;*.db3)", "All files (*.*)")
 IMAGE_ACCEPT = ".png,.jpg,.jpeg,.svg"
 
 # ask(kind, suggested file name) -> chosen path, or None when the user cancels
-Kind = Literal["open", "save", "image", "csv", "sqlite"]
+Kind = Literal["open", "save", "image", "data", "sqlite", "folder"]
 Ask = Callable[[Kind, str], Awaitable[Path | None]]
+AskMany = Callable[[], Awaitable[list[Path]]]  # image files; empty when the user cancels
 
 
 def display_name(session: DocumentSession) -> str:
@@ -37,8 +41,9 @@ class DocumentFiles:
 
     browser = False
 
-    def __init__(self, ask: Ask) -> None:
+    def __init__(self, ask: Ask, ask_images: AskMany | None = None) -> None:
         self.ask = ask
+        self.ask_images = ask_images
 
     async def open(self) -> DocumentSession | None:
         path = await self.ask("open", "")
@@ -47,17 +52,22 @@ class DocumentFiles:
     async def pick_image(self) -> tuple[str, bytes] | None:
         """Ask for an image file: its name and bytes, or None when the user cancels."""
         path = await self.ask("image", "")
-        if path is None:
-            return None
-        if path.stat().st_size > images.MAX_IMAGE_BYTES:
-            raise images.ImageError(
-                f"The image is larger than {images.MAX_IMAGE_BYTES // 1024**2} MB."
-            )
-        return path.name, path.read_bytes()
+        return _read_image(path) if path is not None else None
 
-    async def pick_csv(self) -> Path | None:
-        """Ask for a CSV file to link. None when the user cancels."""
-        return await self.ask("csv", "")
+    async def pick_images(self) -> list[tuple[str, bytes]]:
+        """Ask for one or more image files: their names and bytes."""
+        if self.ask_images is None:
+            picked = await self.pick_image()
+            return [picked] if picked is not None else []
+        return [_read_image(path) for path in await self.ask_images()]
+
+    async def pick_folder(self) -> Path | None:
+        """Ask for a folder of images. None when the user cancels."""
+        return await self.ask("folder", "")
+
+    async def pick_data(self) -> Path | None:
+        """Ask for a CSV or Excel file to link. None when the user cancels."""
+        return await self.ask("data", "")
 
     async def pick_sqlite(self) -> Path | None:
         """Ask for a SQLite database file. None when the user cancels."""
@@ -77,14 +87,34 @@ class DocumentFiles:
         return True
 
 
+def _read_image(path: Path) -> tuple[str, bytes]:
+    if path.stat().st_size > images.MAX_IMAGE_BYTES:
+        raise images.ImageError(
+            f"{path.name} is larger than {images.MAX_IMAGE_BYTES // 1024**2} MB."
+        )
+    return path.name, path.read_bytes()
+
+
+async def native_ask_images() -> list[Path]:
+    import webview
+
+    window = app.native.main_window
+    assert window is not None
+    result = await window.create_file_dialog(
+        webview.FileDialog.OPEN, allow_multiple=True, file_types=IMAGE_TYPES
+    )
+    return [Path(p) for p in result or ()]
+
+
 async def native_ask(kind: Kind, suggested: str) -> Path | None:
     """The pywebview file dialog of the desktop window."""
     import webview
 
     window = app.native.main_window
     assert window is not None
-    dialog = webview.FileDialog.SAVE if kind == "save" else webview.FileDialog.OPEN
-    types = {"image": IMAGE_TYPES, "csv": CSV_TYPES, "sqlite": SQLITE_TYPES}.get(kind, FILE_TYPES)
+    dialogs = {"save": webview.FileDialog.SAVE, "folder": webview.FileDialog.FOLDER}
+    dialog = dialogs.get(kind, webview.FileDialog.OPEN)
+    types = {"image": IMAGE_TYPES, "data": DATA_TYPES, "sqlite": SQLITE_TYPES}.get(kind, FILE_TYPES)
     result = await window.create_file_dialog(dialog, save_filename=suggested, file_types=types)
     if not result:
         return None
@@ -119,13 +149,17 @@ class BrowserFiles(DocumentFiles):
         dialog.open()
         return await result
 
-    async def pick_csv(self) -> Path | None:
+    async def pick_data(self) -> Path | None:
         """A linked source is a file on disk: a browser upload has no path."""
         ui.notify("Linking a data file needs the desktop window.", type="warning")
         return None
 
     async def pick_sqlite(self) -> Path | None:
         ui.notify("Linking a data file needs the desktop window.", type="warning")
+        return None
+
+    async def pick_folder(self) -> Path | None:
+        ui.notify("Choosing a folder needs the desktop window.", type="warning")
         return None
 
     async def pick_image(self) -> tuple[str, bytes] | None:
@@ -158,7 +192,7 @@ class BrowserFiles(DocumentFiles):
 def make_files() -> DocumentFiles:
     """Native dialogs in the desktop window, upload and download in a browser."""
     if app.native.main_window is not None:
-        return DocumentFiles(native_ask)
+        return DocumentFiles(native_ask, native_ask_images)
     return BrowserFiles()
 
 
