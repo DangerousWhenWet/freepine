@@ -93,7 +93,7 @@ Freepine in Operator mode with `freepine run FILE.fpine`. The operator can
 still access the editor.
 
 Open **History** to see previous jobs for this label. Expand a series to
-see which labels printed, even if you stopped the run early.
+see which labels were sent, even if you stopped the run early.
 
 **Reprint** uses the saved values and serial numbers with the current design.
 Freepine warns you if the design changed. Check the destination printer
