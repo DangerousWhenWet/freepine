@@ -99,11 +99,17 @@ see which labels printed, even if you stopped the run early.
 Freepine warns you if the design changed. Check the destination printer
 before you confirm the reprint.
 
-## Documentation
+## For users
 
 - [Freepine user manual](docs/manual/README.md)
-- [Development setup](docs/development.md)
 - [Sample labels](examples/)
+- [Printer support](docs/printer-support.md)
+
+## For developers
+
+Freepine's implementation was developed with extensive AI assistance under the maintainer's direction.
+
+- [Development setup](docs/development.md)
 - [File format](docs/file-format.md)
 - [Make a release](docs/release.md) and [release keys](docs/release-keys.md)
 - [Architecture decision records](docs/adr/README.md)
