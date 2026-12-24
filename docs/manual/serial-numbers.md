@@ -80,8 +80,9 @@ contain values from print jobs.
 - **File → Save as** starts a separate history. Use it for a new design.
 - If an existing state file is missing or damaged, stop before printing. Check the
   last numbers you used against your records. A backup can predate the last job.
-- If numbers must be unique, use one computer and one copy of the files.
-  Avoid simultaneous jobs from different computers.
+- To print the label from more than one computer, [put both files in one shared
+  folder](shared-folders.md#print-the-same-label-from-more-than-one-computer).
+  Do not use a folder that a program copies between computers, such as OneDrive.
 
 ## Other values that change
 

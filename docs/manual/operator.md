@@ -31,9 +31,9 @@ check individual labels, especially if you stopped partway through.
 
 | Result | What to check |
 | --- | --- |
-| **Printed** | The print system accepted the job. Check the physical labels. A printer can still jam or run out of stock. |
+| **Sent** | The print system accepted the job. Check the physical labels. A printer can still jam or run out of stock. |
 | **Failed** | Read the error. Check the printer and queue before you try again. Freepine keeps any numbers it reserved. |
-| **Unknown** | Freepine has no final result. Check the queue and count the labels that came out. |
+| **Unknown** | The print system did not answer in 60 seconds, or Freepine stopped before it answered. The labels can still come out. Check the queue and count the labels. |
 
 If you cannot tell which numbers came out, set the batch aside until
 you can account for them. Sending the job again could produce duplicates.
