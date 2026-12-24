@@ -1,3 +1,5 @@
+[Freepine user manual](README.md)
+
 # Use Freepine from the command line
 
 These commands work without a window. You can use them in scripts and scheduled tasks.

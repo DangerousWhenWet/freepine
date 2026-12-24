@@ -1,3 +1,5 @@
+[Freepine user manual](README.md)
+
 # Calculate values with expressions
 
 An expression calculates a value from the fields of your label. You can use one in three

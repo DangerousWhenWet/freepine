@@ -1,3 +1,5 @@
+[Freepine user manual](README.md)
+
 # Images that change with the data
 
 An image can be the same on every label, or the data can choose it: a compliance mark for each
